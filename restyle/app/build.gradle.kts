@@ -63,5 +63,6 @@ dependencies {
     implementation(libs.androidx.credentials.play.services)
     implementation(libs.googleid)
     implementation(libs.okhttp)
+    implementation(libs.razorpay.checkout)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

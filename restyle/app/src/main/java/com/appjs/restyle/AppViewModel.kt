@@ -1,5 +1,6 @@
 package com.appjs.restyle
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.Intent
@@ -16,6 +17,7 @@ import com.appjs.restyle.data.ApiClient
 import com.appjs.restyle.data.ApiException
 import com.appjs.restyle.data.ApiImageGenerator
 import com.appjs.restyle.data.AppConfig
+import com.appjs.restyle.data.CheckoutOutcome
 import com.appjs.restyle.data.Creation
 import com.appjs.restyle.data.GoogleAuth
 import com.appjs.restyle.data.GoogleSignInResult
@@ -23,10 +25,13 @@ import com.appjs.restyle.data.ImageGenerator
 import com.appjs.restyle.data.ImageUtils
 import com.appjs.restyle.data.LocalStore
 import com.appjs.restyle.data.OutputRatio
+import com.appjs.restyle.data.PaymentOrder
 import com.appjs.restyle.data.Plan
+import com.appjs.restyle.data.RazorpayCheckout
 import com.appjs.restyle.data.SignedIn
 import com.appjs.restyle.data.StyleTemplate
 import com.appjs.restyle.data.Templates
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.IOException
 
@@ -68,6 +73,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     /** ISO time the current subscription (or trial) ends. */
     var periodEnd by mutableStateOf<String?>(null)
+        private set
+    /** `manual`, `trial` or `razorpay` (a paid plan that renews on its own). */
+    var subscriptionProvider by mutableStateOf<String?>(null)
+        private set
+    /** A paid plan that was cancelled: it ends at [periodEnd] and won't renew. */
+    var cancelAtPeriodEnd by mutableStateOf(false)
+        private set
+
+    // --- Buying a plan (Razorpay through AppJs Studio) ------------------------------------
+    /** The app takes payments (only Razorpay Checkout is built so far). */
+    val paymentsEnabled get() = config?.paymentProvider == "razorpay"
+    /** A paid plan that will renew: nothing to buy, cancel from the profile. */
+    val hasRenewingPlan get() = subscriptionProvider == "razorpay" && !cancelAtPeriodEnd
+    /** "upi" (UPI Autopay) or "card". */
+    var payMethod by mutableStateOf("upi")
+    /** What the gateway needs that the account lacks: an email (phone sign-in), a mobile (Google). */
+    val needEmail get() = user?.email.isNullOrBlank()
+    val needPhone get() = user?.phone.isNullOrBlank()
+    var payerEmail by mutableStateOf(store.payerEmail)
+        private set
+    var payerPhone by mutableStateOf(store.payerPhone)
+        private set
+    /** A non-error outcome to show on the Subscribe screen ("Payment cancelled", "confirming"). */
+    var notice by mutableStateOf<String?>(null)
+        private set
+    var paying by mutableStateOf(false)
+        private set
+    var cancelling by mutableStateOf(false)
+        private set
+    var cancelError by mutableStateOf<String?>(null)
         private set
 
     // --- Post-sign-in "Set up your subscription" prompt -----------------------------------
@@ -114,8 +149,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             runCatching { api.config() }.onSuccess { config = it }.onFailure { messageFor(it) }
+            if (paymentsEnabled) runCatching { RazorpayCheckout.preload(getApplication()) }
             if (isLoggedIn) refresh()
             loadPlans()
+            if (isLoggedIn && paymentsEnabled) checkPendingOrder()
         }
     }
 
@@ -160,6 +197,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         onTrial = a.onTrial
         trialUsed = a.trialUsed
         periodEnd = a.periodEnd
+        subscriptionProvider = a.provider
+        cancelAtPeriodEnd = a.cancelAtPeriodEnd
         accountLoaded = true
     }
 
@@ -186,6 +225,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         onTrial = false
         trialUsed = false
         periodEnd = null
+        subscriptionProvider = null
+        cancelAtPeriodEnd = false
+        payerEmail = ""
+        payerPhone = ""
+        notice = null
         accountLoaded = false
         photo = null
         Templates.all = emptyList()
@@ -334,11 +378,114 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- plans ---------------------------------------------------------------------------------
 
-    /** Payments aren't connected yet: an admin gives plans in AppJs Studio. */
-    fun subscribe(p: Plan, onDone: () -> Unit) {
-        error = "Payments aren't available yet. Ask support to activate the ${p.title} plan; " +
-            "your credits appear here as soon as it's on."
-        refresh()
+    fun clearNotice() { notice = null }
+
+    fun onPayerEmailChange(v: String) { payerEmail = v.trim(); error = null }
+
+    fun onPayerPhoneChange(v: String) { payerPhone = v.filter { it.isDigit() }.take(10); error = null }
+
+    /**
+     * Buy [p] (APPS_API.md, "Buying a plan"): Studio starts the checkout through autorev, Razorpay
+     * Checkout (over [activity]) collects the mandate and the first payment, then the order is polled
+     * until Studio has started the subscription. [onDone] runs once the plan is active.
+     */
+    fun subscribe(activity: Activity, p: Plan, onDone: () -> Unit) {
+        if (!paymentsEnabled) {
+            error = "Payments aren't available yet. Ask support to activate the ${p.title} plan; " +
+                "your credits appear here as soon as it's on."
+            refresh()
+            return
+        }
+        if (paying) return
+        error = null
+        notice = null
+        if (needEmail && !EMAIL.matches(payerEmail)) {
+            error = "Enter your email address. Razorpay sends the receipt there."
+            return
+        }
+        if (needPhone && !MOBILE.matches(payerPhone)) {
+            error = "Enter your 10-digit mobile number."
+            return
+        }
+        if (needEmail) store.payerEmail = payerEmail
+        if (needPhone) store.payerPhone = payerPhone
+        viewModelScope.launch {
+            paying = true
+            try {
+                val order = api.checkout(
+                    p.id,
+                    payMethod,
+                    email = payerEmail.takeIf { needEmail },
+                    phone = payerPhone.takeIf { needPhone },
+                )
+                val rzp = order.razorpay ?: throw IllegalStateException("no Razorpay details on order ${order.id}")
+                val outcome = RazorpayCheckout.open(activity, rzp, "Restyle AI · ${p.title} plan")
+                // Even a closed or failed Checkout is checked: the mandate may have gone through anyway.
+                val latest = waitForOrder(
+                    order.id,
+                    when (outcome) {
+                        CheckoutOutcome.Authorised -> 60_000L
+                        CheckoutOutcome.Unknown -> 15_000L
+                        else -> 0L
+                    },
+                )
+                when {
+                    latest.status == "active" -> {
+                        runCatching { api.me() }.onSuccess(::apply)
+                        notice = "You're on the ${p.title} plan. You have ${com.appjs.restyle.data.creditsLabel(credits)}."
+                        onDone()
+                    }
+                    latest.status == "failed" -> error = latest.error?.replaceFirstChar { it.uppercase() }
+                        ?: "The payment didn't go through."
+                    outcome == CheckoutOutcome.Authorised ->
+                        notice = "We're confirming your payment. Your plan and credits appear here in a minute."
+                    outcome == CheckoutOutcome.Unknown ->
+                        notice = "If you paid, we're confirming it; your plan appears in a minute. Otherwise nothing was charged."
+                    outcome == CheckoutOutcome.Failed -> error = "The payment didn't go through. Nothing was charged."
+                    else -> notice = "Payment cancelled. Nothing was charged."
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                handleBackground(e)
+                error = if (e is IllegalStateException) "The payment couldn't be started. Try again." else messageFor(e)
+            } finally {
+                paying = false
+            }
+        }
+    }
+
+    /** Poll an order until it leaves `pending`, for up to [timeoutMs]; returns the last state seen. */
+    private suspend fun waitForOrder(id: String, timeoutMs: Long, everyMs: Long = 2_500): PaymentOrder {
+        val until = System.currentTimeMillis() + timeoutMs
+        var order = api.order(id)
+        while (order.status == "pending" && System.currentTimeMillis() < until) {
+            delay(everyMs)
+            order = runCatching { api.order(id) }.getOrDefault(order)
+        }
+        return order
+    }
+
+    /** On launch: a checkout left pending last time is asked about once (Studio checks autorev). */
+    private suspend fun checkPendingOrder() {
+        val pending = runCatching { api.orders() }.getOrNull()?.firstOrNull()?.takeIf { it.status == "pending" } ?: return
+        val latest = runCatching { api.order(pending.id) }.getOrNull() ?: return
+        if (latest.status == "active") runCatching { api.me() }.onSuccess(::apply)
+    }
+
+    /** Stop a paid plan renewing; it stays until the end of the paid period. */
+    fun cancelSubscription() {
+        if (cancelling) return
+        viewModelScope.launch {
+            cancelling = true
+            cancelError = null
+            runCatching { api.cancelSubscription() }
+                .onSuccess(::apply)
+                .onFailure {
+                    handleBackground(it)
+                    cancelError = messageFor(it)
+                }
+            cancelling = false
+        }
     }
 
     fun dismissSubscriptionPrompt() {
@@ -368,6 +515,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         error = "Payments are coming soon. Ask support to activate the ${p.title} plan."
     }
 
+    private companion object {
+        val EMAIL = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
+        val MOBILE = Regex("^[6-9]\\d{9}$")
+    }
+
     // ---- errors ---------------------------------------------------------------------------------
 
     private fun messageFor(e: Throwable): String {
@@ -390,6 +542,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         e.code == "unauthenticated" && store.token != null -> "Your session ended. Sign in again."
         e.code == "account_blocked" -> "This account is blocked. Contact support."
         e.code == "app_disabled" -> "Restyle AI is under maintenance. Try again later."
+        e.code == "payments_unavailable" -> "Payments aren't available right now. Try again later."
+        e.code == "payment_gateway_error" -> "The payment service isn't responding. Try again in a moment."
         else -> e.message.replaceFirstChar { it.uppercase() }
     }
 }

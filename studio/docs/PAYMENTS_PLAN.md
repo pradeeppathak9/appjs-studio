@@ -1,9 +1,10 @@
 # Plan: subscriptions through autorev
 
 Status: P1 and P2 built for Razorpay (2026-11-26): autorev's events and `external_ref`, Studio's checkout,
-webhook receiver and console settings, and restyle-web's checkout. P4 started (2026-11-28): Studio's
-reconciliation with autorev, and the go-live runbook in section 8. PhonePe (P3), admin payment views,
-refunds and the switch to live keys are still to do. This replaces the
+webhook receiver and console settings, and restyle-web's checkout. Android's Razorpay checkout (P3) added
+2026-11-28 (not yet tried on a device). P4 started (2026-11-28): Studio's reconciliation with autorev, and
+the go-live runbook in section 8. PhonePe (P3), admin payment views, refunds and the switch to live keys
+are still to do. This replaces the
 2026-11-03 plan, which had Studio call Razorpay and PhonePe directly.
 
 ## Context
