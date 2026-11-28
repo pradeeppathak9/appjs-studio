@@ -52,6 +52,7 @@ class Worker:
         wid: str | None = None,
         billing=None,  # studio.endusers.billing.BillingService: monthly subscription credits
         providers=None,  # studio.apps.providers.AppProviders: an app's own provider keys
+        payments=None,  # studio.endusers.payments.PaymentService: reconciliation with autorev
     ):
         self.settings = settings
         self.queue = queue
@@ -61,7 +62,9 @@ class Worker:
         self.webhooks = webhooks
         self.billing = billing
         self.providers = providers
+        self.payments = payments
         self._last_billing_sweep = 0.0
+        self._last_payments_sweep = 0.0
         self.id = wid or worker_id()
         self.hostname = socket.gethostname()
         self.leases: dict[UUID, Lease] = {}
@@ -149,6 +152,7 @@ class Worker:
             except Exception:
                 log.exception("heartbeat failed")
             await self.billing_sweep()
+            await self.payments_sweep()
 
     async def billing_sweep(self, force: bool = False) -> None:
         """Monthly subscription credits, at most once a minute per worker (idempotent across workers)."""
@@ -162,6 +166,20 @@ class Worker:
             await self.billing.grant_due_credits()
         except Exception:
             log.exception("granting subscription credits failed")
+
+    async def payments_sweep(self, force: bool = False) -> None:
+        """Reconcile payment orders and renewals with autorev every `payments_reconcile_interval_s`."""
+        interval = self.settings.payments_reconcile_interval_s
+        if self.payments is None or (interval <= 0 and not force):
+            return
+        now = time.monotonic()
+        if not force and self._last_payments_sweep and now - self._last_payments_sweep < interval:
+            return
+        self._last_payments_sweep = now
+        try:
+            await self.payments.reconcile()
+        except Exception:
+            log.exception("reconciling payments failed")
 
     async def _listen_loop(self) -> None:
         while not self._stopping:

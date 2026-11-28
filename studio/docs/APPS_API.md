@@ -184,6 +184,9 @@ or a card) and charges every cycle. The app only opens the gateway's checkout. A
    and its first month of credits is granted; refresh `GET /v1/app/me`. `failed`: nothing was charged,
    `error` says why. Still `pending` after a minute: say the payment is being confirmed and check again
    on the next launch (`GET /v1/app/subscriptions/orders` lists the user's checkouts, newest first).
+   Studio also checks pending orders with the gateway on its own every few minutes. `cancelled`: the
+   checkout wasn't completed within a day; start a new one. (If the payer does complete it later, it
+   still turns `active`.)
 
 A paid subscription has `"provider": "razorpay"`. It renews each period on its own (new credits every
 month as usual). **Cancel** with `POST /v1/app/subscriptions/current/cancel` → the updated `me`: the

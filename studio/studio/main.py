@@ -93,6 +93,7 @@ def make_worker(state: AppState) -> Worker:
         state.webhooks,
         billing=state.billing,
         providers=state.providers,
+        payments=state.payments,
     )
 
 

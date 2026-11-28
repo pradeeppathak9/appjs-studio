@@ -5,7 +5,7 @@ Run it without installing anything into the repo (there is no root toolchain):
     uvx --from fabric fab -l                      # list tasks
     uvx --from fabric fab check                   # can we reach the server, is Docker there?
     uvx --from fabric fab bootstrap               # first time: clone the repo, create .env files
-    uvx --from fabric fab deploy                  # infra + studio (autorev is off: add --with-autorev)
+    uvx --from fabric fab deploy                  # infra + studio + autorev (--no-with-autorev skips autorev)
     uvx --from fabric fab studio --tag 2026-11-24-abc1234
 
 Pick the server with `--target <name>` (a key of TARGETS below, default "prod"), or override it from
@@ -130,6 +130,52 @@ def _update_code(conn: Connection, cfg: dict) -> None:
 def _require_env(conn: Connection, cfg: dict, path: str) -> None:
     if conn.run(f"test -f {_repo(cfg, path)}", warn=True, hide=True).failed:
         raise Exit(f"{path} is missing on the server. Run `fab bootstrap`, then edit it there.")
+
+
+# autorev moves money: refuse to start it with settings that are only safe on a laptop. Each check runs
+# on the server and only its exit status comes back, so no secret leaves the machine.
+_Q = "[\"']?"  # an optional quote around a .env value
+
+
+def _env_has(pattern: str, flags: str = "-Eq") -> str:
+    return f"grep {flags} {shlex.quote(pattern)} .env"
+
+
+AUTOREV_PREFLIGHT = [
+    (
+        _env_has(f"^AUTOREV_SECRET_KEY={_Q}[^\"'[:space:]]{{32,}}")
+        + " && ! "
+        + _env_has("^AUTOREV_SECRET_KEY=.*change-me"),
+        (
+            "AUTOREV_SECRET_KEY must be a random string of 32+ characters (openssl rand -hex 32); "
+            "it signs console logins"
+        ),
+    ),
+    (
+        _env_has(f"^AUTOREV_GATEWAYS={_Q}razorpay{_Q}[[:space:]]*$"),
+        "AUTOREV_GATEWAYS must be `razorpay` (PhonePe isn't approved for production yet)",
+    ),
+    (
+        "! " + _env_has(f"^AUTOREV_WEBHOOK_ALLOW_PRIVATE={_Q}(1|true|yes|on)", "-Eiq"),
+        "AUTOREV_WEBHOOK_ALLOW_PRIVATE must not be on in production",
+    ),
+    (
+        _env_has(f"^VITE_API_URL={_Q}https://") + " && " + _env_has(f"^CORS_ORIGINS={_Q}https://"),
+        "VITE_API_URL and CORS_ORIGINS must be https://<AUTOREV_DOMAIN> (the console calls the API there)",
+    ),
+]
+
+
+def _autorev_preflight(conn: Connection, cfg: dict) -> None:
+    problems = []
+    with conn.cd(_repo(cfg, "autorev")):
+        for check, problem in AUTOREV_PREFLIGHT:
+            if conn.run(check, warn=True, hide=True).failed:
+                problems.append(problem)
+        if conn.run(_env_has("^AUTOREV_SETUP_TOKEN=.+"), warn=True, hide=True).ok:
+            print("Note: AUTOREV_SETUP_TOKEN is set in autorev/.env; remove it once the first admin exists.")
+    if problems:
+        raise Exit("autorev/.env on the server isn't ready for production:\n  - " + "\n  - ".join(problems))
 
 
 # ── Tasks: checks and first setup ────────────────────────────────────────────────────────────
@@ -281,11 +327,12 @@ def studio(c, target="prod", tag="", pull=True, build=False):
     }
 )
 def autorev(c, target="prod", workers=True, pull=True):
-    """Build and restart autorev's backend and console (and its Celery workers)."""
+    """Build and restart autorev's backend and console (and its Celery workers), after checking its .env."""
     conn, cfg = _conn(c, target)
     if pull:
         _update_code(conn, cfg)
     _require_env(conn, cfg, "autorev/.env")
+    _autorev_preflight(conn, cfg)
     with conn.cd(_repo(cfg, "autorev")):
         conn.run("docker compose up -d --build --remove-orphans")
         if workers:
@@ -300,11 +347,11 @@ def autorev(c, target="prod", workers=True, pull=True):
         "target": "Server name from TARGETS (default: prod)",
         "tag": "Studio image tag",
         "build": "Build Studio images on the server instead of pulling from ghcr.io (default: no)",
-        "with_autorev": "Also deploy autorev (default: no, it is switched off for now; see `fab autorev-stop`)",
+        "with_autorev": "Also deploy autorev (default: yes; --no-with-autorev skips it)",
     }
 )
-def deploy(c, target="prod", tag="", build=False, with_autorev=False):
-    """Infra, then studio (and autorev with --with-autorev, which is off for now)."""
+def deploy(c, target="prod", tag="", build=False, with_autorev=True):
+    """Infra, then studio, then autorev (payments; it refuses to start with an unsafe .env)."""
     conn, cfg = _conn(c, target)
     _update_code(conn, cfg)
     infra(conn, target=target, pull=False)
@@ -312,7 +359,7 @@ def deploy(c, target="prod", tag="", build=False, with_autorev=False):
     if with_autorev:
         autorev(conn, target=target, pull=False)
     else:
-        print("Skipping autorev (switched off). Deploy it with --with-autorev or `fab autorev`.")
+        print("Skipping autorev (--no-with-autorev). Deploy it with `fab autorev`.")
 
 
 @task(help={"target": "Server name from TARGETS (default: prod)"})

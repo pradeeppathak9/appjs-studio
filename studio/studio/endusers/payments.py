@@ -10,6 +10,10 @@ starts a checkout through it, then turns what autorev reports into subscriptions
   * webhook      autorev's signed events: activated / next_payment_updated / halted / revoked /
                  payment_failed. Each delivery is applied once (payment_events.delivery_id).
   * cancel       revoke the mandate at autorev; the subscription runs to the end of the paid period
+  * reconcile    a periodic sweep (the worker, `studio payments reconcile`, or the admin endpoint) that
+                 asks autorev about what its webhooks should have told us: orders still pending, and
+                 subscriptions whose paid period is ending or just ended. Abandoned checkouts become
+                 `cancelled`; a late authorisation still activates them.
 
 Only Razorpay is wired for now (autorev's PhonePe flow has no checkout here yet).
 
@@ -32,7 +36,7 @@ from datetime import UTC, date, datetime, timedelta, timezone
 from uuid import UUID
 
 import httpx
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -48,6 +52,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 WEBHOOK_MAX_AGE_S = 60 * 60  # autorev retries for hours, but each attempt is signed afresh
 REF_PREFIX = "studio:"
+RECONCILE_LOCK = 0x5A7D_0001  # pg advisory lock: one reconciliation at a time across workers
 
 
 class PaymentsUnavailable(ServiceError):
@@ -136,6 +141,31 @@ def indian_mobile(raw: str | None) -> str | None:
     if len(digits) == 12 and digits.startswith("91"):
         digits = digits[2:]
     return digits if re.fullmatch(r"[6-9]\d{9}", digits) else None
+
+
+@dataclass
+class Reconciled:
+    """What one reconciliation pass did (for the log, the CLI and the admin endpoint)."""
+
+    orders_checked: int = 0
+    orders_activated: int = 0
+    orders_failed: int = 0
+    orders_abandoned: int = 0
+    subscriptions_checked: int = 0
+    subscriptions_renewed: int = 0
+    subscriptions_stopped: int = 0
+    errors: int = 0
+    skipped: bool = False  # another worker holds the lock
+
+    def changed(self) -> bool:
+        return bool(
+            self.orders_activated
+            or self.orders_failed
+            or self.orders_abandoned
+            or self.subscriptions_renewed
+            or self.subscriptions_stopped
+            or self.errors
+        )
 
 
 @dataclass
@@ -409,8 +439,10 @@ class PaymentService:
             if order is None:
                 log.warning("autorev: activation for unknown subscription %s", autorev_sub_id)
                 return
-            if order.status != "pending":
-                return  # already applied (webhook and poll both report it)
+            if order.status not in ("pending", "cancelled"):
+                return  # already applied (webhook and poll both report it), or it failed
+            # `cancelled` = abandoned checkout (see reconcile): a late authorisation still counts,
+            # since autorev may already have taken the first payment
             user = await s.scalar(select(AppUser).where(AppUser.id == order.app_user_id).with_for_update())
             plan = await s.get(Plan, order.plan_id)
             now = datetime.now(UTC)
@@ -512,6 +544,145 @@ class PaymentService:
                 )
                 .values(status="failed", error=error, updated_at=func.now())
             )
+
+    # ---- reconciliation -----------------------------------------------------------------------------
+    async def reconcile(self, now: datetime | None = None) -> Reconciled:
+        """Ask autorev about everything its webhooks should have settled, and apply what it says.
+
+        * pending orders older than `payments_reconcile_grace_s` (the webhook usually lands first):
+          activated or failed as autorev reports; after `payment_order_ttl_h` still unauthorised,
+          marked `cancelled` (abandoned).
+        * renewing subscriptions whose paid period ends within `payments_reconcile_lookahead_h`, or
+          ended (`expired`) in the last `payments_reconcile_lookback_d` days: extended if autorev
+          collected, stopped if autorev halted or the mandate was revoked.
+
+        Idempotent and safe to run on every worker: the handlers lock rows and check state, and an
+        advisory lock keeps concurrent passes from doubling autorev calls."""
+        now = now or datetime.now(UTC)
+        result = Reconciled()
+        cfg = self.settings
+        async with self.db.begin() as lock:
+            if not await lock.scalar(text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": RECONCILE_LOCK}):
+                result.skipped = True
+                return result
+            async with self.db() as s:
+                orders = (
+                    await s.scalars(
+                        select(PaymentOrder)
+                        .where(
+                            PaymentOrder.status == "pending",
+                            PaymentOrder.created_at < now - timedelta(seconds=cfg.payments_reconcile_grace_s),
+                        )
+                        .order_by(PaymentOrder.created_at)
+                        .limit(cfg.payments_reconcile_batch)
+                    )
+                ).all()
+                subs = (
+                    await s.scalars(
+                        select(Subscription)
+                        .where(
+                            Subscription.provider == "razorpay",
+                            Subscription.provider_ref.is_not(None),
+                            Subscription.cancel_at_period_end.is_(False),
+                            or_(
+                                and_(
+                                    Subscription.status == "active",
+                                    Subscription.current_period_end
+                                    < now + timedelta(hours=cfg.payments_reconcile_lookahead_h),
+                                ),
+                                and_(
+                                    Subscription.status == "expired",
+                                    Subscription.current_period_end
+                                    > now - timedelta(days=cfg.payments_reconcile_lookback_d),
+                                ),
+                            ),
+                        )
+                        .order_by(Subscription.current_period_end)
+                        .limit(cfg.payments_reconcile_batch)
+                    )
+                ).all()
+                user_ids = [x.app_user_id for x in subs]
+                owners = select(AppUser.id, AppUser.app_id).where(AppUser.id.in_(user_ids))
+                user_app = dict((await s.execute(owners)).all())
+                app_ids = {o.app_id for o in orders} | set(user_app.values())
+                apps = {a.id: a for a in (await s.scalars(select(App).where(App.id.in_(app_ids)))).all()}
+
+            for order in orders:
+                result.orders_checked += 1
+                try:
+                    await self._reconcile_order(apps[order.app_id], order, now, result)
+                except Exception:
+                    result.errors += 1
+                    log.exception("reconcile: order %s failed", order.id)
+            for sub in subs:
+                result.subscriptions_checked += 1
+                try:
+                    await self._reconcile_subscription(apps[user_app[sub.app_user_id]], sub, result)
+                except Exception:
+                    result.errors += 1
+                    log.exception("reconcile: subscription %s failed", sub.id)
+        if result.changed():
+            log.info("payments reconciled: %s", result)
+        return result
+
+    async def _reconcile_order(self, app: App, order: PaymentOrder, now: datetime, r: Reconciled) -> None:
+        abandoned = order.created_at < now - timedelta(hours=self.settings.payment_order_ttl_h)
+        if order.autorev_subscription_id is None:
+            # the setup call never answered; nothing exists at autorev to pay
+            if abandoned or order.created_at < now - timedelta(hours=1):
+                await self._set_order(order.id, status="failed", error="the payment couldn't be started")
+                r.orders_failed += 1
+            return
+        try:
+            status = await self.client(app).razorpay_status(order.autorev_subscription_id)
+        except ServiceError as e:
+            log.warning("reconcile: order %s, autorev status unavailable (%s)", order.id, e.message)
+            r.errors += 1
+            return
+        await self._apply_state(app, order.autorev_subscription_id, status)
+        async with self.db() as s:
+            after = await s.get(PaymentOrder, order.id)
+        if after.status == "active":
+            r.orders_activated += 1
+        elif after.status == "failed":
+            r.orders_failed += 1
+        elif abandoned:
+            async with self.db.begin() as s:
+                done = await s.execute(
+                    update(PaymentOrder)
+                    .where(PaymentOrder.id == order.id, PaymentOrder.status == "pending")
+                    .values(
+                        status="cancelled",
+                        error="the checkout wasn't completed",
+                        updated_at=func.now(),
+                    )
+                )
+            r.orders_abandoned += done.rowcount
+
+    async def _reconcile_subscription(self, app: App, sub: Subscription, r: Reconciled) -> None:
+        try:
+            status = await self.client(app).razorpay_status(sub.provider_ref)
+        except ServiceError as e:
+            log.warning("reconcile: subscription %s, autorev status unavailable (%s)", sub.id, e.message)
+            r.errors += 1
+            return
+        state = status.get("state")
+        if state == "ACTIVE":
+            end = validity_end(status.get("subscription_validity_end_date"))
+            if end is not None and end > sub.current_period_end:
+                await self._renew(sub.provider_ref, status)
+                r.subscriptions_renewed += 1
+        elif state in ("HALTED", "CANCELLED"):
+            if sub.status == "active":
+                await self._stop_renewing(sub.provider_ref, status)
+            else:  # already expired: just stop looking for a renewal
+                async with self.db.begin() as s:
+                    await s.execute(
+                        update(Subscription)
+                        .where(Subscription.id == sub.id)
+                        .values(cancel_at_period_end=True, updated_at=func.now())
+                    )
+            r.subscriptions_stopped += 1
 
     # ---- console ------------------------------------------------------------------------------------
     async def test_connection(self, app: App) -> tuple[bool, str, dict]:

@@ -39,10 +39,11 @@ cd web && npm run typecheck && npm run lint && npm test && npm run build
 - After changing API schemas, regenerate the web types: `web/openapi.json` → `npm run gen:api`.
 - Payments go through `../autorev`, which holds the gateway keys and test/live mode; Studio never calls
   Razorpay or PhonePe. `docs/PAYMENTS_PLAN.md` has the design and phases: Razorpay works end to end in
-  test mode with restyle-web (P1, P2); Android checkout, PhonePe (P3) and going live (P4) are open, and
-  autorev is off in production.
+  test mode with restyle-web (P1, P2); Android checkout and PhonePe (P3) are open. P4 has begun:
+  reconciliation is built and section 8 is the go-live runbook; autorev deploys again with `fab deploy`.
   - `studio/endusers/payments.py` does checkout, order status, cancel and the `POST /v1/webhooks/autorev`
-    receiver (routes in `api/payments.py`, tables `payment_orders` / `payment_events`). Each app stores
+    receiver (routes in `api/payments.py`, tables `payment_orders` / `payment_events`), plus `reconcile`,
+    the worker's periodic check with autorev for missed webhooks (also `studio payments reconcile`). Each app stores
     its autorev app id plus an encrypted API key and webhook secret; the server setting is `AUTOREV_URL`.
   - Tests mock autorev with `respx` (`tests/test_payments.py`); never call a running autorev or a gateway
     from tests. Locally, the order-status poll activates a checkout when autorev's webhooks can't reach you.
