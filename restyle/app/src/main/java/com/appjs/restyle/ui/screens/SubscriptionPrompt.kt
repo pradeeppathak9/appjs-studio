@@ -85,7 +85,9 @@ private fun shortDate(iso: String?): String = runCatching {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SubscriptionPrompt(vm: AppViewModel) {
+fun SubscriptionPrompt(vm: AppViewModel, onSubscribe: (Plan) -> Unit) {
+    // With payments on, the paid choice opens the Subscribe screen on that plan (as the web app does).
+    val buy: (Plan) -> Unit = { p -> if (vm.paymentsEnabled) onSubscribe(p) else vm.paymentsComingSoon(p) }
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val trial = vm.trialOffered
     val options = periods(vm.plans, trial)
@@ -212,9 +214,9 @@ fun SubscriptionPrompt(vm: AppViewModel) {
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    SecondaryButton(PromptText.subscribe(p), { vm.paymentsComingSoon(p) }, Modifier.fillMaxWidth())
+                    SecondaryButton(PromptText.subscribe(p), { buy(p) }, Modifier.fillMaxWidth())
                 } else {
-                    PrimaryButton(PromptText.subscribe(p), { vm.paymentsComingSoon(p) }, Modifier.fillMaxWidth())
+                    PrimaryButton(PromptText.subscribe(p), { buy(p) }, Modifier.fillMaxWidth())
                 }
             }
             TextButton(onClick = vm::dismissSubscriptionPrompt, modifier = Modifier.fillMaxWidth()) {

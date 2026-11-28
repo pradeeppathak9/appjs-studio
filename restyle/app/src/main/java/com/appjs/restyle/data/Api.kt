@@ -67,6 +67,7 @@ class ApiClient(
             phoneEnabled = signIn.optBoolean("phone"),
             googleClientId = signIn.str("google_client_id"),
             requireLogin = o.optBoolean("require_login"),
+            paymentProvider = o.optJSONObject("payments")?.str("provider") ?: "none",
         )
     }
 
@@ -89,6 +90,28 @@ class ApiClient(
     /** Start the free trial of [planId] (a plan with `trial_enabled`); returns the updated account. */
     suspend fun startTrial(planId: String): Account =
         account(JSONObject(postJson("/v1/app/me/trial", JSONObject().put("plan_id", planId))))
+
+    // ---- buying a plan (APPS_API.md, "Buying a plan") ----------------------------------------------
+
+    /** Start a checkout for [planId]. Send [email] / [phone] only when the account lacks them. */
+    suspend fun checkout(planId: String, method: String, email: String?, phone: String?): PaymentOrder {
+        val body = JSONObject().put("plan_id", planId).put("method", method)
+        email?.let { body.put("email", it) }
+        phone?.let { body.put("phone", it) }
+        return PaymentOrder.fromApi(JSONObject(postJson("/v1/app/subscriptions", body)))
+    }
+
+    suspend fun order(id: String): PaymentOrder = PaymentOrder.fromApi(JSONObject(get("/v1/app/subscriptions/orders/$id")))
+
+    /** The user's checkouts, newest first. */
+    suspend fun orders(): List<PaymentOrder> {
+        val arr = JSONArray(get("/v1/app/subscriptions/orders"))
+        return (0 until arr.length()).map { i -> PaymentOrder.fromApi(arr.getJSONObject(i)) }
+    }
+
+    /** Stop renewal: the plan stays to the end of the paid period. Returns the updated account. */
+    suspend fun cancelSubscription(): Account =
+        account(JSONObject(postJson("/v1/app/subscriptions/current/cancel", JSONObject())))
 
     // ---- catalog ---------------------------------------------------------------------------------
 
@@ -161,6 +184,8 @@ class ApiClient(
             onTrial = sub?.optBoolean("trial") ?: false,
             periodEnd = sub?.str("current_period_end"),
             trialUsed = u.optBoolean("trial_used"),
+            provider = sub?.str("provider"),
+            cancelAtPeriodEnd = sub?.optBoolean("cancel_at_period_end") ?: false,
         )
     }
 
@@ -174,6 +199,8 @@ data class AppConfig(
     val phoneEnabled: Boolean,
     val googleClientId: String?,
     val requireLogin: Boolean,
+    /** `none`, `razorpay` or `phonepe`. Only Razorpay checkout is built so far. */
+    val paymentProvider: String = "none",
 )
 
 /** The signed-in user as the server knows them: profile, balance and current plan. */
@@ -185,7 +212,55 @@ data class Account(
     val onTrial: Boolean = false,
     val periodEnd: String? = null,
     val trialUsed: Boolean = false,
+    /** How the subscription was given: `manual`, `trial` or `razorpay` (paid, renews on its own). */
+    val provider: String? = null,
+    /** A paid plan that was cancelled: it ends at [periodEnd] and isn't charged again. */
+    val cancelAtPeriodEnd: Boolean = false,
 )
+
+/** What Razorpay Checkout needs to open (public values only; autorev holds the secrets). */
+data class RazorpayOrder(
+    val keyId: String,
+    val orderId: String,
+    val customerId: String,
+    val amount: Int,
+    val currency: String,
+    val name: String?,
+    val email: String?,
+    val phone: String?,
+    val method: String?,
+)
+
+/** One checkout attempt. `status`: `pending`, `active`, `failed` or `cancelled`. */
+data class PaymentOrder(
+    val id: String,
+    val status: String,
+    val planName: String?,
+    val error: String?,
+    val razorpay: RazorpayOrder?,
+) {
+    companion object {
+        fun fromApi(o: JSONObject) = PaymentOrder(
+            id = o.getString("id"),
+            status = o.getString("status"),
+            planName = o.optJSONObject("plan")?.str("name"),
+            error = o.str("error"),
+            razorpay = o.optJSONObject("razorpay")?.let { r ->
+                RazorpayOrder(
+                    keyId = r.getString("key_id"),
+                    orderId = r.getString("order_id"),
+                    customerId = r.getString("customer_id"),
+                    amount = r.optInt("amount"),
+                    currency = r.optString("currency", "INR"),
+                    name = r.str("name"),
+                    email = r.str("email"),
+                    phone = r.str("phone"),
+                    method = r.str("method"),
+                )
+            },
+        )
+    }
+}
 
 data class SignedIn(val token: String, val account: Account, val isNew: Boolean)
 

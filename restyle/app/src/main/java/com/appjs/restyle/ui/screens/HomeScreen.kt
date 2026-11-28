@@ -46,6 +46,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -459,7 +461,43 @@ private fun ProfileTab(vm: AppViewModel, onGetCredits: () -> Unit, onLogout: () 
                     color = RColors.BrandDark,
                 )
             }
+            if (vm.subscriptionProvider == "razorpay") {
+                Text(
+                    if (vm.cancelAtPeriodEnd) "Ends on ${longDate(vm.periodEnd)} and won't renew." else "Renews automatically.",
+                    fontSize = 13.sp,
+                    color = RColors.Ink2,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
             PrimaryButton(if (vm.planName == null) "Subscribe for credits" else "Get more credits", onGetCredits, icon = RIcons.Plus)
+            if (vm.hasRenewingPlan) {
+                var confirming by remember { mutableStateOf(false) }
+                TextButton(onClick = { confirming = true }, enabled = !vm.cancelling, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        if (vm.cancelling) "Cancelling…" else "Cancel subscription",
+                        color = RColors.Muted,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                    )
+                }
+                if (confirming) {
+                    AlertDialog(
+                        onDismissRequest = { confirming = false },
+                        title = { Text("Cancel your subscription?") },
+                        text = { Text("It won't renew. Your plan and credits stay until ${longDate(vm.periodEnd)}.") },
+                        confirmButton = {
+                            TextButton(onClick = { confirming = false; vm.cancelSubscription() }) {
+                                Text("Cancel subscription", color = RColors.Error)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { confirming = false }) { Text("Keep it", color = RColors.Brand) }
+                        },
+                        containerColor = Color.White,
+                    )
+                }
+            }
+            vm.cancelError?.let { Text(it, fontSize = 13.sp, color = RColors.Error) }
         }
 
         Spacer(Modifier.weight(1f))
@@ -471,6 +509,13 @@ private fun ProfileTab(vm: AppViewModel, onGetCredits: () -> Unit, onLogout: () 
         )
     }
 }
+
+/** "2026-12-28T…" -> "28 Dec 2026", in India time like the web app. */
+private fun longDate(iso: String?): String = runCatching {
+    java.time.OffsetDateTime.parse(iso)
+        .atZoneSameInstant(java.time.ZoneId.of("Asia/Kolkata"))
+        .format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.forLanguageTag("en-IN")))
+}.getOrDefault("the end of the paid period")
 
 /** Initials in the brand colour, or a person icon when there's no name. */
 @Composable
