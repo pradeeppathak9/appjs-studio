@@ -104,6 +104,13 @@ class Settings(BaseSettings):
     # Payments: autorev (../autorev) runs the gateways; each app stores its autorev app id and key
     autorev_url: str = "http://autorev-api:8000"  # on the Docker network `appjs`
     autorev_timeout_s: float = 20
+    # reconciliation (PaymentService.reconcile): asks autorev about what its webhooks should have told us
+    payments_reconcile_interval_s: float = 600  # per worker; 0 turns the sweep off
+    payments_reconcile_grace_s: float = 120  # leave a fresh checkout to its webhook first
+    payment_order_ttl_h: float = 24  # a checkout still unauthorised after this is abandoned
+    payments_reconcile_lookahead_h: float = 24  # check renewals this close to the paid-up date ...
+    payments_reconcile_lookback_d: float = 7  # ... and this long after it lapsed
+    payments_reconcile_batch: int = 200
 
     # Webhooks
     webhook_secret: SecretStr | None = None

@@ -4329,6 +4329,28 @@
      }
     }
    }
+  },
+  "/v1/admin/payments/reconcile": {
+   "post": {
+    "tags": [
+     "admin"
+    ],
+    "summary": "Reconcile Payments",
+    "description": "Run one reconciliation pass now: ask autorev about pending checkouts and renewals that are due,\nand apply what it reports. The worker does this every PAYMENTS_RECONCILE_INTERVAL_S anyway.",
+    "operationId": "reconcile_payments_v1_admin_payments_reconcile_post",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReconcileOut"
+        }
+       }
+      }
+     }
+    }
+   }
   }
  },
  "components": {
@@ -8361,6 +8383,62 @@
     ],
     "title": "RazorpayCheckout",
     "description": "Open Razorpay Checkout with these (`key`, `order_id`, `customer_id`, `recurring: \"1\"`)."
+   },
+   "ReconcileOut": {
+    "properties": {
+     "orders_checked": {
+      "type": "integer",
+      "title": "Orders Checked"
+     },
+     "orders_activated": {
+      "type": "integer",
+      "title": "Orders Activated"
+     },
+     "orders_failed": {
+      "type": "integer",
+      "title": "Orders Failed"
+     },
+     "orders_abandoned": {
+      "type": "integer",
+      "title": "Orders Abandoned",
+      "description": "pending past PAYMENT_ORDER_TTL_H, now `cancelled`"
+     },
+     "subscriptions_checked": {
+      "type": "integer",
+      "title": "Subscriptions Checked"
+     },
+     "subscriptions_renewed": {
+      "type": "integer",
+      "title": "Subscriptions Renewed"
+     },
+     "subscriptions_stopped": {
+      "type": "integer",
+      "title": "Subscriptions Stopped"
+     },
+     "errors": {
+      "type": "integer",
+      "title": "Errors"
+     },
+     "skipped": {
+      "type": "boolean",
+      "title": "Skipped",
+      "description": "another worker was reconciling; nothing was done"
+     }
+    },
+    "type": "object",
+    "required": [
+     "orders_checked",
+     "orders_activated",
+     "orders_failed",
+     "orders_abandoned",
+     "subscriptions_checked",
+     "subscriptions_renewed",
+     "subscriptions_stopped",
+     "errors",
+     "skipped"
+    ],
+    "title": "ReconcileOut",
+    "description": "One reconciliation pass with autorev (it also runs on its own in the worker)."
    },
    "SetupIn": {
     "properties": {

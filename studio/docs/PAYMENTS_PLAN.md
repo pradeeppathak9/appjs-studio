@@ -1,8 +1,9 @@
 # Plan: subscriptions through autorev
 
 Status: P1 and P2 built for Razorpay (2026-11-26): autorev's events and `external_ref`, Studio's checkout,
-webhook receiver and console settings, and restyle-web's checkout. PhonePe (P3) and operations (P4) are
-still to do. This replaces the
+webhook receiver and console settings, and restyle-web's checkout. P4 started (2026-11-28): Studio's
+reconciliation with autorev, and the go-live runbook in section 8. PhonePe (P3), admin payment views,
+refunds and the switch to live keys are still to do. This replaces the
 2026-11-03 plan, which had Studio call Razorpay and PhonePe directly.
 
 ## Context
@@ -169,7 +170,7 @@ the webhook handler; there is one engine, so no per-gateway classes.
 | **P1** | autorev: Razorpay webhooks, `external_ref`, payment-failed and halted events, Razorpay-only switch (done) |
 | **P2** | Studio: settings, migration, subscribe/status/cancel endpoints, webhook receiver; **Razorpay end to end in test mode** with restyle-web (done) |
 | **P3** | Android checkout; PhonePe Autopay (once approved) |
-| **P4** | Operations: admin payment views, reconciliation (poll autorev for orders stuck in `pending`), refunds, going live |
+| **P4** | Operations: reconciliation (done, below), admin payment views, refunds, going live (section 8) |
 
 ## 7. Testing
 
@@ -179,3 +180,57 @@ the webhook handler; there is one engine, so no per-gateway classes.
 - **End to end in test mode:** Razorpay test cards and `success@razorpay` / `failure@razorpay`; PhonePe
   UAT sandbox. Studio and autorev both on the local Docker network; gateway webhooks into autorev
   through a tunnel (cloudflared or ngrok).
+
+## 8. Operations and going live (P4)
+
+### Reconciliation (built)
+
+autorev's webhooks are the fast path; `PaymentService.reconcile` (studio/endusers/payments.py) is the
+safety net for a webhook that never arrived (autorev down, Studio down past autorev's retries, a wrong
+secret). The worker runs it every `PAYMENTS_RECONCILE_INTERVAL_S` (600 s; 0 turns it off); admins can run
+it with `POST /v1/admin/payments/reconcile`, or `studio payments reconcile` on the server. One pass at a
+time (Postgres advisory lock); every step is idempotent, so a webhook and a pass can race safely.
+
+| What | When it's checked | Outcome |
+|---|---|---|
+| Pending order | older than `PAYMENTS_RECONCILE_GRACE_S` (120 s) | autorev's state applied: `active` (subscription + month 1), `failed`, or still pending |
+| Pending order, never authorised | older than `PAYMENT_ORDER_TTL_H` (24 h) | `cancelled` ("checkout wasn't completed"). A late activation still applies, since autorev may have charged |
+| Order with no autorev id (setup call died) | older than 1 h | `failed` |
+| Renewing subscription | paid-up date within `PAYMENTS_RECONCILE_LOOKAHEAD_H` (24 h) | extended if autorev collected; renewal stopped (access to the paid date) if HALTED or CANCELLED |
+| Lapsed subscription (`expired`) | within `PAYMENTS_RECONCILE_LOOKBACK_D` (7 d) | re-activated if a late collection went through |
+
+If autorev can't be reached, nothing changes (no order is abandoned on a guess) and the pass counts an
+error in its result and log.
+
+### Go-live runbook
+
+Code (in the repo):
+1. autorev runs in production again: `fab deploy` includes it by default (`--no-with-autorev` skips),
+   after a preflight that refuses to deploy with an unsafe `autorev/.env` (see below).
+
+On the server, `~/appjs/autorev/.env` (the preflight checks every line here):
+2. `AUTOREV_SECRET_KEY`: a long random string (`openssl rand -hex 32`). It signs console logins; the
+   default `change-me-in-production` would let anyone mint an admin token.
+3. `AUTOREV_GATEWAYS=razorpay` (Razorpay only until PhonePe Autopay is approved).
+4. No `AUTOREV_WEBHOOK_ALLOW_PRIVATE=true`. Studio's webhook URL is its public
+   `https://<STUDIO_DOMAIN>/api/v1/webhooks/autorev`.
+5. `VITE_API_URL=https://<AUTOREV_DOMAIN>` and `CORS_ORIGINS=https://<AUTOREV_DOMAIN>` for the console.
+6. `AUTOREV_SETUP_TOKEN` removed once the first admin exists.
+
+In infra: `AUTOREV_DOMAIN` set in `infra/.env` and DNS pointing at the server (Caddy gets the certificate).
+
+Gateway and apps, by hand:
+7. Razorpay account: recurring payments (tokens, UPI Autopay, e-mandate) enabled on the **live** account.
+8. autorev console → the app → Razorpay: **live** key id and secret; Razorpay dashboard → Webhooks:
+   `https://<AUTOREV_DOMAIN>/api/v1/<autorev app id>/razorpay/webhook` (one URL serves every app on the account)
+   with the payment and token events, and its secret in autorev.
+9. autorev → Settings → Webhooks: Studio's URL above and a signing secret; the same secret, the autorev
+   app id and its API key in Studio → App settings → Payments. **Test connection** shows `LIVE`.
+10. Studio → App settings → Payments: mode `live`, `razorpay_key_id` = the live key id.
+11. One real low-value payment end to end (a ₹1-₹10 plan, archived afterwards): order `active`, credits
+    granted, the payment visible in Razorpay; then cancel it and check `cancel_at_period_end`.
+12. Watch the first renewal cycle: `studio payments reconcile` should report nothing renewed or stopped
+    that the webhooks hadn't already applied.
+
+Still to decide before live: refunds (manual from the Razorpay dashboard for now) and GST invoices; the
+Google Play billing question (section 0) for the Android app.

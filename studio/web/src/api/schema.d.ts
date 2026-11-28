@@ -1464,6 +1464,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/payments/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reconcile Payments
+         * @description Run one reconciliation pass now: ask autorev about pending checkouts and renewals that are due,
+         *     and apply what it reports. The worker does this every PAYMENTS_RECONCILE_INTERVAL_S anyway.
+         */
+        post: operations["reconcile_payments_v1_admin_payments_reconcile_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3124,6 +3145,36 @@ export interface components {
              * @enum {string}
              */
             method: "upi" | "card";
+        };
+        /**
+         * ReconcileOut
+         * @description One reconciliation pass with autorev (it also runs on its own in the worker).
+         */
+        ReconcileOut: {
+            /** Orders Checked */
+            orders_checked: number;
+            /** Orders Activated */
+            orders_activated: number;
+            /** Orders Failed */
+            orders_failed: number;
+            /**
+             * Orders Abandoned
+             * @description pending past PAYMENT_ORDER_TTL_H, now `cancelled`
+             */
+            orders_abandoned: number;
+            /** Subscriptions Checked */
+            subscriptions_checked: number;
+            /** Subscriptions Renewed */
+            subscriptions_renewed: number;
+            /** Subscriptions Stopped */
+            subscriptions_stopped: number;
+            /** Errors */
+            errors: number;
+            /**
+             * Skipped
+             * @description another worker was reconciling; nothing was done
+             */
+            skipped: boolean;
         };
         /** SetupIn */
         SetupIn: {
@@ -6685,6 +6736,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reconcile_payments_v1_admin_payments_reconcile_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReconcileOut"];
                 };
             };
         };

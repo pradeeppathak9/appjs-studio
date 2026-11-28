@@ -701,3 +701,17 @@ class PaymentTestOut(BaseModel):
     ok: bool
     detail: str
     gateways: dict[str, dict] = Field(default_factory=dict)
+
+
+class ReconcileOut(BaseModel):
+    """One reconciliation pass with autorev (it also runs on its own in the worker)."""
+
+    orders_checked: int
+    orders_activated: int
+    orders_failed: int
+    orders_abandoned: int = Field(description="pending past PAYMENT_ORDER_TTL_H, now `cancelled`")
+    subscriptions_checked: int
+    subscriptions_renewed: int
+    subscriptions_stopped: int
+    errors: int
+    skipped: bool = Field(description="another worker was reconciling; nothing was done")

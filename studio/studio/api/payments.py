@@ -1,6 +1,7 @@
 """Buying a plan (app clients), autorev's webhooks, and the console's connection test.
 See studio/endusers/payments.py."""
 
+from dataclasses import asdict
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
@@ -13,6 +14,7 @@ from studio.api.schemas import (
     PaymentTestOut,
     PlanRef,
     RazorpayCheckout,
+    ReconcileOut,
 )
 from studio.apps.service import AppPrincipal
 from studio.deps import AppState, admin, get_state, public, signed_in_app_user
@@ -95,3 +97,10 @@ async def test_payments(app_id: UUID, state: AppState = Depends(get_state)):
     app = await state.apps.get(app_id)
     ok, detail, gateways = await state.payments.test_connection(app)
     return PaymentTestOut(ok=ok, detail=detail, gateways=gateways)
+
+
+@admin_router.post("/payments/reconcile", response_model=ReconcileOut)
+async def reconcile_payments(state: AppState = Depends(get_state)):
+    """Run one reconciliation pass now: ask autorev about pending checkouts and renewals that are due,
+    and apply what it reports. The worker does this every PAYMENTS_RECONCILE_INTERVAL_S anyway."""
+    return ReconcileOut(**asdict(await state.payments.reconcile()))
