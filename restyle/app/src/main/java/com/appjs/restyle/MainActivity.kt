@@ -20,6 +20,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
+import com.appjs.restyle.data.RazorpayCheckout
 import com.appjs.restyle.data.Templates
 import com.appjs.restyle.ui.screens.SubscribeScreen
 import com.appjs.restyle.ui.screens.SubscriptionPrompt
@@ -30,8 +31,11 @@ import com.appjs.restyle.ui.screens.OtpScreen
 import com.appjs.restyle.ui.screens.ResultScreen
 import com.appjs.restyle.ui.screens.UploadScreen
 import com.appjs.restyle.ui.theme.RestyleTheme
+import com.razorpay.PaymentData
+import com.razorpay.PaymentResultWithDataListener
 
-class MainActivity : ComponentActivity() {
+/** Razorpay Checkout reports to this Activity; the results go to [RazorpayCheckout]. */
+class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
@@ -40,6 +44,22 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent { RestyleTheme { RestyleApp() } }
     }
+
+    override fun onPause() {
+        super.onPause()
+        RazorpayCheckout.onHostPaused()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        RazorpayCheckout.onHostResumed()
+    }
+
+    override fun onPaymentSuccess(paymentId: String?, data: PaymentData?) =
+        RazorpayCheckout.deliver(com.appjs.restyle.data.CheckoutOutcome.Authorised)
+
+    override fun onPaymentError(code: Int, response: String?, data: PaymentData?) =
+        RazorpayCheckout.deliver(RazorpayCheckout.errorOutcome(code))
 }
 
 private object Routes {
@@ -48,8 +68,10 @@ private object Routes {
     const val Home = "home"
     const val Upload = "upload"
     const val Result = "result"
-    const val Subscribe = "subscribe?for={for}"
-    fun subscribe(forTemplateId: String? = null) = if (forTemplateId == null) "subscribe" else "subscribe?for=$forTemplateId"
+    const val Subscribe = "subscribe?for={for}&plan={plan}"
+    fun subscribe(forTemplateId: String? = null, planSlug: String? = null) =
+        "subscribe" + listOfNotNull(forTemplateId?.let { "for=$it" }, planSlug?.let { "plan=$it" })
+            .joinToString("&").let { if (it.isEmpty()) "" else "?$it" }
 }
 
 @Composable
@@ -77,7 +99,12 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
 
     // After sign-in, while there's no subscription: offer the free trial or the plans (over Home).
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
-    if (route == Routes.Home && vm.showSubscriptionPrompt) SubscriptionPrompt(vm)
+    if (route == Routes.Home && vm.showSubscriptionPrompt) {
+        SubscriptionPrompt(vm, onSubscribe = { p ->
+            vm.dismissSubscriptionPrompt()
+            nav.navigate(Routes.subscribe(planSlug = p.slug))
+        })
+    }
 
     NavHost(nav, startDestination = if (vm.isLoggedIn) Routes.Home else Routes.Login) {
         composable(Routes.Login) {
@@ -121,12 +148,16 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
         }
         composable(
             Routes.Subscribe,
-            arguments = listOf(navArgument("for") { type = NavType.StringType; nullable = true; defaultValue = null }),
+            arguments = listOf(
+                navArgument("for") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("plan") { type = NavType.StringType; nullable = true; defaultValue = null },
+            ),
         ) { entry ->
             val forTemplate = Templates.byId(entry.arguments?.getString("for"))
             SubscribeScreen(
                 vm,
                 forTemplate = forTemplate,
+                planSlug = entry.arguments?.getString("plan"),
                 onClose = { nav.popBackStack() },
                 onSubscribed = {
                     if (forTemplate != null && vm.credits >= forTemplate.credits) {

@@ -11,7 +11,8 @@ which pieces still use fakes before assuming either way.
 
 - `MainActivity.kt` (navigation) · `AppViewModel.kt` (session, credits, draft, result)
 - `data/`: `Api.kt` (HTTP client), `Services.kt` (`AuthService` / `ImageGenerator` interfaces + fakes),
-  `GoogleAuth.kt` (Credential Manager), `LocalStore.kt`, `Models.kt` (plans, placeholder prices)
+  `GoogleAuth.kt` (Credential Manager), `RazorpayCheckout.kt` (Razorpay Checkout SDK; MainActivity is
+  its result listener), `LocalStore.kt`, `Models.kt` (plans, placeholder prices)
 - `ui/screens/`: `AuthScreens`, `HomeScreen`, `CreateScreens`, `SubscribeScreen` · `ui/components/`, `ui/theme/`
 
 ## Config: `local.properties` (not in VCS, holds secrets)

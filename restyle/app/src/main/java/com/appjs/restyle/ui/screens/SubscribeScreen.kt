@@ -1,12 +1,18 @@
 package com.appjs.restyle.ui.screens
 
 import androidx.compose.foundation.background
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -18,6 +24,8 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,6 +39,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -55,13 +69,19 @@ import com.appjs.restyle.ui.theme.RIcons
 fun SubscribeScreen(
     vm: AppViewModel,
     forTemplate: StyleTemplate?,
+    planSlug: String? = null,
     onClose: () -> Unit,
     onSubscribed: () -> Unit,
 ) {
-    var selectedSlug by rememberSaveable { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    var selectedSlug by rememberSaveable { mutableStateOf(planSlug) }
     val selected: Plan? = vm.plans.firstOrNull { it.slug == selectedSlug }
         ?: vm.plans.firstOrNull { it.badge != null } ?: vm.plans.firstOrNull()
-    LaunchedEffect(Unit) { vm.clearError() }
+    LaunchedEffect(Unit) {
+        vm.clearError()
+        vm.clearNotice()
+    }
+    val canBuy = vm.paymentsEnabled && !vm.hasRenewingPlan
 
     Column(
         Modifier
@@ -110,6 +130,25 @@ fun SubscribeScreen(
                 Benefit("All ${Templates.all.size} styles, plus new ones as they're added")
                 Benefit("Cancel anytime")
             }
+
+            if (canBuy && selected != null) {
+                PayDetails(vm, Modifier.padding(top = 24.dp))
+            }
+        }
+
+        vm.notice?.let {
+            Text(
+                it,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                color = RColors.Ink2,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp)
+                    .background(RColors.BrandTint, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            )
         }
 
         vm.error?.let {
@@ -124,21 +163,34 @@ fun SubscribeScreen(
         }
         if (vm.planName != null) {
             Text(
-                "You're on the ${vm.planName} plan.",
+                if (vm.paymentsEnabled && vm.hasRenewingPlan) {
+                    "You're on the ${vm.planName} plan. Manage it from your profile."
+                } else {
+                    "You're on the ${vm.planName} plan."
+                },
                 fontSize = 12.sp,
                 color = RColors.Muted,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             )
         }
-        PrimaryButton(
-            text = selected?.let { "Subscribe · ${it.price}/${it.period}" } ?: "Subscribe",
-            onClick = { selected?.let { vm.subscribe(it, onSubscribed) } },
-            enabled = selected != null,
-            loading = vm.busy,
-        )
+        if (!(vm.paymentsEnabled && vm.hasRenewingPlan)) {
+            PrimaryButton(
+                text = selected?.let { "Subscribe · ${it.price}/${it.period}" } ?: "Subscribe",
+                onClick = {
+                    val activity = context.findActivity()
+                    if (selected != null && activity != null) vm.subscribe(activity, selected, onSubscribed)
+                },
+                enabled = selected != null,
+                loading = vm.paying,
+            )
+        }
         Text(
-            "Payments are coming soon. Renews automatically; cancel anytime.",
+            if (vm.paymentsEnabled) {
+                "Paid securely with Razorpay. Renews automatically; cancel anytime from your profile."
+            } else {
+                "Payments are coming soon. Renews automatically; cancel anytime."
+            },
             fontSize = 12.sp,
             lineHeight = 18.sp,
             color = RColors.Muted,
@@ -191,4 +243,109 @@ private fun Benefit(text: String) {
         }
         Text(text, fontSize = 15.sp, color = RColors.Ink2)
     }
+}
+
+/** UPI Autopay or card, plus the email / mobile Razorpay needs when the account has none. */
+@Composable
+private fun PayDetails(vm: AppViewModel, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(RColors.Field, RoundedCornerShape(14.dp))
+                .padding(4.dp)
+                .selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            listOf("upi" to "UPI Autopay", "card" to "Card").forEach { (method, label) ->
+                val on = vm.payMethod == method
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (on) Color.White else Color.Transparent)
+                        .selectable(selected = on, role = Role.RadioButton, onClick = { vm.payMethod = method })
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(label, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
+            }
+        }
+        if (vm.needEmail) {
+            PayerField(
+                value = vm.payerEmail,
+                onValueChange = vm::onPayerEmailChange,
+                placeholder = "Email for the receipt",
+                label = "Email",
+                keyboardType = KeyboardType.Email,
+            )
+        }
+        if (vm.needPhone) {
+            PayerField(
+                value = vm.payerPhone,
+                onValueChange = vm::onPayerPhoneChange,
+                placeholder = "10-digit mobile number",
+                label = "Mobile number",
+                keyboardType = KeyboardType.Phone,
+                prefix = vm.countryCode,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PayerField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    label: String,
+    keyboardType: KeyboardType,
+    prefix: String? = null,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .border(1.dp, RColors.Border, RoundedCornerShape(14.dp))
+            .padding(1.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        prefix?.let {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .background(RColors.Surface, RoundedCornerShape(topStart = 13.dp, bottomStart = 13.dp))
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(it, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+            Box(Modifier.width(1.dp).fillMaxHeight().background(RColors.Border))
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+            cursorBrush = SolidColor(RColors.Brand),
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 14.dp)
+                .semantics { contentDescription = label },
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) Text(placeholder, fontSize = 16.sp, color = RColors.Muted)
+                    inner()
+                }
+            },
+        )
+    }
+}
+
+/** The Activity behind a Compose context: Razorpay Checkout opens over it. */
+internal fun Context.findActivity(): Activity? {
+    var c: Context? = this
+    while (c is ContextWrapper) {
+        if (c is Activity) return c
+        c = c.baseContext
+    }
+    return null
 }
