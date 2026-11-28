@@ -13,13 +13,14 @@ generation and get credits from **subscription plans** (see [PLAN.md](PLAN.md), 
 subscriptions"). Today an admin gives a plan by hand (`subscriptions.provider = "manual"`). The apps show
 prices but can't take payment.
 
-Already in Studio:
-- **App settings → Payments** stores, per app, the gateway (`none | razorpay | phonepe`), the mode
+Already in Studio before P2:
+- **App settings → Payments** stored, per app, the gateway (`none | razorpay | phonepe`), the mode
   (`test | live`) and the gateway's public id (`razorpay_key_id`, `phonepe_merchant_id`; migration 0006).
-- `GET /v1/app` tells the app `payments: {provider, mode, razorpay_key_id}`.
+  P2 dropped the mode and the public ids (migration 0010): autorev holds them now.
+- `GET /v1/app` told the app `payments: {provider, mode, razorpay_key_id}`; since P2 it is `{provider}`.
 - Plans (price in paise, billing period, credits per month, optional trial), subscriptions, and the
   credit ledger with idempotent grants (`BillingService.grant_subscription`, `grant_due_credits`).
-- A placeholder `PaymentProvider` protocol in `studio/endusers/billing.py`.
+- A placeholder `PaymentProvider` protocol in `studio/endusers/billing.py` (replaced by `AutorevClient` in P2).
 - Encrypted per-app secrets (the `box` used for provider keys, migration 0008).
 
 ## The decision: autorev is the payment engine
@@ -74,7 +75,7 @@ app ── opens Razorpay Checkout / PhonePe SDK, user approves the mandate ─�
 | **External reference.** Accept an optional `external_ref` (string, e.g. `studio:<app_user_id>:<plan_id>:<order_id>`) on both setup endpoints, store it, and return it in every webhook payload and status response. | Subscriptions are keyed by phone number. Studio needs to match an event to its own order without relying on the phone. |
 | **Payment failures as events.** `subscription.payment_failed` per failed attempt, and `subscription.halted` when collection gives up. | Studio stops renewal at the paid-up date instead of waiting for a revoke. |
 | **Razorpay-only servers.** `AUTOREV_GATEWAYS=razorpay`: no PhonePe routes or tasks. | Production runs Razorpay only for now. |
-| **Turn it back on in production.** `fab deploy --with-autorev`, live gateway keys in autorev's console, gateway webhooks pointed at `AUTOREV_DOMAIN`. | autorev is switched off in production today. |
+| **Turn it back on in production.** `fab deploy` (autorev included again, behind a `.env` preflight), live gateway keys in autorev's console, gateway webhooks pointed at `AUTOREV_DOMAIN`. See section 8. | autorev was switched off in production until P4. |
 
 Each change gets autorev tests; this is money movement (`../CLAUDE.md`: never call live gateways from
 tests, and don't change idempotency, signatures or retries without a test).
@@ -88,22 +89,25 @@ Per app, next to the existing Payments settings:
   write-only like provider keys). The base URL is one server setting, `AUTOREV_URL`
   (`http://autorev-backend:8000` on the Docker network `appjs`).
 - `payment_provider` keeps choosing the gateway; it now selects which autorev setup route to call.
-- `razorpay_key_id` stays: Razorpay Checkout needs it on the device.
+- `payment_mode`, `razorpay_key_id` and `phonepe_merchant_id` are dropped (migration 0010): autorev
+  holds the gateway keys and test/live mode, and checkout returns the Key ID that Razorpay Checkout needs
+  with each order.
 
 ### Data (one migration)
 
 | Table | Purpose |
 |---|---|
-| `payment_orders` | One row per checkout attempt: app, user, plan, gateway, mode, amount (from the plan), autorev subscription id, the `external_ref` sent, status `created → pending → active / failed / expired`. |
+| `payment_orders` | One row per checkout attempt: app, user, plan, gateway, mode, amount (from the plan), autorev subscription id, the `external_ref` sent, status `pending → active / failed / cancelled`. |
 | `payment_events` | Every autorev webhook received: delivery id (unique, so a repeated delivery is applied once), event, payload, signature valid, processed at, error. |
-| `subscriptions` (exists) | New statuses `pending` and `halted`. `provider = "autorev"`, `provider_ref` = autorev subscription id. |
+| `subscriptions` (exists) | Statuses unchanged (`active / cancelled / expired`); a stop sets `cancel_at_period_end`. `provider` = the gateway (`razorpay`), `provider_ref` = autorev subscription id. |
 
 ### Endpoints
 
 | Endpoint | Who | Does |
 |---|---|---|
 | `POST /v1/app/subscriptions {plan_id}` | signed-in app user | Create a `payment_orders` row, call autorev setup with the plan's amount, return checkout details |
-| `GET /v1/app/subscriptions/{order_id}` | signed-in app user | Status for the app to poll after checkout; asks autorev when still pending |
+| `GET /v1/app/subscriptions/orders/{order_id}` | signed-in app user | Status for the app to poll after checkout; asks autorev when still pending |
+| `GET /v1/app/subscriptions/orders` | signed-in app user | The user's checkout attempts |
 | `POST /v1/app/subscriptions/current/cancel` | signed-in app user | Call autorev revoke; access lasts to the end of the paid period |
 | `POST /v1/webhooks/autorev` | autorev | Verify `X-Autorev-Signature` on the raw body with the app's secret, reject stale timestamps, dedupe on delivery id, apply |
 | `POST /v1/admin/apps/{app_id}/payments/test` | admin | "Test connection": an authenticated call to autorev |
@@ -119,25 +123,25 @@ period. Amounts and plans come only from the server, never from the app.
 
 | autorev event | Studio does |
 |---|---|
-| `subscription.activated` | Order `active`; `grant_subscription` (starts the period, grants month 1) |
-| `subscription.next_payment_updated` | New `BillingService.renew(subscription, paid_until)` extends `current_period_end` |
-| `subscription.payment_failed` | Subscription `halted`; access until the paid period ends |
-| `subscription.paused` | Subscription `halted` |
-| `subscription.revoked` | Stop at the end of the paid period |
+| `subscription.activated` | Order `active`; start the subscription and grant month 1 (replacing a running free trial) |
+| `subscription.next_payment_updated` | Extend `current_period_end` to autorev's validity end date |
+| `subscription.payment_failed` | Logged only; autorev keeps retrying |
+| `subscription.halted` | `cancel_at_period_end`; access until the paid-up date |
+| `subscription.revoked` | `cancel_at_period_end`; access until the paid-up date |
 
 Monthly credit grants keep working unchanged, so a yearly plan is charged once and still grants credits
 monthly. All grants stay idempotent through the ledger's unique keys. Events can arrive out of order or
 twice; each handler checks the subscription's current state first.
 
-The placeholder `PaymentProvider` protocol becomes a small `AutorevClient` (setup, status, revoke) plus
-the webhook handler; there is one engine, so no per-gateway classes.
+The placeholder `PaymentProvider` protocol became a small `AutorevClient` (setup, status, revoke) plus
+the webhook handler in `studio/endusers/payments.py`; there is one engine, so no per-gateway classes.
 
 ## 3. Clients
 
 `docs/APPS_API.md` changes first, then the clients (`../CLAUDE.md`).
 
 - **restyle-web** (first, fastest to test): Razorpay Checkout JS with the returned order and
-  `razorpay_key_id`; PhonePe via redirect. Then poll the order until `active` and show the new credits.
+  Key ID; PhonePe via redirect. Then poll the order until `active` and show the new credits.
   Its nginx already forwards `/v1/app/*`.
 - **restyle (Android)**: `com.razorpay:checkout` and the PhonePe PG SDK, chosen by `payments.provider`
   from `GET /v1/app`. Subscribe screen: create → checkout → poll → new credits. Profile: plan, renewal
