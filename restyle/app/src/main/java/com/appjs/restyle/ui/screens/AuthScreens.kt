@@ -79,8 +79,8 @@ import kotlinx.coroutines.delay
 fun LoginScreen(vm: AppViewModel, onSignedIn: () -> Unit, onOtpSent: () -> Unit) {
     val context = LocalContext.current
     var choosePhone by rememberSaveable { mutableStateOf(false) }
-    // Google is offered only when the app has it on in AppJs Studio; otherwise straight to phone.
-    val usePhone = choosePhone || !vm.googleEnabled
+    // Each way in is offered only when the app has it on in AppJs Studio; Google first when both are.
+    val usePhone = (choosePhone && vm.phoneEnabled) || !vm.googleEnabled
     LaunchedEffect(usePhone) { vm.clearError() }
 
     Column(
@@ -169,7 +169,7 @@ fun LoginScreen(vm: AppViewModel, onSignedIn: () -> Unit, onOtpSent: () -> Unit)
                 loading = vm.busy,
                 onClick = { vm.signInWithGoogle(context, onSignedIn) },
             )
-            TextButton(
+            if (vm.phoneEnabled) TextButton(
                 onClick = { choosePhone = true },
                 enabled = !vm.busy,
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(48.dp),

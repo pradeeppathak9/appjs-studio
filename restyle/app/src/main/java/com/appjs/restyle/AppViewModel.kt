@@ -51,6 +51,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var config by mutableStateOf<AppConfig?>(null)
         private set
     val googleEnabled get() = config?.let { it.googleEnabled && !it.googleClientId.isNullOrBlank() } ?: false
+    /** Phone sign-in is on in AppJs Studio (or Google isn't usable, so phone is the only way in). */
+    val phoneEnabled get() = config?.phoneEnabled == true || !googleEnabled
     val countryCode = "+91"
     var user by mutableStateOf(store.user.takeIf { store.token != null })
         private set
