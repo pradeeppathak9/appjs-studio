@@ -47,7 +47,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 To run against a real backend, start `../studio` on :8010 first.
 
 Play Billing only works in a build Play knows: the same package (`com.appjs.restyle`) uploaded to a
-testing track, installed by a license tester. Other installs see the plans without a buy action.
+testing track, installed by a license tester. Elsewhere Subscribe says the plan isn't available on Google Play.
 
 ## Rules
 
