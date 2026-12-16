@@ -755,3 +755,41 @@ class ReconcileOut(BaseModel):
     subscriptions_stopped: int
     errors: int
     skipped: bool = Field(description="another worker was reconciling; nothing was done")
+
+
+# ---- content reports (Google Play AI-Generated Content policy) -----------------------------------------
+
+ReportReason = Literal["sexual", "violent", "hateful", "illegal", "other"]
+
+
+class ContentReportIn(BaseModel):
+    reason: ReportReason = Field(
+        description="sexual, violent, hateful, illegal (e.g. someone's likeness misused) or other"
+    )
+    note: str | None = Field(default=None, max_length=1000, description="what's wrong, in the user's words")
+
+
+class ContentReportOut(BaseModel):
+    id: UUID
+    job_id: UUID
+    reason: ReportReason
+    status: Literal["open", "resolved"]
+    created_at: datetime
+
+
+class ContentReportAdminOut(ContentReportOut):
+    app_user_id: UUID | None
+    device_id: str | None
+    note: str | None
+    resolved_at: datetime | None
+
+
+class ContentReportPage(BaseModel):
+    items: list[ContentReportAdminOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class ContentReportStatusIn(BaseModel):
+    status: Literal["open", "resolved"]

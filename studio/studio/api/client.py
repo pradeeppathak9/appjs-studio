@@ -10,7 +10,14 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse
 
 from studio.api.assets import serve_file
-from studio.api.schemas import AppCatalog, AppRunResponse, JobResponse, TemplatePublic
+from studio.api.schemas import (
+    AppCatalog,
+    AppRunResponse,
+    ContentReportIn,
+    ContentReportOut,
+    JobResponse,
+    TemplatePublic,
+)
 from studio.api.templates import TEMPLATE_FORM_SCHEMA, catalog, parse_template_form, public_of, serve_cover
 from studio.apps.service import AppPrincipal
 from studio.deps import AppState, app_key, app_user_if_required, get_state
@@ -116,6 +123,21 @@ async def app_job(
 ):
     job = await _client_job(state, a, job_id)
     return (await state.generations.to_responses([job], None, "/v1/app"))[0]
+
+
+@router.post("/generations/{job_id}/report", response_model=ContentReportOut)
+async def report_job(
+    job_id: UUID,
+    body: ContentReportIn,
+    a: AppPrincipal = Depends(app_user_if_required),
+    state: AppState = Depends(get_state),
+):
+    """Report an image the app generated for this user (or device) as offensive or harmful, for the
+    app's admins to review. One report per job: reporting again replaces the reason and note."""
+    job = await _client_job(state, a, job_id)
+    note = (body.note or "").strip() or None
+    r = await state.reports.report(job, a.user.id if a.user else None, a.device_id, body.reason, note)
+    return ContentReportOut.model_validate(r, from_attributes=True)
 
 
 @router.get("/assets/{asset_id}", response_class=FileResponse)

@@ -983,6 +983,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/apps/{app_id}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Reports
+         * @description End users' reports of generated images, newest first (open first is the usual view).
+         */
+        get: operations["list_reports_v1_admin_apps__app_id__reports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/apps/{app_id}/reports/{report_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Report Status */
+        put: operations["set_report_status_v1_admin_apps__app_id__reports__report_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/app": {
         parameters: {
             query?: never;
@@ -1298,6 +1335,27 @@ export interface paths {
         get: operations["app_job_v1_app_generations__job_id__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/app/generations/{job_id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report Job
+         * @description Report an image the app generated for this user (or device) as offensive or harmful, for the
+         *     app's admins to review. One report per job: reporting again replaces the reason and note.
+         */
+        post: operations["report_job_v1_app_generations__job_id__report_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2443,6 +2501,103 @@ export interface components {
              * @description Android, Play-installed: the user picked Razorpay on Play's billing choice screen; send the externalTransactionToken Play gave the app (Studio reports the payment to Google)
              */
             play_external_transaction_token?: string | null;
+        };
+        /** ContentReportAdminOut */
+        ContentReportAdminOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "sexual" | "violent" | "hateful" | "illegal" | "other";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "resolved";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** App User Id */
+            app_user_id: string | null;
+            /** Device Id */
+            device_id: string | null;
+            /** Note */
+            note: string | null;
+            /** Resolved At */
+            resolved_at: string | null;
+        };
+        /** ContentReportIn */
+        ContentReportIn: {
+            /**
+             * Reason
+             * @description sexual, violent, hateful, illegal (e.g. someone's likeness misused) or other
+             * @enum {string}
+             */
+            reason: "sexual" | "violent" | "hateful" | "illegal" | "other";
+            /**
+             * Note
+             * @description what's wrong, in the user's words
+             */
+            note?: string | null;
+        };
+        /** ContentReportOut */
+        ContentReportOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "sexual" | "violent" | "hateful" | "illegal" | "other";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "resolved";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** ContentReportPage */
+        ContentReportPage: {
+            /** Items */
+            items: components["schemas"]["ContentReportAdminOut"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
+        /** ContentReportStatusIn */
+        ContentReportStatusIn: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "resolved";
         };
         /** CreditAdjustIn */
         CreditAdjustIn: {
@@ -6227,6 +6382,77 @@ export interface operations {
             };
         };
     };
+    list_reports_v1_admin_apps__app_id__reports_get: {
+        parameters: {
+            query?: {
+                status?: ("open" | "resolved") | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                app_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentReportPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_report_status_v1_admin_apps__app_id__reports__report_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app_id: string;
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContentReportStatusIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentReportAdminOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     app_config_v1_app_get: {
         parameters: {
             query?: never;
@@ -6725,6 +6951,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    report_job_v1_app_generations__job_id__report_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContentReportIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentReportOut"];
                 };
             };
             /** @description Validation Error */

@@ -601,6 +601,37 @@ class PlayExternalTransaction(Base):
     reported_at: Mapped[datetime | None] = _ts(nullable=True)
 
 
+REPORT_REASONS = ("sexual", "violent", "hateful", "illegal", "other")
+
+
+class ContentReport(Base):
+    """An end user's report of an image the app generated for them (Google Play's AI-Generated
+    Content policy). One per job: reporting again updates it and reopens it."""
+
+    __tablename__ = "content_reports"
+    __table_args__ = (
+        CheckConstraint("reason IN (" + ",".join(f"'{r}'" for r in REPORT_REASONS) + ")", name="reason"),
+        CheckConstraint("status IN ('open','resolved')", name="status"),
+        Index("ix_content_reports_app", "app_id", "status", text("created_at DESC")),
+    )
+
+    id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    app_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), ForeignKey("apps.id", ondelete="CASCADE"))
+    job_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("jobs.id", ondelete="CASCADE"), unique=True
+    )
+    app_user_id: Mapped[UUID | None] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("app_users.id", ondelete="SET NULL")
+    )
+    device_id: Mapped[str | None] = mapped_column(String(128))
+    reason: Mapped[str] = mapped_column(String(16))
+    note: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), server_default="open")
+    created_at: Mapped[datetime] = _ts(default_now=True)
+    resolved_at: Mapped[datetime | None] = _ts(nullable=True)
+    resolved_by: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True), ForeignKey("users.id"))
+
+
 class CreditEntry(Base):
     """Every change to an app user's credits. `app_users.credits` is kept equal to the sum, in the
     same transaction. `idempotency_key` makes grants, charges and refunds happen at most once."""

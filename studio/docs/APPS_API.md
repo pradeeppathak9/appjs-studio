@@ -323,6 +323,20 @@ usually take 5–30 s; video can take minutes.
 A job can only be read by the app that created it: a signed-in user's job only by that user (on any
 device); a job made without a session only with the same device id.
 
+### Report an image — `POST /v1/app/generations/{id}/report`
+
+Google Play's AI-Generated Content policy asks AI apps to let users report offensive output, so put a
+"Report" action on every generated image.
+
+```json
+{"reason": "sexual", "note": "optional, up to 1000 characters"}
+```
+
+`reason` is one of `sexual`, `violent`, `hateful`, `illegal` (for example someone's likeness misused),
+`other`. The answer is `{"id", "job_id", "reason", "status": "open", "created_at"}`. Only the job's
+owner can report it (`404` otherwise). Reporting the same job again replaces the reason and note and
+reopens the report. The app's admins see reports in the console (app page, "Reports").
+
 ## Errors
 
 Every error is JSON: `{"error": {"code": "...", "message": "...", "field": "...", "details": [...]}}`.

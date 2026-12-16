@@ -391,7 +391,11 @@ def report_route(play, status=200):
 
 
 async def test_razorpay_bought_through_the_choice_screen_is_reported_to_google(
-    app, state, admin, play, autorev
+    app,
+    state,
+    admin,
+    play,
+    autorev,  # noqa: F811
 ):
     c = await play_app(app, state, admin, razorpay=True)
     reports = report_route(play)
@@ -435,7 +439,7 @@ async def test_razorpay_bought_through_the_choice_screen_is_reported_to_google(
         ).play_external_transaction_token == "ext-token-1"
 
 
-async def test_a_web_razorpay_purchase_is_not_reported(app, state, admin, play, autorev):
+async def test_a_web_razorpay_purchase_is_not_reported(app, state, admin, play, autorev):  # noqa: F811
     c = await play_app(app, state, admin, razorpay=True)
     reports = report_route(play)
     await checkout(c, autorev)
@@ -445,7 +449,7 @@ async def test_a_web_razorpay_purchase_is_not_reported(app, state, admin, play, 
     assert not reports.called
 
 
-async def test_a_failed_report_is_retried_by_reconcile(app, state, admin, play, autorev):
+async def test_a_failed_report_is_retried_by_reconcile(app, state, admin, play, autorev):  # noqa: F811
     c = await play_app(app, state, admin, razorpay=True)
     report_route(play, 503)
     await checkout(c, autorev, play_external_transaction_token="ext-token-1")
