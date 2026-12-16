@@ -36,7 +36,12 @@ data class Creation(
     val originalPath: String,
     val resultPath: String,
     val createdAt: Long,
+    /** The server's job id, for reporting the image (null for creations saved before it was kept). */
+    val jobId: String? = null,
 )
+
+/** A styled image and the server job that made it. */
+class Generated(val image: android.graphics.Bitmap, val jobId: String)
 
 /**
  * The app's styles, as last loaded from the server (observable by Compose). The server decides which

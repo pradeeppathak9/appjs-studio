@@ -303,6 +303,7 @@ fun ResultScreen(
     val t = Templates.byId(c.templateId) ?: Templates.trending
     var showAfter by rememberSaveable { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
+    var reporting by remember { mutableStateOf(false) }
     val others = Templates.all.filter { it.id != t.id }.take(4)
 
     Column(
@@ -420,6 +421,26 @@ fun ResultScreen(
                 modifier = Modifier.weight(1f),
             )
         }
+        if (c.jobId != null) {
+            TextButton(onClick = { reporting = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Text("Report this image", fontSize = 13.sp, color = RColors.Muted)
+            }
+        }
+        if (reporting) {
+            ReportDialog(
+                onDismiss = { reporting = false },
+                onSend = { reason, note ->
+                    reporting = false
+                    vm.reportCurrent(reason, note) { ok ->
+                        Toast.makeText(
+                            context,
+                            if (ok) "Thanks. We'll review this image." else "Couldn't send the report. Try again.",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                },
+            )
+        }
 
         Row(Modifier.padding(top = 20.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Try another style", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -443,4 +464,58 @@ fun ResultScreen(
         }
         Spacer(Modifier.height(4.dp))
     }
+}
+
+
+private val REPORT_REASONS = listOf(
+    "sexual" to "Sexual or nude",
+    "violent" to "Violent or gory",
+    "hateful" to "Hateful or harassing",
+    "illegal" to "Illegal, or misuses someone's likeness",
+    "other" to "Something else",
+)
+
+/** Report a generated image (Google Play's AI-Generated Content policy): a reason and an optional note. */
+@Composable
+private fun ReportDialog(onDismiss: () -> Unit, onSend: (reason: String, note: String) -> Unit) {
+    var reason by rememberSaveable { mutableStateOf<String?>(null) }
+    var note by rememberSaveable { mutableStateOf("") }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Report this image") },
+        text = {
+            Column(Modifier.selectableGroup()) {
+                Text("What's wrong with it?", fontSize = 14.sp, color = RColors.Muted)
+                REPORT_REASONS.forEach { (value, label) ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .selectable(selected = reason == value, role = Role.RadioButton, onClick = { reason = value })
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.RadioButton(selected = reason == value, onClick = null)
+                        Text(label, fontSize = 14.sp, modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
+                androidx.compose.material3.OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it.take(1000) },
+                    placeholder = { Text("Add details (optional)", fontSize = 14.sp) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    minLines = 2,
+                    maxLines = 4,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { reason?.let { onSend(it, note) } }, enabled = reason != null) {
+                Text("Send report", color = if (reason != null) RColors.Error else RColors.Muted)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = RColors.Brand) }
+        },
+        containerColor = Color.White,
+    )
 }

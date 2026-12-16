@@ -390,9 +390,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             error = null
             runCatching {
                 // the server charged the run: show its new balance now, not after the image is ready
-                val result = generator.generate(src, t, r) { left -> credits = left }
+                val generated = generator.generate(src, t, r) { left -> credits = left }
+                val result = generated.image
                 val original = ImageUtils.cropToRatio(src, r)
-                val c = store.addCreation(original, result, t, r, creations.toList())
+                val c = store.addCreation(original, result, generated.jobId, t, r, creations.toList())
                 creations.add(0, c)
                 current = c
                 currentOriginal = original
@@ -405,6 +406,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // the server charged (or refunded) the credits: show its balance
             runCatching { api.me() }.onSuccess(::apply)
             generating = false
+        }
+    }
+
+    /** Report the open creation's image as harmful, for the app's admins to review (Google Play's
+     *  AI-Generated Content policy). [onDone] gets whether the report was sent. */
+    fun reportCurrent(reason: String, note: String, onDone: (Boolean) -> Unit) {
+        val jobId = current?.jobId ?: return onDone(false)
+        viewModelScope.launch {
+            runCatching { api.reportGeneration(jobId, reason, note) }
+                .onSuccess { onDone(true) }
+                .onFailure { handleBackground(it); onDone(false) }
         }
     }
 

@@ -148,7 +148,7 @@ class ApiClient(
     /** Run [templateSlug] on [photo], wait for the result and return it. Credits are charged by the
      *  server when the run is accepted (the new balance goes to [onCharged] right away), and refunded
      *  by it if the job fails. */
-    suspend fun generate(templateSlug: String, photo: Bitmap, onCharged: (credits: Int) -> Unit = {}): Bitmap {
+    suspend fun generate(templateSlug: String, photo: Bitmap, onCharged: (credits: Int) -> Unit = {}): Generated {
         val jpeg = withContext(Dispatchers.Default) {
             ByteArrayOutputStream().also { photo.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
         }
@@ -170,13 +170,22 @@ class ApiClient(
             job = JSONObject(get("/v1/app/generations/$id"))
         }
         val url = job.getJSONArray("assets").getJSONObject(0).getString("url")
-        return withContext(Dispatchers.IO) {
+        val image = withContext(Dispatchers.IO) {
             http.newCall(request(url).get().build()).execute().use { res ->
                 if (!res.isSuccessful) throw ApiException.from(res.code, res.body?.string().orEmpty())
                 val bytes = res.body!!.bytes()
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw ApiException(0, "bad_image", "couldn't read the result")
             }
         }
+        return Generated(image, id)
+    }
+
+    /** Report a generated image as harmful (Google Play's AI-Generated Content policy). [reason]: one of
+     *  sexual, violent, hateful, illegal, other. Reporting the same job again replaces the report. */
+    suspend fun reportGeneration(jobId: String, reason: String, note: String?) {
+        val body = JSONObject().put("reason", reason)
+        if (!note.isNullOrBlank()) body.put("note", note.trim().take(1000))
+        postJson("/v1/app/generations/$jobId/report", body)
     }
 
     // ---- parsing ------------------------------------------------------------------------------------

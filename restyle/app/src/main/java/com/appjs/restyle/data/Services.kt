@@ -20,7 +20,7 @@ interface ImageGenerator {
         template: StyleTemplate,
         ratio: OutputRatio,
         onCharged: (credits: Int) -> Unit = {},
-    ): Bitmap
+    ): Generated
 }
 
 /** Runs the style's template on AppJs Studio: the photo is cropped to the chosen ratio first, so
@@ -31,7 +31,7 @@ class ApiImageGenerator(private val api: ApiClient) : ImageGenerator {
         template: StyleTemplate,
         ratio: OutputRatio,
         onCharged: (credits: Int) -> Unit,
-    ): Bitmap {
+    ): Generated {
         val cropped = withContext(Dispatchers.Default) { ImageUtils.cropToRatio(source, ratio) }
         return api.generate(template.id, cropped, onCharged)
     }
