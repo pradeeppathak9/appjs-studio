@@ -92,7 +92,7 @@ dependencies {
 }
 
 // A release build without its production settings would ship an app that can't sign in or pay.
-val checkReleaseConfig by tasks.registering {
+val checkReleaseConfig = tasks.register("checkReleaseConfig") {
     val baseUrl = releaseBaseUrl
     val appKey = releaseAppKey
     val storeFile = releaseStoreFile
