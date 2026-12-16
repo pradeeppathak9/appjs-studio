@@ -32,7 +32,7 @@ Call on start, before sign-in, to decide which buttons to show:
     "phone_provider": "msg91", "firebase_project_id": null
   },
   "require_login": true,
-  "payments": {"provider": "razorpay"}
+  "payments": {"provider": "razorpay", "google_play": true}
 }
 ```
 
@@ -40,6 +40,11 @@ Call on start, before sign-in, to decide which buttons to show:
 app → App settings → Payments), once the app is connected to autorev, which runs the gateway. `none`
 means purchases aren't possible yet: show plans without a buy action. Checkout details (the Razorpay key
 id, order id, …) come with each checkout, not here; see "Buying a plan" below.
+
+`payments.google_play` (Android only): the app sells plans through Google Play Billing, the plans with a
+`google_play_product_id`. A Play-installed Android app must then buy through Play (see "Buying a plan
+(Google Play)"), and uses Razorpay only when the user picks it on Play's billing choice screen. The web
+app ignores it.
 
 `sign_in.phone_provider` (set per app in the console; `null` when phone sign-in is off) picks the phone flow:
 
@@ -140,7 +145,9 @@ A token for another client id, expired, or for an unverified email is 401 `inval
   show sign-in. Free templates (`credit_cost` 0) run without one.
 - `GET /v1/app/plans` lists the plans to show on the Subscribe screen, in order:
   `{"id", "slug", "name", "description", "price_minor", "currency", "billing_period", "credits_per_month", "badge",
-  "trial_enabled", "trial_days", "trial_credits"}`.
+  "trial_enabled", "trial_days", "trial_credits", "google_play_product_id", "google_play_base_plan_id"}`.
+  The last two name the Play subscription and base plan the Android app buys the plan as (both null: not
+  on Play). On Android, show Play's price for the plan (`ProductDetails`), which can differ from `price_minor`.
   `price_minor` is in paise (19900 = ₹199). Every plan grants `credits_per_month` each month, yearly ones too.
 - **Free trial.** An admin can switch a trial on per plan (`trial_enabled`, `trial_days`, `trial_credits`).
   `GET /v1/app/me` carries `trial_used`. A trial is on offer when the user has no `subscription`,
@@ -173,6 +180,10 @@ or a card) and charges every cycle. The app only opens the gateway's checkout. A
                  "method": "upi"}}
    ```
 
+   From the Play-installed Android app, this is reached only through Play's billing choice screen: send
+   `"play_external_transaction_token"`, the token Play gave the app with the user's choice. Studio
+   reports the payment, and each renewal, to Google with it.
+
    Razorpay needs the payer's email and 10-digit mobile number. They default to the account's; send
    `"email"` / `"phone"` (and optionally `"name"`) when the account lacks them. Errors: 422
    `validation_error` with `field` `email` or `phone` (ask for it and retry), 409 `conflict` (already
@@ -196,6 +207,37 @@ subscription stays active to `current_period_end`, with `cancel_at_period_end: t
 charged again. The same happens if the payer revokes the mandate in their UPI app or renewal payments
 keep failing. Show "Ends on <date>" and offer to subscribe again. A paid plan replaces a running free
 trial (the trial's credits stay).
+
+## Buying a plan (Google Play)
+
+When `payments.google_play` is true, the Play-installed Android app sells the plans that have a
+`google_play_product_id` through Google Play Billing (Play Billing Library 8 or later):
+
+1. **Set up** the `BillingClient` with a `PurchasesUpdatedListener` and `enableUserChoiceBilling(listener)`
+   (India: Play shows its billing choice screen; elsewhere Play alone). Query `ProductDetails` for the
+   plans' product ids (`ProductType.SUBS`) and pick the offer whose `basePlanId` is the plan's
+   `google_play_base_plan_id` (a plain base plan, or its free-trial offer).
+2. **Buy:** `launchBillingFlow` with that product and offer token and
+   `setObfuscatedAccountId(<me.id>)`. Studio refuses a purchase whose account id isn't the signed-in
+   user's.
+3. **Paid on Play:** for each purchase in `PURCHASED` state, `POST /v1/app/subscriptions/google-play
+   {"purchase_token": "…"}` → 200 with the order (`gateway` `google_play`). `active`: the subscription
+   started and its first month of credits is granted (Studio acknowledges the purchase); refresh
+   `GET /v1/app/me`. `pending`: Play is still waiting for the money (Play's `PENDING` purchases; send them
+   again when they turn `PURCHASED`). On every launch, `queryPurchasesAsync(SUBS)` and send any purchase
+   that isn't acknowledged yet; repeats return the same order. Errors: 409 `conflict` (another account
+   bought it), 422 `invalid_purchase` (Google doesn't know the token), 422 `validation_error` (no plan is
+   sold as that Play subscription), 502 `payment_gateway_error` (try again).
+4. **Picked Razorpay on the choice screen:** the user choice listener gets `UserChoiceDetails`. Run the
+   Razorpay checkout above with its `externalTransactionToken` as `play_external_transaction_token`.
+
+A Play subscription has `"provider": "google_play"`. Play renews it and tells Studio, which grants the
+monthly credits as usual. Cancelling: send the user to Play's subscription page
+(`https://play.google.com/store/account/subscriptions?sku=<product id>&package=<package>`), where Play
+handles it and tells Studio; `POST /v1/app/subscriptions/current/cancel` also works (Studio cancels at
+Google). Either way the plan runs to `current_period_end` with `cancel_at_period_end: true`. If Play
+can't collect a renewal, access continues through Play's grace period, then stops while the
+subscription is on hold, and comes back if the payment is fixed. A refund ends access at once.
 
 ## Endpoints
 

@@ -1119,6 +1119,8 @@ export interface paths {
         /**
          * Delete Me
          * @description Delete the account: personal data is removed and every session ends. Remaining credits are lost.
+         *     A paid subscription and any open checkout are revoked at autorev first; if that fails (502), the
+         *     account is kept so the user can try again.
          */
         delete: operations["delete_me_v1_app_me_delete"];
         options?: never;
@@ -1360,6 +1362,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/app/subscriptions/google-play": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Google Play Purchase
+         * @description After Play's purchase flow: send the purchase token. Studio checks the purchase with Google, starts
+         *     the plan it bought (first month of credits) and acknowledges it. Send it again on every launch while
+         *     Play still lists it unacknowledged; repeats return the same order. `status` `active`: refresh
+         *     `GET /me`; `pending`: Play is still waiting for the payment (e.g. cash); `failed`: `error` says why.
+         *     409 `conflict` if another account bought it, 422 `invalid_purchase` if Google doesn't know the token,
+         *     422 `validation_error` if no plan is sold as that Play subscription.
+         */
+        post: operations["google_play_purchase_v1_app_subscriptions_google_play_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/app/subscriptions/orders/{order_id}": {
         parameters: {
             query?: never;
@@ -1437,6 +1464,48 @@ export interface paths {
          *     Webhooks, and the secret in Studio's Payments settings). Signed with `X-Autorev-Signature`.
          */
         post: operations["autorev_webhook_v1_webhooks_autorev_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/webhooks/google-play": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Google Play Notification
+         * @description Google Play's real-time developer notifications: a Pub/Sub push subscription to this URL with
+         *     `?token=` the app's notifications token (App settings → Payments → Google Play). The message only
+         *     tells Studio which purchase changed; Studio reads the purchase from Google.
+         */
+        post: operations["google_play_notification_v1_webhooks_google_play_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/apps/{app_id}/google-play/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Google Play
+         * @description Check the app's Google Play service account: it signs in and may read this app's purchases.
+         */
+        post: operations["test_google_play_v1_admin_apps__app_id__google_play_test_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1584,6 +1653,17 @@ export interface components {
             autorev_api_key?: string | null;
             /** Autorev Webhook Secret */
             autorev_webhook_secret?: string | null;
+            /**
+             * Google Play Enabled
+             * @default false
+             */
+            google_play_enabled: boolean;
+            /** Google Play Package */
+            google_play_package?: string | null;
+            /** Google Play Service Account */
+            google_play_service_account?: string | null;
+            /** Google Play Rtdn Token */
+            google_play_rtdn_token?: string | null;
             /** Slug */
             slug: string;
         };
@@ -1672,6 +1752,28 @@ export interface components {
              * @default false
              */
             autorev_webhook_secret_set: boolean;
+            /**
+             * Google Play Enabled
+             * @description the Android app sells plans through Google Play Billing (with Razorpay beside it)
+             * @default false
+             */
+            google_play_enabled: boolean;
+            /**
+             * Google Play Package
+             * @description the Android app's package name on Play
+             */
+            google_play_package?: string | null;
+            /**
+             * Google Play Service Account Email
+             * @description the Play Developer API service account whose JSON key is saved (write-only)
+             */
+            google_play_service_account_email?: string | null;
+            /**
+             * Google Play Rtdn Token Set
+             * @description the token Play's notification push URL carries is saved (write-only)
+             * @default false
+             */
+            google_play_rtdn_token_set: boolean;
             /**
              * Created At
              * Format: date-time
@@ -1784,6 +1886,17 @@ export interface components {
             autorev_api_key?: string | null;
             /** Autorev Webhook Secret */
             autorev_webhook_secret?: string | null;
+            /**
+             * Google Play Enabled
+             * @default false
+             */
+            google_play_enabled: boolean;
+            /** Google Play Package */
+            google_play_package?: string | null;
+            /** Google Play Service Account */
+            google_play_service_account?: string | null;
+            /** Google Play Rtdn Token */
+            google_play_rtdn_token?: string | null;
         };
         /**
          * AppInfo
@@ -1934,6 +2047,28 @@ export interface components {
              */
             autorev_webhook_secret_set: boolean;
             /**
+             * Google Play Enabled
+             * @description the Android app sells plans through Google Play Billing (with Razorpay beside it)
+             * @default false
+             */
+            google_play_enabled: boolean;
+            /**
+             * Google Play Package
+             * @description the Android app's package name on Play
+             */
+            google_play_package?: string | null;
+            /**
+             * Google Play Service Account Email
+             * @description the Play Developer API service account whose JSON key is saved (write-only)
+             */
+            google_play_service_account_email?: string | null;
+            /**
+             * Google Play Rtdn Token Set
+             * @description the token Play's notification push URL carries is saved (write-only)
+             * @default false
+             */
+            google_play_rtdn_token_set: boolean;
+            /**
              * Created At
              * Format: date-time
              */
@@ -2041,6 +2176,17 @@ export interface components {
             autorev_api_key?: string | null;
             /** Autorev Webhook Secret */
             autorev_webhook_secret?: string | null;
+            /**
+             * Google Play Enabled
+             * @default false
+             */
+            google_play_enabled: boolean;
+            /** Google Play Package */
+            google_play_package?: string | null;
+            /** Google Play Service Account */
+            google_play_service_account?: string | null;
+            /** Google Play Rtdn Token */
+            google_play_rtdn_token?: string | null;
         };
         /**
          * AppRunResponse
@@ -2292,6 +2438,11 @@ export interface components {
              * @description Razorpay needs one (Indian mobile); defaults to the user's phone
              */
             phone?: string | null;
+            /**
+             * Play External Transaction Token
+             * @description Android, Play-installed: the user picked Razorpay on Play's billing choice screen; send the externalTransactionToken Play gave the app (Studio reports the payment to Google)
+             */
+            play_external_transaction_token?: string | null;
         };
         /** CreditAdjustIn */
         CreditAdjustIn: {
@@ -2383,6 +2534,21 @@ export interface components {
             seed?: number | null;
             /** Webhook Url */
             webhook_url?: string | null;
+        };
+        /** GooglePlayPurchaseIn */
+        GooglePlayPurchaseIn: {
+            /**
+             * Purchase Token
+             * @description Purchase.purchaseToken from Play's purchase flow
+             */
+            purchase_token: string;
+        };
+        /** GooglePlayTestOut */
+        GooglePlayTestOut: {
+            /** Ok */
+            ok: boolean;
+            /** Detail */
+            detail: string;
         };
         /** GoogleSignInIn */
         GoogleSignInIn: {
@@ -2714,6 +2880,28 @@ export interface components {
              */
             autorev_webhook_secret_set: boolean;
             /**
+             * Google Play Enabled
+             * @description the Android app sells plans through Google Play Billing (with Razorpay beside it)
+             * @default false
+             */
+            google_play_enabled: boolean;
+            /**
+             * Google Play Package
+             * @description the Android app's package name on Play
+             */
+            google_play_package?: string | null;
+            /**
+             * Google Play Service Account Email
+             * @description the Play Developer API service account whose JSON key is saved (write-only)
+             */
+            google_play_service_account_email?: string | null;
+            /**
+             * Google Play Rtdn Token Set
+             * @description the token Play's notification push URL carries is saved (write-only)
+             * @default false
+             */
+            google_play_rtdn_token_set: boolean;
+            /**
              * Created At
              * Format: date-time
              */
@@ -2804,6 +2992,12 @@ export interface components {
              * @enum {string}
              */
             provider: "none" | "razorpay" | "phonepe";
+            /**
+             * Google Play
+             * @description Android: sell plans through Google Play Billing (POST /v1/app/subscriptions/google-play), the plans that have a google_play_product_id; Razorpay only when the user picks it on Play's billing choice screen
+             * @default false
+             */
+            google_play: boolean;
         };
         /** PaymentOrderOut */
         PaymentOrderOut: {
@@ -2890,6 +3084,16 @@ export interface components {
              */
             trial_credits: number;
             /**
+             * Google Play Product Id
+             * @description the Play subscription product the Android app buys this plan as
+             */
+            google_play_product_id?: string | null;
+            /**
+             * Google Play Base Plan Id
+             * @description its base plan (one billing period)
+             */
+            google_play_base_plan_id?: string | null;
+            /**
              * Status
              * @enum {string}
              */
@@ -2955,6 +3159,10 @@ export interface components {
              * @default 10
              */
             trial_credits: number;
+            /** Google Play Product Id */
+            google_play_product_id?: string | null;
+            /** Google Play Base Plan Id */
+            google_play_base_plan_id?: string | null;
             /** Slug */
             slug: string;
         };
@@ -3006,6 +3214,10 @@ export interface components {
              * @default 10
              */
             trial_credits: number;
+            /** Google Play Product Id */
+            google_play_product_id?: string | null;
+            /** Google Play Base Plan Id */
+            google_play_base_plan_id?: string | null;
         };
         /** PlanOrderIn */
         PlanOrderIn: {
@@ -3053,6 +3265,16 @@ export interface components {
              * @description granted once when the trial starts
              */
             trial_credits: number;
+            /**
+             * Google Play Product Id
+             * @description the Play subscription product the Android app buys this plan as
+             */
+            google_play_product_id?: string | null;
+            /**
+             * Google Play Base Plan Id
+             * @description its base plan (one billing period)
+             */
+            google_play_base_plan_id?: string | null;
         };
         /** PlanRef */
         PlanRef: {
@@ -3286,7 +3508,7 @@ export interface components {
             created_at: string;
             /**
              * Provider Ref
-             * @description the gateway's subscription id (Razorpay `sub_…`, PhonePe subscription id)
+             * @description the gateway's subscription id (autorev's for Razorpay, PhonePe's id) or the Google Play purchase token
              */
             provider_ref?: string | null;
         };
@@ -6607,6 +6829,39 @@ export interface operations {
             };
         };
     };
+    google_play_purchase_v1_app_subscriptions_google_play_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GooglePlayPurchaseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentOrderOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     checkout_status_v1_app_subscriptions_orders__order_id__get: {
         parameters: {
             query?: never;
@@ -6705,6 +6960,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    google_play_notification_v1_webhooks_google_play_post: {
+        parameters: {
+            query?: {
+                token?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_google_play_v1_admin_apps__app_id__google_play_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GooglePlayTestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

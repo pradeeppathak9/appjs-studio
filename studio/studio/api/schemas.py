@@ -606,7 +606,9 @@ class SubscriptionAdminOut(SubscriptionOut):
     """A subscription as admins see it: also the payment-gateway subscription it is linked to."""
 
     provider_ref: str | None = Field(
-        None, description="the gateway's subscription id (Razorpay `sub_…`, PhonePe subscription id)"
+        None,
+        description="the gateway's subscription id (autorev's for Razorpay, PhonePe's id) or the "
+        "Google Play purchase token",
     )
 
 

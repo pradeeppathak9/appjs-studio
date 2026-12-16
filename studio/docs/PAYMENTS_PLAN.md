@@ -60,7 +60,8 @@ app ── opens Razorpay Checkout / PhonePe SDK, user approves the mandate ─�
    through Play Billing. In India, *user choice billing* and *alternative billing* allow another
    gateway, but need enrollment, the matching Play Billing Library APIs and a reduced service fee to
    Google. This decides whether Razorpay/PhonePe is the only method, an extra option, or for web and
-   direct installs only. **Decide this first.**
+   direct installs only. **Decided 2026-12-16:** Play Billing on Android, with Razorpay offered beside
+   it through user choice billing in India (section 9). Razorpay stays the only method on the web.
 2. **Gateway accounts.** Razorpay recurring payments (tokens / UPI Autopay) enabled; PhonePe Autopay
    approved by PhonePe's business team. Both are configured in autorev, not Studio.
 3. **Products.** Subscriptions only, or one-time **credit packs** too? A pack is a single payment with
@@ -237,5 +238,35 @@ Gateway and apps, by hand:
 12. Watch the first renewal cycle: `studio payments reconcile` should report nothing renewed or stopped
     that the webhooks hadn't already applied.
 
-Still to decide before live: refunds (manual from the Razorpay dashboard for now) and GST invoices; the
-Google Play billing question (section 0) for the Android app.
+Still to decide before live: refunds (manual from the Razorpay dashboard for now) and GST invoices.
+
+## 9. Google Play Billing (Android)
+
+Built 2026-12-16 (`studio/endusers/google_play.py`, part of `PaymentService` as `payments.play`). The
+contract is APPS_API.md "Buying a plan (Google Play)".
+
+| Piece | What it does |
+|---|---|
+| Plans | `google_play_product_id` + `google_play_base_plan_id`: the Play subscription and base plan a plan is sold as |
+| `POST /v1/app/subscriptions/google-play` | The app's purchase token → Studio reads `purchases.subscriptionsv2` as the app's service account, checks `obfuscatedExternalAccountId` is the user, starts the plan (`provider` `google_play`, `provider_ref` = purchase token, period end = Play's `expiryTime`) and acknowledges it. One `payment_orders` row per token |
+| `POST /v1/webhooks/google-play?token=…` | Play's real-time developer notifications through a Pub/Sub push subscription. The token in the URL is checked, then the purchase is read again from Google and applied: renewed (period extended), cancelled (`cancel_at_period_end`), on hold or paused (access cut, restored by a recovery), expired or refunded (ended now). An upgrade or resubscribe (`linkedPurchaseToken`) replaces the old Studio subscription |
+| Reconcile | The same pass as autorev's: pending Play orders and Play subscriptions near or just past their period end are read again from Google |
+| User choice billing | A Razorpay checkout with `play_external_transaction_token` queues a `play_external_transactions` row when it activates, and one per renewal. `externalTransactions.create` reports them (tax split out of the tax-inclusive price at `GOOGLE_PLAY_TAX_PERCENT`, region `GOOGLE_PLAY_TAX_REGION`); a failure stays pending and reconcile retries (20 attempts) |
+| Account deletion, cancel | Cancel the Play subscription at Google (`purchases.subscriptions.cancel`) |
+
+Setup, by hand (once per app):
+1. Play Console → Monetise → Subscriptions: one product per plan family (e.g. `restyle_pro`) with a base
+   plan per billing period (`monthly`, `yearly`), priced like the Studio plans. Put the ids on each plan
+   in Studio (Plans).
+2. Google Cloud: a service account with a JSON key; Play Console → Users and permissions → invite its
+   email with **View financial data** and **Manage orders and subscriptions** for the app. Paste the JSON
+   in Studio → App settings → Payments → Google Play, with the package name, and **Test connection**.
+3. Real-time notifications: a Pub/Sub topic, `google-play-developer-notifications@system.gserviceaccount.com`
+   as its publisher, the topic in Play Console → Monetisation setup, and a **push** subscription to
+   `https://<STUDIO_DOMAIN>/api/v1/webhooks/google-play?token=<the app's notifications token>`.
+4. User choice billing (India): enrol in Play Console → Alternative billing, accept its terms, and switch
+   the app on. Until then Play shows its own billing only and Razorpay isn't offered in the app.
+5. Testers: license testers in Play Console buy with test cards and renew in minutes.
+
+Still open: Play prices must be kept equal to Studio's by hand; refunds of reported Razorpay payments
+(`externalTransactions.refund`) aren't sent yet.

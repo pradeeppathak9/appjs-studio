@@ -4152,6 +4152,48 @@
     }
    }
   },
+  "/v1/app/subscriptions/google-play": {
+   "post": {
+    "tags": [
+     "app clients: payments"
+    ],
+    "summary": "Google Play Purchase",
+    "description": "After Play's purchase flow: send the purchase token. Studio checks the purchase with Google, starts\nthe plan it bought (first month of credits) and acknowledges it. Send it again on every launch while\nPlay still lists it unacknowledged; repeats return the same order. `status` `active`: refresh\n`GET /me`; `pending`: Play is still waiting for the payment (e.g. cash); `failed`: `error` says why.\n409 `conflict` if another account bought it, 422 `invalid_purchase` if Google doesn't know the token,\n422 `validation_error` if no plan is sold as that Play subscription.",
+    "operationId": "google_play_purchase_v1_app_subscriptions_google_play_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/GooglePlayPurchaseIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PaymentOrderOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/v1/app/subscriptions/orders/{order_id}": {
    "get": {
     "tags": [
@@ -4272,7 +4314,7 @@
      "payments: autorev webhooks"
     ],
     "summary": "Autorev Webhook",
-    "description": "autorev's events for an app (set this URL and its signing secret in autorev → Settings →\nWebhooks, and the secret in Studio's Payments settings). Signed with `X-Autorev-Signature`.",
+    "description": "autorev's events for an app (set this URL and its signing secret in autorev \u2192 Settings \u2192\nWebhooks, and the secret in Studio's Payments settings). Signed with `X-Autorev-Signature`.",
     "operationId": "autorev_webhook_v1_webhooks_autorev_post",
     "responses": {
      "200": {
@@ -4280,6 +4322,92 @@
       "content": {
        "application/json": {
         "schema": {}
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/webhooks/google-play": {
+   "post": {
+    "tags": [
+     "payments: autorev webhooks"
+    ],
+    "summary": "Google Play Notification",
+    "description": "Google Play's real-time developer notifications: a Pub/Sub push subscription to this URL with\n`?token=` the app's notifications token (App settings \u2192 Payments \u2192 Google Play). The message only\ntells Studio which purchase changed; Studio reads the purchase from Google.",
+    "operationId": "google_play_notification_v1_webhooks_google_play_post",
+    "parameters": [
+     {
+      "name": "token",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/admin/apps/{app_id}/google-play/test": {
+   "post": {
+    "tags": [
+     "admin"
+    ],
+    "summary": "Test Google Play",
+    "description": "Check the app's Google Play service account: it signs in and may read this app's purchases.",
+    "operationId": "test_google_play_v1_admin_apps__app_id__google_play_test_post",
+    "parameters": [
+     {
+      "name": "app_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "App Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GooglePlayTestOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
        }
       }
      }
@@ -4625,6 +4753,47 @@
       ],
       "title": "Autorev Webhook Secret"
      },
+     "google_play_enabled": {
+      "type": "boolean",
+      "title": "Google Play Enabled",
+      "default": false
+     },
+     "google_play_package": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 150
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Google Play Package"
+     },
+     "google_play_service_account": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 10000
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Google Play Service Account"
+     },
+     "google_play_rtdn_token": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 128
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Google Play Rtdn Token"
+     },
      "slug": {
       "type": "string",
       "title": "Slug"
@@ -4804,6 +4973,42 @@
       "type": "boolean",
       "title": "Autorev Webhook Secret Set",
       "description": "autorev's webhook signing secret is saved (write-only)",
+      "default": false
+     },
+     "google_play_enabled": {
+      "type": "boolean",
+      "title": "Google Play Enabled",
+      "description": "the Android app sells plans through Google Play Billing (with Razorpay beside it)",
+      "default": false
+     },
+     "google_play_package": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Google Play Package",
+      "description": "the Android app's package name on Play"
+     },
+     "google_play_service_account_email": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Google Play Service Account Email",
+      "description": "the Play Developer API service account whose JSON key is saved (write-only)"
+     },
+     "google_play_rtdn_token_set": {
+      "type": "boolean",
+      "title": "Google Play Rtdn Token Set",
+      "description": "the token Play's notification push URL carries is saved (write-only)",
       "default": false
      },
      "created_at": {
@@ -5094,6 +5299,47 @@
        }
       ],
       "title": "Autorev Webhook Secret"
+     },
+     "google_play_enabled": {
+      "type": "boolean",
+      "title": "Google Play Enabled",
+      "default": false
+     },
+     "google_play_package": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 150
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Google Play Package"
+     },
+     "google_play_service_account": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 10000
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Google Play Service Account"
+     },
+     "google_play_rtdn_token": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 128
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Google Play Rtdn Token"
      }
     },
     "type": "object",
@@ -5432,6 +5678,42 @@
       "description": "autorev's webhook signing secret is saved (write-only)",
       "default": false
      },
+     "google_play_enabled": {
+      "type": "boolean",
+      "title": "Google Play Enabled",
+      "description": "the Android app sells plans through Google Play Billing (with Razorpay beside it)",
+      "default": false
+     },
+     "google_play_package": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Google Play Package",
+      "description": "the Android app's package name on Play"
+     },
+     "google_play_service_account_email": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Google Play Service Account Email",
+      "description": "the Play Developer API service account whose JSON key is saved (write-only)"
+     },
+     "google_play_rtdn_token_set": {
+      "type": "boolean",
+      "title": "Google Play Rtdn Token Set",
+      "description": "the token Play's notification push URL carries is saved (write-only)",
+      "default": false
+     },
      "created_at": {
       "type": "string",
       "format": "date-time",
@@ -5725,6 +6007,47 @@
        }
       ],
       "title": "Autorev Webhook Secret"
+     },
+     "google_play_enabled": {
+      "type": "boolean",
+      "title": "Google Play Enabled",
+      "default": false
+     },
+     "google_play_package": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 150
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Google Play Package"
+     },
+     "google_play_service_account": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 10000
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Google Play Service Account"
+     },
+     "google_play_rtdn_token": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 128
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Google Play Rtdn Token"
      }
     },
     "type": "object",
@@ -6438,6 +6761,19 @@
       ],
       "title": "Phone",
       "description": "Razorpay needs one (Indian mobile); defaults to the user's phone"
+     },
+     "play_external_transaction_token": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 4096
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Play External Transaction Token",
+      "description": "Android, Play-installed: the user picked Razorpay on Play's billing choice screen; send the externalTransactionToken Play gave the app (Studio reports the payment to Google)"
      }
     },
     "type": "object",
@@ -6698,6 +7034,40 @@
      "prompt"
     ],
     "title": "GenerationCreate"
+   },
+   "GooglePlayPurchaseIn": {
+    "properties": {
+     "purchase_token": {
+      "type": "string",
+      "maxLength": 4096,
+      "minLength": 1,
+      "title": "Purchase Token",
+      "description": "Purchase.purchaseToken from Play's purchase flow"
+     }
+    },
+    "type": "object",
+    "required": [
+     "purchase_token"
+    ],
+    "title": "GooglePlayPurchaseIn"
+   },
+   "GooglePlayTestOut": {
+    "properties": {
+     "ok": {
+      "type": "boolean",
+      "title": "Ok"
+     },
+     "detail": {
+      "type": "string",
+      "title": "Detail"
+     }
+    },
+    "type": "object",
+    "required": [
+     "ok",
+     "detail"
+    ],
+    "title": "GooglePlayTestOut"
    },
    "GoogleSignInIn": {
     "properties": {
@@ -7482,6 +7852,42 @@
       "description": "autorev's webhook signing secret is saved (write-only)",
       "default": false
      },
+     "google_play_enabled": {
+      "type": "boolean",
+      "title": "Google Play Enabled",
+      "description": "the Android app sells plans through Google Play Billing (with Razorpay beside it)",
+      "default": false
+     },
+     "google_play_package": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Google Play Package",
+      "description": "the Android app's package name on Play"
+     },
+     "google_play_service_account_email": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Google Play Service Account Email",
+      "description": "the Play Developer API service account whose JSON key is saved (write-only)"
+     },
+     "google_play_rtdn_token_set": {
+      "type": "boolean",
+      "title": "Google Play Rtdn Token Set",
+      "description": "the token Play's notification push URL carries is saved (write-only)",
+      "default": false
+     },
      "created_at": {
       "type": "string",
       "format": "date-time",
@@ -7661,6 +8067,12 @@
       ],
       "title": "Provider",
       "description": "the gateway purchases go through (POST /v1/app/subscriptions); none = payments not available yet. Checkout details (e.g. the Razorpay key id) come with each checkout."
+     },
+     "google_play": {
+      "type": "boolean",
+      "title": "Google Play",
+      "description": "Android: sell plans through Google Play Billing (POST /v1/app/subscriptions/google-play), the plans that have a google_play_product_id; Razorpay only when the user picks it on Play's billing choice screen",
+      "default": false
      }
     },
     "type": "object",
@@ -7833,6 +8245,30 @@
       "title": "Trial Credits",
       "description": "granted once when the trial starts"
      },
+     "google_play_product_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Google Play Product Id",
+      "description": "the Play subscription product the Android app buys this plan as"
+     },
+     "google_play_base_plan_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Google Play Base Plan Id",
+      "description": "its base plan (one billing period)"
+     },
      "status": {
       "type": "string",
       "enum": [
@@ -7953,6 +8389,30 @@
       "title": "Trial Credits",
       "default": 10
      },
+     "google_play_product_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 100
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Google Play Product Id"
+     },
+     "google_play_base_plan_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 63
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Google Play Base Plan Id"
+     },
      "slug": {
       "type": "string",
       "title": "Slug"
@@ -8042,6 +8502,30 @@
       "minimum": 0.0,
       "title": "Trial Credits",
       "default": 10
+     },
+     "google_play_product_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 100
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Google Play Product Id"
+     },
+     "google_play_base_plan_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 63
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Google Play Base Plan Id"
      }
     },
     "type": "object",
@@ -8134,6 +8618,30 @@
       "type": "integer",
       "title": "Trial Credits",
       "description": "granted once when the trial starts"
+     },
+     "google_play_product_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Google Play Product Id",
+      "description": "the Play subscription product the Android app buys this plan as"
+     },
+     "google_play_base_plan_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Google Play Base Plan Id",
+      "description": "its base plan (one billing period)"
      }
     },
     "type": "object",
@@ -8645,7 +9153,7 @@
        }
       ],
       "title": "Provider Ref",
-      "description": "the gateway's subscription id (Razorpay `sub_…`, PhonePe subscription id)"
+      "description": "the gateway's subscription id (autorev's for Razorpay, PhonePe's id) or the Google Play purchase token"
      }
     },
     "type": "object",

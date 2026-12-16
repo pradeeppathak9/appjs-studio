@@ -28,6 +28,13 @@ export type AppFormValues = {
   autorev_api_key: string;
   /** write-only: blank keeps the saved value, text replaces it */
   autorev_webhook_secret: string;
+  // Google Play Billing (Android)
+  google_play_enabled: boolean;
+  google_play_package: string;
+  /** write-only: blank keeps the saved key, text (the JSON key) replaces it */
+  google_play_service_account: string;
+  /** write-only: blank keeps the saved token, text replaces it */
+  google_play_rtdn_token: string;
 };
 
 export const PLATFORMS = ["android", "ios", "web", "other"];
@@ -54,6 +61,10 @@ export const EMPTY_APP: AppFormValues = {
   autorev_app_id: "",
   autorev_api_key: "",
   autorev_webhook_secret: "",
+  google_play_enabled: false,
+  google_play_package: "",
+  google_play_service_account: "",
+  google_play_rtdn_token: "",
 };
 
 export function appValues(a: AppOut): AppFormValues {
@@ -79,6 +90,10 @@ export function appValues(a: AppOut): AppFormValues {
     autorev_app_id: a.autorev_app_id ?? "",
     autorev_api_key: "",
     autorev_webhook_secret: "",
+    google_play_enabled: a.google_play_enabled ?? false,
+    google_play_package: a.google_play_package ?? "",
+    google_play_service_account: "",
+    google_play_rtdn_token: "",
   };
 }
 
@@ -94,6 +109,7 @@ export function appBody(v: AppFormValues) {
     device_hourly_limit: limit(v.device_hourly_limit),
     ...signInBody(v),
     ...paymentBody(v),
+    ...googlePlayBody(v),
   };
 }
 
@@ -140,6 +156,30 @@ export function paymentBody(v: AppFormValues) {
     ...(key ? { autorev_api_key: key } : {}),
     ...(secret ? { autorev_webhook_secret: secret } : {}),
   };
+}
+
+export function googlePlayBody(v: AppFormValues) {
+  const key = v.google_play_service_account.trim();
+  const token = v.google_play_rtdn_token.trim();
+  return {
+    google_play_enabled: v.google_play_enabled,
+    google_play_package: v.google_play_package.trim() || null,
+    // write-only: sent only when typed, so saving never clears what is saved
+    ...(key ? { google_play_service_account: key } : {}),
+    ...(token ? { google_play_rtdn_token: token } : {}),
+  };
+}
+
+/** A random token for Play's notification push URL (URL-safe). */
+export function newRtdnToken(): string {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** The push endpoint for Play's real-time developer notifications (Pub/Sub push subscription). */
+export function googlePlayNotificationUrl(origin: string, token: string): string {
+  return `${origin.replace(/\/$/, "")}/api/v1/webhooks/google-play?token=${encodeURIComponent(token)}`;
 }
 
 /** Where autorev should send this Studio's payment events (paste into autorev → Settings → Webhooks). */
