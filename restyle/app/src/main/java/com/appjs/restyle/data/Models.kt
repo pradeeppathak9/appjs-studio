@@ -92,7 +92,7 @@ object Templates {
     }
 }
 
-/** A subscription plan offered by the app (from the server; prices are shown, payment comes later). */
+/** A subscription plan offered by the app (from the server). On Play, [price] becomes Play's price. */
 data class Plan(
     val id: String,
     val slug: String,
@@ -105,6 +105,9 @@ data class Plan(
     val trialEnabled: Boolean = false,
     val trialDays: Int = 0,
     val trialCredits: Int = 0,
+    /** The Play subscription and base plan the plan is sold as on Android (null: not on Play). */
+    val playProductId: String? = null,
+    val playBasePlanId: String? = null,
 ) {
     companion object {
         fun fromApi(o: JSONObject) = Plan(
@@ -119,6 +122,8 @@ data class Plan(
             trialEnabled = o.optBoolean("trial_enabled"),
             trialDays = o.optInt("trial_days"),
             trialCredits = o.optInt("trial_credits"),
+            playProductId = o.str("google_play_product_id"),
+            playBasePlanId = o.str("google_play_base_plan_id"),
         )
 
         fun formatPrice(minor: Int, currency: String): String {

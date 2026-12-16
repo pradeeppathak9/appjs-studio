@@ -68,6 +68,7 @@ class ApiClient(
             googleClientId = signIn.str("google_client_id"),
             requireLogin = o.optBoolean("require_login"),
             paymentProvider = o.optJSONObject("payments")?.str("provider") ?: "none",
+            googlePlay = o.optJSONObject("payments")?.optBoolean("google_play") ?: false,
         )
     }
 
@@ -99,12 +100,24 @@ class ApiClient(
     // ---- buying a plan (APPS_API.md, "Buying a plan") ----------------------------------------------
 
     /** Start a checkout for [planId]. Send [email] / [phone] only when the account lacks them. */
-    suspend fun checkout(planId: String, method: String, email: String?, phone: String?): PaymentOrder {
+    suspend fun checkout(
+        planId: String,
+        method: String,
+        email: String?,
+        phone: String?,
+        playExternalTransactionToken: String? = null,
+    ): PaymentOrder {
         val body = JSONObject().put("plan_id", planId).put("method", method)
         email?.let { body.put("email", it) }
         phone?.let { body.put("phone", it) }
+        playExternalTransactionToken?.let { body.put("play_external_transaction_token", it) }
         return PaymentOrder.fromApi(JSONObject(postJson("/v1/app/subscriptions", body)))
     }
+
+    /** A Play purchase (APPS_API.md, "Buying a plan (Google Play)"): Studio verifies it with Google. */
+    suspend fun googlePlayPurchase(purchaseToken: String): PaymentOrder = PaymentOrder.fromApi(
+        JSONObject(postJson("/v1/app/subscriptions/google-play", JSONObject().put("purchase_token", purchaseToken))),
+    )
 
     suspend fun order(id: String): PaymentOrder = PaymentOrder.fromApi(JSONObject(get("/v1/app/subscriptions/orders/$id")))
 
@@ -206,6 +219,8 @@ data class AppConfig(
     val requireLogin: Boolean,
     /** `none`, `razorpay` or `phonepe`. Only Razorpay checkout is built so far. */
     val paymentProvider: String = "none",
+    /** Sell plans through Google Play Billing (Razorpay only via Play's billing choice screen). */
+    val googlePlay: Boolean = false,
 )
 
 /** The signed-in user as the server knows them: profile, balance and current plan. */
@@ -217,7 +232,7 @@ data class Account(
     val onTrial: Boolean = false,
     val periodEnd: String? = null,
     val trialUsed: Boolean = false,
-    /** How the subscription was given: `manual`, `trial` or `razorpay` (paid, renews on its own). */
+    /** How the subscription was given: `manual`, `trial`, `razorpay` or `google_play` (paid, renews). */
     val provider: String? = null,
     /** A paid plan that was cancelled: it ends at [periodEnd] and isn't charged again. */
     val cancelAtPeriodEnd: Boolean = false,

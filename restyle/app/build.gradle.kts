@@ -88,6 +88,7 @@ dependencies {
     implementation(libs.googleid)
     implementation(libs.okhttp)
     implementation(libs.razorpay.checkout)
+    implementation(libs.play.billing)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
 

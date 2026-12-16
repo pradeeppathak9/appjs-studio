@@ -461,7 +461,7 @@ private fun ProfileTab(vm: AppViewModel, onGetCredits: () -> Unit, onLogout: () 
                     color = RColors.BrandDark,
                 )
             }
-            if (vm.subscriptionProvider == "razorpay") {
+            if (vm.subscriptionProvider == "razorpay" || vm.subscriptionProvider == "google_play") {
                 Text(
                     if (vm.cancelAtPeriodEnd) "Ends on ${longDate(vm.periodEnd)} and won't renew." else "Renews automatically.",
                     fontSize = 13.sp,
@@ -470,7 +470,18 @@ private fun ProfileTab(vm: AppViewModel, onGetCredits: () -> Unit, onLogout: () 
             }
             Spacer(Modifier.height(4.dp))
             PrimaryButton(if (vm.planName == null) "Subscribe for credits" else "Get more credits", onGetCredits, icon = RIcons.Plus)
-            if (vm.hasRenewingPlan) {
+            val playUrl = vm.manageOnPlayUrl()
+            if (playUrl != null) {
+                // Play subscriptions are cancelled (and their payment method changed) on Play's page
+                TextButton(
+                    onClick = {
+                        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(playUrl))) }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Manage on Google Play", color = RColors.Muted, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                }
+            } else if (vm.hasRenewingPlan) {
                 var confirming by remember { mutableStateOf(false) }
                 TextButton(onClick = { confirming = true }, enabled = !vm.cancelling, modifier = Modifier.fillMaxWidth()) {
                     Text(
