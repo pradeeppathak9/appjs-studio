@@ -18,16 +18,27 @@ which pieces still use fakes before assuming either way.
 ## Config: `local.properties` (not in VCS, holds secrets)
 
 ```properties
-google.webClientId=...apps.googleusercontent.com
-appjs.baseUrl=http://10.0.2.2:8010     # default; the emulator's route to appjs-studio on the host
+appjs.baseUrl=http://10.0.2.2:8010     # debug builds; default is the emulator's route to Studio on the host
 appjs.appKey=cak_...                   # blank → Api throws "no_app_key"
+# release builds (Play): checkReleaseConfig fails the build unless these are set
+appjs.release.baseUrl=https://<studio domain>/api
+appjs.release.appKey=cak_...           # blank = appjs.appKey
+release.storeFile=/path/to/upload-keystore.jks
+release.storePassword=...
+release.keyAlias=upload
+release.keyPassword=...
 ```
+
+Google sign-in has no build setting: the Web client id comes from Studio (`GET /v1/app`). Release
+builds are minified with R8 (`app/proguard-rules.pro` keeps Razorpay's classes); try a release build
+on a device after adding a library.
 
 ## Commands
 
 ```bash
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 ./gradlew assembleDebug                                    # the only check; there are no unit tests
+./gradlew bundleRelease                                    # Play upload: app/build/outputs/bundle/release/
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 

@@ -105,7 +105,9 @@ A token for another client id, expired, or for an unverified email is 401 `inval
 - It lasts 90 days and is extended each day it is used. A 401 `unauthenticated` with a token means it ended
   (signed out elsewhere, blocked, account deleted): clear it and show sign-in.
 - `POST /v1/app/auth/logout` ends it. `DELETE /v1/app/me` deletes the account (required by Play): personal data
-  is removed, every session ends, remaining credits are lost.
+  is removed, every session ends, remaining credits are lost. A paid subscription and any open checkout are
+  revoked first, so nothing more is charged; if the payment service can't be reached it answers 502
+  `payment_gateway_error` and the account stays (try again).
 
 ### The user: `GET /v1/app/me`
 

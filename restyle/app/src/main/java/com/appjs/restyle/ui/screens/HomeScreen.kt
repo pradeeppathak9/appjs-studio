@@ -505,8 +505,43 @@ private fun ProfileTab(vm: AppViewModel, onGetCredits: () -> Unit, onLogout: () 
             "Log out",
             onClick = { vm.logout(context); onLogout() },
             icon = RIcons.Logout,
-            modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+            modifier = Modifier.fillMaxWidth(),
         )
+        var confirmingDelete by remember { mutableStateOf(false) }
+        TextButton(
+            onClick = { confirmingDelete = true },
+            enabled = !vm.deleting,
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp),
+        ) {
+            Text(
+                if (vm.deleting) "Deleting…" else "Delete account",
+                color = RColors.Error,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+            )
+        }
+        vm.deleteError?.let { Text(it, fontSize = 13.sp, color = RColors.Error, modifier = Modifier.padding(bottom = 12.dp)) }
+        if (confirmingDelete) {
+            AlertDialog(
+                onDismissRequest = { confirmingDelete = false },
+                title = { Text("Delete your account?") },
+                text = {
+                    Text(
+                        "Your credits and creations are removed, and this can't be undone." +
+                            if (vm.hasRenewingPlan) " Your subscription is cancelled too." else "",
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { confirmingDelete = false; vm.deleteAccount(context, onLogout) }) {
+                        Text("Delete account", color = RColors.Error)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmingDelete = false }) { Text("Keep it", color = RColors.Brand) }
+                },
+                containerColor = Color.White,
+            )
+        }
     }
 }
 
