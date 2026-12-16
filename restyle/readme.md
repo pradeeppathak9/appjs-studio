@@ -3,6 +3,9 @@
 Turn any photo into a styled post. Kotlin + Jetpack Compose + Material 3, built from the
 "Restyle — Android app flow" design (Login → OTP → Templates → Add photo → Result).
 
+> **Out of date:** the app now runs on AppJs Studio's `/v1/app/*` API, with Razorpay checkout and a
+> Play release build. See `CLAUDE.md` for the current config (`local.properties`) and commands.
+
 ## Status: Phase 1 (fully working UI, fake backend)
 
 | Area | Phase 1 | Phase 2 |
