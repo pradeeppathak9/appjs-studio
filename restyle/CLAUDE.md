@@ -14,7 +14,8 @@ which pieces still use fakes before assuming either way.
   `GoogleAuth.kt` (Credential Manager), `RazorpayCheckout.kt` (Razorpay Checkout SDK; MainActivity is
   its result listener), `PlayBilling.kt` (Google Play Billing with user choice billing: when Studio's
   `payments.google_play` is on, plans are bought through Play and a Razorpay pick on Play's choice screen
-  runs Razorpay Checkout with Play's token), `LocalStore.kt`, `Models.kt` (plans, placeholder prices)
+  runs Razorpay Checkout with Play's token; with it off the app sells nothing and shows "coming soon",
+  because Play's payments policy forbids an in-app checkout of its own), `LocalStore.kt`, `Models.kt` (plans, placeholder prices)
 - `ui/screens/`: `AuthScreens`, `HomeScreen`, `CreateScreens`, `SubscribeScreen` · `ui/components/`, `ui/theme/`
 
 ## Config: `local.properties` (not in VCS, holds secrets)

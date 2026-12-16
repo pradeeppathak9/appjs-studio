@@ -92,12 +92,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val playBilling by lazy { PlayBilling(getApplication()) }
     /** Play's offer for each plan sold on Play, by plan id (loaded with the plans). */
     private val playOffers = mutableStateMapOf<String, PlayOffer>()
-    /** The app takes payments: through Play, or (web-style) Razorpay Checkout. */
-    val paymentsEnabled get() = playEnabled || config?.paymentProvider == "razorpay"
+    /**
+     * The app sells plans only when Studio has Google Play on. Play's payments policy doesn't let a
+     * Play app open its own checkout, so Razorpay runs only when picked on Play's choice screen.
+     * With Play off, the app shows "coming soon" and offers the free trial.
+     */
+    val paymentsEnabled get() = playEnabled
     /** A paid plan that will renew: nothing to buy, cancel from the profile. */
     val hasRenewingPlan get() = subscriptionProvider in PAID && !cancelAtPeriodEnd
     /** Razorpay's payment details (method, email, mobile) are asked for on the Subscribe screen. */
-    val showPayDetails get() = (paymentsEnabled && !playEnabled) || razorpayPicked
+    val showPayDetails get() = razorpayPicked
     /** The user picked Razorpay on Play's choice screen but Razorpay needs details the account lacks. */
     private var razorpayPicked by mutableStateOf(false)
     /** "upi" (UPI Autopay) or "card". */
@@ -167,10 +171,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             runCatching { api.config() }.onSuccess { config = it }.onFailure { messageFor(it) }
-            if (paymentsEnabled) runCatching { RazorpayCheckout.preload(getApplication()) }
+            if (playEnabled && config?.paymentProvider == "razorpay") {
+                runCatching { RazorpayCheckout.preload(getApplication()) }
+            }
             if (isLoggedIn) refresh()
             loadPlans()
-            if (isLoggedIn && config?.paymentProvider == "razorpay") checkPendingOrder()
+            if (isLoggedIn && playEnabled && config?.paymentProvider == "razorpay") checkPendingOrder()
         }
     }
 
@@ -437,15 +443,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Buy [p]. With Google Play on (APPS_API.md, "Buying a plan (Google Play)"), Play's purchase flow
-     * runs and Studio verifies the purchase; a Razorpay pick on Play's choice screen continues as
-     * below with Play's token. Otherwise ("Buying a plan"): Studio starts the checkout through autorev,
-     * Razorpay Checkout (over [activity]) collects the mandate and the first payment, then the order is
-     * polled until Studio has started the subscription. [onDone] runs once the plan is active.
+     * runs and Studio verifies the purchase; a Razorpay pick on Play's choice screen goes to
+     * [payWithRazorpay] with Play's token. With Play off, nothing is sold in the app (Play's payments
+     * policy). [onDone] runs once the plan is active.
      */
     fun subscribe(activity: Activity, p: Plan, onDone: () -> Unit) {
         if (!paymentsEnabled) {
-            error = "Payments aren't available yet. Ask support to activate the ${p.title} plan; " +
-                "your credits appear here as soon as it's on."
+            error = "The ${p.title} plan isn't on sale in the app yet. It's coming soon."
             refresh()
             return
         }
@@ -482,15 +486,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 } finally {
                     paying = false
                 }
-            }
-            return
-        }
-        viewModelScope.launch {
-            paying = true
-            try {
-                payWithRazorpay(activity, p, onDone, null)
-            } finally {
-                paying = false
             }
         }
     }
@@ -643,7 +638,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The prompt's paid choice: payments aren't connected yet (same wording as the web app). */
     fun paymentsComingSoon(p: Plan) {
-        error = "Payments are coming soon. Ask support to activate the ${p.title} plan."
+        error = "The ${p.title} plan isn't on sale in the app yet. It's coming soon."
     }
 
     private companion object {

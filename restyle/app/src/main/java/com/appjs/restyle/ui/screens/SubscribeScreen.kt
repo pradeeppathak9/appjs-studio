@@ -188,10 +188,8 @@ fun SubscribeScreen(
         Text(
             if (vm.playEnabled) {
                 "Paid through Google Play. Renews automatically; cancel anytime from your profile."
-            } else if (vm.paymentsEnabled) {
-                "Paid securely with Razorpay. Renews automatically; cancel anytime from your profile."
             } else {
-                "Payments are coming soon. Renews automatically; cancel anytime."
+                "Paid plans are coming soon to the app."
             },
             fontSize = 12.sp,
             lineHeight = 18.sp,

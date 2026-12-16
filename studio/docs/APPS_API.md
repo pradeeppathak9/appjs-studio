@@ -43,8 +43,9 @@ id, order id, …) come with each checkout, not here; see "Buying a plan" below.
 
 `payments.google_play` (Android only): the app sells plans through Google Play Billing, the plans with a
 `google_play_product_id`. A Play-installed Android app must then buy through Play (see "Buying a plan
-(Google Play)"), and uses Razorpay only when the user picks it on Play's billing choice screen. The web
-app ignores it.
+(Google Play)"), and uses Razorpay only when the user picks it on Play's billing choice screen. When it is
+false the Android app sells nothing (Play forbids its own checkout) and shows paid plans as coming soon. The
+web app ignores it.
 
 `sign_in.phone_provider` (set per app in the console; `null` when phone sign-in is off) picks the phone flow:
 
