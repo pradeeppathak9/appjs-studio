@@ -111,6 +111,12 @@ class Settings(BaseSettings):
     payments_reconcile_lookahead_h: float = 24  # check renewals this close to the paid-up date ...
     payments_reconcile_lookback_d: float = 7  # ... and this long after it lapsed
     payments_reconcile_batch: int = 200
+    # Google Play Billing (studio/endusers/google_play.py)
+    google_play_timeout_s: float = 20
+    # Razorpay payments made through Play's billing choice screen are reported to Google with their
+    # tax split out: plan prices include this much tax (GST), charged in this region
+    google_play_tax_percent: float = 18
+    google_play_tax_region: str = "IN"
 
     # Webhooks
     webhook_secret: SecretStr | None = None

@@ -365,6 +365,16 @@ class AppOut(BaseModel):
     autorev_webhook_secret_set: bool = Field(
         False, description="autorev's webhook signing secret is saved (write-only)"
     )
+    google_play_enabled: bool = Field(
+        False, description="the Android app sells plans through Google Play Billing (with Razorpay beside it)"
+    )
+    google_play_package: str | None = Field(None, description="the Android app's package name on Play")
+    google_play_service_account_email: str | None = Field(
+        None, description="the Play Developer API service account whose JSON key is saved (write-only)"
+    )
+    google_play_rtdn_token_set: bool = Field(
+        False, description="the token Play's notification push URL carries is saved (write-only)"
+    )
     created_at: datetime
     updated_at: datetime
     template_count: int = 0
@@ -457,6 +467,13 @@ class PaymentConfig(BaseModel):
     provider: Literal["none", "razorpay", "phonepe"] = Field(
         description="the gateway purchases go through (POST /v1/app/subscriptions); none = payments "
         "not available yet. Checkout details (e.g. the Razorpay key id) come with each checkout."
+    )
+    google_play: bool = Field(
+        False,
+        description="Android: sell plans through Google Play Billing "
+        "(POST /v1/app/subscriptions/google-play), the plans that have a google_play_product_id; "
+        "Razorpay only when the user picks it on Play's "
+        "billing choice screen",
     )
 
 
@@ -563,6 +580,10 @@ class PlanOut(BaseModel):
     trial_enabled: bool = Field(description="the plan offers a free trial (POST /v1/app/me/trial)")
     trial_days: int
     trial_credits: int = Field(description="granted once when the trial starts")
+    google_play_product_id: str | None = Field(
+        None, description="the Play subscription product the Android app buys this plan as"
+    )
+    google_play_base_plan_id: str | None = Field(None, description="its base plan (one billing period)")
 
 
 class PlanAdminOut(PlanOut):
@@ -667,6 +688,18 @@ class CheckoutIn(BaseModel):
     phone: str | None = Field(
         None, max_length=20, description="Razorpay needs one (Indian mobile); defaults to the user's phone"
     )
+    play_external_transaction_token: str | None = Field(
+        None,
+        max_length=4096,
+        description="Android, Play-installed: the user picked Razorpay on Play's billing choice screen; "
+        "send the externalTransactionToken Play gave the app (Studio reports the payment to Google)",
+    )
+
+
+class GooglePlayPurchaseIn(BaseModel):
+    purchase_token: str = Field(
+        min_length=1, max_length=4096, description="Purchase.purchaseToken from Play's purchase flow"
+    )
 
 
 class RazorpayCheckout(BaseModel):
@@ -701,6 +734,11 @@ class PaymentTestOut(BaseModel):
     ok: bool
     detail: str
     gateways: dict[str, dict] = Field(default_factory=dict)
+
+
+class GooglePlayTestOut(BaseModel):
+    ok: bool
+    detail: str
 
 
 class ReconcileOut(BaseModel):

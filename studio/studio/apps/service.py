@@ -4,6 +4,7 @@ client (e.g. Android) to call /v1/app/* with `X-App-Key: cak_...`."""
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import secrets
 import uuid
@@ -25,6 +26,8 @@ KEY_PREFIX = "cak_"
 SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{1,62}[a-z0-9])$")
 AUTOREV_APP_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 AUTOREV_SECRET_RE = re.compile(r"^\S{16,200}$")
+PACKAGE_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$")
+RTDN_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{24,128}$")
 MSG91_TEMPLATE_RE = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
 MSG91_VAR_RE = re.compile(r"^[A-Za-z0-9_]{1,32}$")
 MSG91_KEY_RE = re.compile(r"^\S{10,200}$")
@@ -43,6 +46,8 @@ SECRET_FIELDS = (
     *PROVIDER_KEY_FIELDS.values(),
     "autorev_api_key",
     "autorev_webhook_secret",
+    "google_play_service_account",
+    "google_play_rtdn_token",
 )
 
 
@@ -81,8 +86,18 @@ class AppFields(BaseModel):
     autorev_app_id: str | None = Field(None, max_length=64)
     autorev_api_key: str | None = Field(None, max_length=200)
     autorev_webhook_secret: str | None = Field(None, max_length=200)
+    # Google Play Billing: the Android app sells plans as Play subscriptions (Razorpay beside Play
+    # through user choice billing). The service account's JSON key and the notifications token are
+    # write-only like msg91_auth_key.
+    google_play_enabled: bool = False
+    google_play_package: str | None = Field(None, max_length=150)
+    google_play_service_account: str | None = Field(None, max_length=10_000)
+    google_play_rtdn_token: str | None = Field(None, max_length=128)
 
     @field_validator(
+        "google_play_package",
+        "google_play_service_account",
+        "google_play_rtdn_token",
         "autorev_app_id",
         "autorev_api_key",
         "autorev_webhook_secret",
@@ -149,6 +164,39 @@ class AppFields(BaseModel):
             raise ValueError("paste the whole value from autorev: no spaces, at least 16 characters")
         return v
 
+    @field_validator("google_play_package")
+    @classmethod
+    def _play_package(cls, v: str | None) -> str | None:
+        if v is not None and not PACKAGE_RE.match(v):
+            raise ValueError("the app's package name, e.g. com.appjs.restyle")
+        return v
+
+    @field_validator("google_play_service_account")
+    @classmethod
+    def _play_service_account(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        try:
+            info = json.loads(v)
+        except ValueError:
+            info = None
+        if (
+            not isinstance(info, dict)
+            or info.get("type") != "service_account"
+            or not all(isinstance(info.get(k), str) and info[k] for k in ("client_email", "private_key"))
+        ):
+            raise ValueError(
+                "paste the service account's whole JSON key (Google Cloud → IAM → Service accounts → Keys)"
+            )
+        return json.dumps(info, separators=(",", ":"))
+
+    @field_validator("google_play_rtdn_token")
+    @classmethod
+    def _rtdn_token(cls, v: str | None) -> str | None:
+        if v is not None and not RTDN_TOKEN_RE.match(v):
+            raise ValueError("24-128 letters, digits, - and _ (use Generate)")
+        return v
+
     @field_validator("google_client_ids")
     @classmethod
     def _client_ids(cls, v: list[str]) -> list[str]:
@@ -206,6 +254,9 @@ class AppService:
 
     def _encrypt_secrets(self, changes: dict) -> dict:
         """Turn write-only fields into their encrypted columns: a value is encrypted, None clears."""
+        if "google_play_service_account" in changes:
+            key = changes["google_play_service_account"]
+            changes["google_play_service_account_email"] = json.loads(key)["client_email"] if key else None
         for name in SECRET_FIELDS:
             if name in changes:
                 value = changes.pop(name)
@@ -238,6 +289,24 @@ class AppService:
 
     def autorev_webhook_secret(self, app: App) -> str | None:
         return self.box.decrypt(app.autorev_webhook_secret_enc) if app.autorev_webhook_secret_enc else None
+
+    def google_play_service_account(self, app: App) -> dict | None:
+        """The Play Developer API service account's JSON key, decrypted; None until it is saved."""
+        if not app.google_play_service_account_enc:
+            return None
+        return json.loads(self.box.decrypt(app.google_play_service_account_enc))
+
+    def google_play_rtdn_token(self, app: App) -> str | None:
+        return self.box.decrypt(app.google_play_rtdn_token_enc) if app.google_play_rtdn_token_enc else None
+
+    async def by_google_play_package(self, package: str) -> App | None:
+        async with self.db() as s:
+            return await s.scalar(
+                select(App)
+                .where(App.google_play_package == package, App.deleted_at.is_(None))
+                .order_by(App.created_at)
+                .limit(1)
+            )
 
     async def by_autorev_app(self, autorev_app_id: str) -> App | None:
         async with self.db() as s:
