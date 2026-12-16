@@ -3610,7 +3610,7 @@
      "app clients: sign-in and account"
     ],
     "summary": "Delete Me",
-    "description": "Delete the account: personal data is removed and every session ends. Remaining credits are lost.",
+    "description": "Delete the account: personal data is removed and every session ends. Remaining credits are lost.\nA paid subscription and any open checkout are revoked at autorev first; if that fails (502), the\naccount is kept so the user can try again.",
     "operationId": "delete_me_v1_app_me_delete",
     "responses": {
      "204": {

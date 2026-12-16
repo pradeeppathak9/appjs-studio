@@ -310,16 +310,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Deletes the account on the server (required by Play), then signs out and clears this device's
-     *  creations. A plan that still renews is cancelled first: deleting the account doesn't stop it. */
+     *  creations. Studio revokes a renewing plan before it deletes the account. */
     fun deleteAccount(context: Context, onDeleted: () -> Unit) {
         if (deleting) return
         viewModelScope.launch {
             deleting = true
             deleteError = null
-            runCatching {
-                if (hasRenewingPlan) api.cancelSubscription()
-                api.deleteMe()
-            }.onSuccess {
+            runCatching { api.deleteMe() }.onSuccess {
                 googleAuth.signOut(context)
                 store.clearCreations()
                 creations.clear()

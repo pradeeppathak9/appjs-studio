@@ -192,7 +192,10 @@ async def update_me(
 
 @router.delete("/me", status_code=204)
 async def delete_me(a: AppPrincipal = Depends(signed_in_app_user), state: AppState = Depends(get_state)):
-    """Delete the account: personal data is removed and every session ends. Remaining credits are lost."""
+    """Delete the account: personal data is removed and every session ends. Remaining credits are lost.
+    A paid subscription and any open checkout are revoked at autorev first; if that fails (502), the
+    account is kept so the user can try again."""
+    await state.payments.stop_for_deleted_account(a.app, a.user)
     await state.endusers.delete_account(a.user)
     return Response(status_code=204)
 
