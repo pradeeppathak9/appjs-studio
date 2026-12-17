@@ -12,7 +12,10 @@ which pieces still use fakes before assuming either way.
 - `MainActivity.kt` (navigation) · `AppViewModel.kt` (session, credits, draft, result)
 - `data/`: `Api.kt` (HTTP client), `Services.kt` (`AuthService` / `ImageGenerator` interfaces + fakes),
   `GoogleAuth.kt` (Credential Manager), `RazorpayCheckout.kt` (Razorpay Checkout SDK; MainActivity is
-  its result listener), `LocalStore.kt`, `Models.kt` (plans, placeholder prices)
+  its result listener), `PlayBilling.kt` (Google Play Billing with user choice billing: when Studio's
+  `payments.google_play` is on, plans are bought through Play and a Razorpay pick on Play's choice screen
+  runs Razorpay Checkout with Play's token; with it off the app sells nothing and shows "coming soon",
+  because Play's payments policy forbids an in-app checkout of its own), `LocalStore.kt`, `Models.kt` (plans, placeholder prices)
 - `ui/screens/`: `AuthScreens`, `HomeScreen`, `CreateScreens`, `SubscribeScreen` · `ui/components/`, `ui/theme/`
 
 ## Config: `local.properties` (not in VCS, holds secrets)
@@ -43,6 +46,9 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 To run against a real backend, start `../studio` on :8010 first.
+
+Play Billing only works in a build Play knows: the same package (`com.appjs.restyle`) uploaded to a
+testing track, installed by a license tester. Elsewhere Subscribe says the plan isn't available on Google Play.
 
 ## Rules
 

@@ -8,7 +8,7 @@ entity behind Restyle AI and MarktMakrs.
   `assets/` has the app icons and the MarktMakrs screenshot (copied from `../restyle-web/public` and
   `~/Work/marktmakrs/frontend/public`); the Restyle phone in the hero is drawn in HTML/CSS.
 - The company's offering is "apps" (not "software" or "products") in copy, nav, footer and Company information.
-- `privacy.html` and `terms.html` (served at `/privacy` and `/terms` by Caddy's `try_files {path}.html`) are the
+- `privacy.html`, `terms.html` and `delete-account.html` (served at `/privacy`, `/terms` and `/delete-account` by Caddy's `try_files {path}.html`) are the
   company's privacy policy and terms of service. They cover Restyle AI (whose login page links to them) and are
   the URLs in the Google OAuth branding for Restyle. Keep their facts in step with what `../studio` actually
   stores and does (no automatic photo deletion yet, credits refunded on failed jobs, Delete account in the app).
@@ -21,3 +21,5 @@ entity behind Restyle AI and MarktMakrs.
 - The canonical link is `https://appjs.tech/` (served by Caddy in `../infra`).
 - Company details (name, CIN, address, founding year) appear in both the JSON-LD and the page body:
   change both together.
+- `delete-account.html` is the account-deletion URL in Restyle AI's Google Play listing (Play requires one
+  outside the app). Keep it in step with what Studio's `DELETE /v1/app/me` actually removes.

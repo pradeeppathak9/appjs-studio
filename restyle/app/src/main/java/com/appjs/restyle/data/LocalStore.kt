@@ -81,6 +81,7 @@ class LocalStore(private val context: Context) {
                     originalPath = o.getString("original"),
                     resultPath = o.getString("result"),
                     createdAt = o.getLong("createdAt"),
+                    jobId = o.str("jobId"),
                 )
             }.getOrNull()?.takeIf { File(it.resultPath).exists() }
         }
@@ -96,7 +97,8 @@ class LocalStore(private val context: Context) {
                     .put("ratio", it.ratio.name)
                     .put("original", it.originalPath)
                     .put("result", it.resultPath)
-                    .put("createdAt", it.createdAt),
+                    .put("createdAt", it.createdAt)
+                    .put("jobId", it.jobId ?: JSONObject.NULL),
             )
         }
         prefs.edit().putString("creations", arr.toString()).apply()
@@ -105,6 +107,7 @@ class LocalStore(private val context: Context) {
     suspend fun addCreation(
         original: Bitmap,
         result: Bitmap,
+        jobId: String?,
         template: StyleTemplate,
         ratio: OutputRatio,
         existing: List<Creation>,
@@ -112,7 +115,7 @@ class LocalStore(private val context: Context) {
         val id = UUID.randomUUID().toString()
         val o = File(dir, "${id}_orig.jpg").also { f -> f.outputStream().use { original.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
         val r = File(dir, "${id}_result.jpg").also { f -> f.outputStream().use { result.compress(Bitmap.CompressFormat.JPEG, 92, it) } }
-        val c = Creation(id, template.id, ratio, o.absolutePath, r.absolutePath, System.currentTimeMillis())
+        val c = Creation(id, template.id, ratio, o.absolutePath, r.absolutePath, System.currentTimeMillis(), jobId)
         saveCreations(listOf(c) + existing)
         c
     }

@@ -20,6 +20,8 @@ data class StyleTemplate(
     val isNew: Boolean = false,
     val trending: Boolean = false,
     val subtitle: String = "",
+    /** The style's cover picture (a path under the API base url), or null if it has none. */
+    val coverUrl: String? = null,
 )
 
 enum class OutputRatio(val label: String, val hint: String, val w: Int, val h: Int) {
@@ -36,7 +38,12 @@ data class Creation(
     val originalPath: String,
     val resultPath: String,
     val createdAt: Long,
+    /** The server's job id, for reporting the image (null for creations saved before it was kept). */
+    val jobId: String? = null,
 )
+
+/** A styled image and the server job that made it. */
+class Generated(val image: android.graphics.Bitmap, val jobId: String)
 
 /**
  * The app's styles, as last loaded from the server (observable by Compose). The server decides which
@@ -88,11 +95,12 @@ object Templates {
             isNew = hint?.isNew ?: false,
             trending = first,
             subtitle = description,
+            coverUrl = o.str("cover_url"),
         )
     }
 }
 
-/** A subscription plan offered by the app (from the server; prices are shown, payment comes later). */
+/** A subscription plan offered by the app (from the server). On Play, [price] becomes Play's price. */
 data class Plan(
     val id: String,
     val slug: String,
@@ -105,6 +113,9 @@ data class Plan(
     val trialEnabled: Boolean = false,
     val trialDays: Int = 0,
     val trialCredits: Int = 0,
+    /** The Play subscription and base plan the plan is sold as on Android (null: not on Play). */
+    val playProductId: String? = null,
+    val playBasePlanId: String? = null,
 ) {
     companion object {
         fun fromApi(o: JSONObject) = Plan(
@@ -119,6 +130,8 @@ data class Plan(
             trialEnabled = o.optBoolean("trial_enabled"),
             trialDays = o.optInt("trial_days"),
             trialCredits = o.optInt("trial_credits"),
+            playProductId = o.str("google_play_product_id"),
+            playBasePlanId = o.str("google_play_base_plan_id"),
         )
 
         fun formatPrice(minor: Int, currency: String): String {

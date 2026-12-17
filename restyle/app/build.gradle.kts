@@ -36,8 +36,8 @@ android {
         applicationId = "com.appjs.restyle"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
         buildConfigField("String", "APPJS_BASE_URL", "\"$appjsBaseUrl\"")
         buildConfigField("String", "APPJS_APP_KEY", "\"$appjsAppKey\"")
     }
@@ -88,6 +88,7 @@ dependencies {
     implementation(libs.googleid)
     implementation(libs.okhttp)
     implementation(libs.razorpay.checkout)
+    implementation(libs.play.billing)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
 

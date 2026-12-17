@@ -91,6 +91,8 @@ def plan_out(p) -> PlanOut:
         trial_enabled=p.trial_enabled,
         trial_days=p.trial_days,
         trial_credits=p.trial_credits,
+        google_play_product_id=p.google_play_product_id,
+        google_play_base_plan_id=p.google_play_base_plan_id,
     )
 
 
@@ -122,6 +124,9 @@ async def app_config(a: AppPrincipal = Depends(app_key)):
         payments=PaymentConfig(
             # "none" until the app is connected to autorev: the client then shows "coming soon"
             provider=app.payment_provider if app.autorev_app_id and app.autorev_api_key_enc else "none",
+            google_play=bool(
+                app.google_play_enabled and app.google_play_package and app.google_play_service_account_enc
+            ),
         ),
     )
 

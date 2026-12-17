@@ -131,7 +131,7 @@ fun SubscribeScreen(
                 Benefit("Cancel anytime")
             }
 
-            if (canBuy && selected != null) {
+            if (canBuy && selected != null && vm.showPayDetails) {
                 PayDetails(vm, Modifier.padding(top = 24.dp))
             }
         }
@@ -186,10 +186,10 @@ fun SubscribeScreen(
             )
         }
         Text(
-            if (vm.paymentsEnabled) {
-                "Paid securely with Razorpay. Renews automatically; cancel anytime from your profile."
+            if (vm.playEnabled) {
+                "Paid through Google Play. Renews automatically; cancel anytime from your profile."
             } else {
-                "Payments are coming soon. Renews automatically; cancel anytime."
+                "Paid plans are coming soon to the app."
             },
             fontSize = 12.sp,
             lineHeight = 18.sp,

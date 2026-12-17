@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -18,6 +19,7 @@ import com.appjs.restyle.data.ApiException
 import com.appjs.restyle.data.ApiImageGenerator
 import com.appjs.restyle.data.AppConfig
 import com.appjs.restyle.data.CheckoutOutcome
+import com.appjs.restyle.data.Covers
 import com.appjs.restyle.data.Creation
 import com.appjs.restyle.data.GoogleAuth
 import com.appjs.restyle.data.GoogleSignInResult
@@ -27,10 +29,14 @@ import com.appjs.restyle.data.LocalStore
 import com.appjs.restyle.data.OutputRatio
 import com.appjs.restyle.data.PaymentOrder
 import com.appjs.restyle.data.Plan
+import com.appjs.restyle.data.PlayBilling
+import com.appjs.restyle.data.PlayOffer
+import com.appjs.restyle.data.PlayOutcome
 import com.appjs.restyle.data.RazorpayCheckout
 import com.appjs.restyle.data.SignedIn
 import com.appjs.restyle.data.StyleTemplate
 import com.appjs.restyle.data.Templates
+import com.android.billingclient.api.Purchase
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -45,7 +51,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // --- Server config & session -------------------------------------------
     var config by mutableStateOf<AppConfig?>(null)
         private set
+    /** The first try at loading [config] has finished (it may have failed). */
+    var configLoaded by mutableStateOf(false)
+        private set
     val googleEnabled get() = config?.let { it.googleEnabled && !it.googleClientId.isNullOrBlank() } ?: false
+    /** Phone sign-in is on in AppJs Studio (or Google isn't usable, so phone is the only way in). */
+    val phoneEnabled get() = config?.phoneEnabled == true || !googleEnabled
     val countryCode = "+91"
     var user by mutableStateOf(store.user.takeIf { store.token != null })
         private set
@@ -81,11 +92,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var cancelAtPeriodEnd by mutableStateOf(false)
         private set
 
-    // --- Buying a plan (Razorpay through AppJs Studio) ------------------------------------
-    /** The app takes payments (only Razorpay Checkout is built so far). */
-    val paymentsEnabled get() = config?.paymentProvider == "razorpay"
+    // --- Buying a plan (Google Play, or Razorpay through AppJs Studio) ---------------------
+    /** Plans are sold through Google Play Billing (Razorpay only through Play's choice screen). */
+    val playEnabled get() = config?.googlePlay == true
+    private val playBilling by lazy { PlayBilling(getApplication()) }
+    /** Play's offer for each plan sold on Play, by plan id (loaded with the plans). */
+    private val playOffers = mutableStateMapOf<String, PlayOffer>()
+    /**
+     * The app sells plans only when Studio has Google Play on. Play's payments policy doesn't let a
+     * Play app open its own checkout, so Razorpay runs only when picked on Play's choice screen.
+     * With Play off, the app shows "coming soon" and offers the free trial.
+     */
+    val paymentsEnabled get() = playEnabled
     /** A paid plan that will renew: nothing to buy, cancel from the profile. */
-    val hasRenewingPlan get() = subscriptionProvider == "razorpay" && !cancelAtPeriodEnd
+    val hasRenewingPlan get() = subscriptionProvider in PAID && !cancelAtPeriodEnd
+    /** Razorpay's payment details (method, email, mobile) are asked for on the Subscribe screen. */
+    val showPayDetails get() = razorpayPicked
+    /** The user picked Razorpay on Play's choice screen but Razorpay needs details the account lacks. */
+    private var razorpayPicked by mutableStateOf(false)
     /** "upi" (UPI Autopay) or "card". */
     var payMethod by mutableStateOf("upi")
     /** What the gateway needs that the account lacks: an email (phone sign-in), a mobile (Google). */
@@ -151,12 +175,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     init {
+        Covers.fetch = api::cover
         viewModelScope.launch {
             runCatching { api.config() }.onSuccess { config = it }.onFailure { messageFor(it) }
-            if (paymentsEnabled) runCatching { RazorpayCheckout.preload(getApplication()) }
+            configLoaded = true
+            if (playEnabled && config?.paymentProvider == "razorpay") {
+                runCatching { RazorpayCheckout.preload(getApplication()) }
+            }
             if (isLoggedIn) refresh()
             loadPlans()
-            if (isLoggedIn && paymentsEnabled) checkPendingOrder()
+            if (isLoggedIn && playEnabled && config?.paymentProvider == "razorpay") checkPendingOrder()
         }
     }
 
@@ -168,6 +196,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun refresh() {
         if (!isLoggedIn) return
         viewModelScope.launch {
+            if (playEnabled) syncPlayPurchases()
             runCatching { api.me() }.onSuccess(::apply).onFailure(::handleBackground)
             loadTemplates()
         }
@@ -189,7 +218,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun loadPlans() {
-        runCatching { api.plans() }.onSuccess { plans.clear(); plans.addAll(it) }
+        val loaded = runCatching { api.plans() }.getOrNull() ?: return
+        if (playEnabled) {
+            val offers = runCatching { playBilling.offers(loaded) }.getOrDefault(emptyMap())
+            playOffers.clear()
+            playOffers.putAll(offers)
+            plans.clear()
+            // Play's price is what the user pays here
+            plans.addAll(loaded.map { p -> offers[p.id]?.let { p.copy(price = it.price) } ?: p })
+        } else {
+            plans.clear()
+            plans.addAll(loaded)
+        }
     }
 
     private fun apply(a: Account) {
@@ -233,6 +273,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         cancelAtPeriodEnd = false
         payerEmail = ""
         payerPhone = ""
+        razorpayPicked = false
         notice = null
         accountLoaded = false
         photo = null
@@ -357,9 +398,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             error = null
             runCatching {
                 // the server charged the run: show its new balance now, not after the image is ready
-                val result = generator.generate(src, t, r) { left -> credits = left }
+                val generated = generator.generate(src, t, r) { left -> credits = left }
+                val result = generated.image
                 val original = ImageUtils.cropToRatio(src, r)
-                val c = store.addCreation(original, result, t, r, creations.toList())
+                val c = store.addCreation(original, result, generated.jobId, t, r, creations.toList())
                 creations.add(0, c)
                 current = c
                 currentOriginal = original
@@ -372,6 +414,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // the server charged (or refunded) the credits: show its balance
             runCatching { api.me() }.onSuccess(::apply)
             generating = false
+        }
+    }
+
+    /** Report the open creation's image as harmful, for the app's admins to review (Google Play's
+     *  AI-Generated Content policy). [onDone] gets whether the report was sent. */
+    fun reportCurrent(reason: String, note: String, onDone: (Boolean) -> Unit) {
+        val jobId = current?.jobId ?: return onDone(false)
+        viewModelScope.launch {
+            runCatching { api.reportGeneration(jobId, reason, note) }
+                .onSuccess { onDone(true) }
+                .onFailure { handleBackground(it); onDone(false) }
         }
     }
 
@@ -409,74 +462,143 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun onPayerPhoneChange(v: String) { payerPhone = v.filter { it.isDigit() }.take(10); error = null }
 
     /**
-     * Buy [p] (APPS_API.md, "Buying a plan"): Studio starts the checkout through autorev, Razorpay
-     * Checkout (over [activity]) collects the mandate and the first payment, then the order is polled
-     * until Studio has started the subscription. [onDone] runs once the plan is active.
+     * Buy [p]. With Google Play on (APPS_API.md, "Buying a plan (Google Play)"), Play's purchase flow
+     * runs and Studio verifies the purchase; a Razorpay pick on Play's choice screen goes to
+     * [payWithRazorpay] with Play's token. With Play off, nothing is sold in the app (Play's payments
+     * policy). [onDone] runs once the plan is active.
      */
     fun subscribe(activity: Activity, p: Plan, onDone: () -> Unit) {
         if (!paymentsEnabled) {
-            error = "Payments aren't available yet. Ask support to activate the ${p.title} plan; " +
-                "your credits appear here as soon as it's on."
+            error = "The ${p.title} plan isn't on sale in the app yet. It's coming soon."
             refresh()
             return
         }
         if (paying) return
         error = null
         notice = null
+        if (playEnabled) {
+            val offer = playOffers[p.id]
+            val accountId = user?.id
+            if (offer == null || accountId == null) {
+                error = "The ${p.title} plan isn't available on Google Play right now. Try again later."
+                viewModelScope.launch { loadPlans() }
+                return
+            }
+            viewModelScope.launch {
+                paying = true
+                try {
+                    when (val outcome = playBilling.buy(activity, offer, accountId)) {
+                        is PlayOutcome.Purchased -> sendPlayPurchases(outcome.purchases, p, onDone)
+                        is PlayOutcome.ChoseRazorpay -> {
+                            razorpayPicked = true
+                            payWithRazorpay(activity, p, onDone, outcome.externalTransactionToken)
+                        }
+                        PlayOutcome.Cancelled -> notice = "Payment cancelled. Nothing was charged."
+                        is PlayOutcome.Failed -> {
+                            android.util.Log.w("Restyle", "Play purchase failed: ${outcome.code} ${outcome.message}")
+                            error = "Google Play couldn't take the payment. Try again."
+                        }
+                    }
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    handleBackground(e)
+                    error = messageFor(e)
+                } finally {
+                    paying = false
+                }
+            }
+        }
+    }
+
+    /** Razorpay Checkout for [p]; [playToken] when the user picked Razorpay on Play's choice screen. */
+    private suspend fun payWithRazorpay(activity: Activity, p: Plan, onDone: () -> Unit, playToken: String?) {
         if (needEmail && !EMAIL.matches(payerEmail)) {
-            error = "Enter your email address. Razorpay sends the receipt there."
+            error = "Enter your email address (Razorpay sends the receipt there), then tap Subscribe again."
             return
         }
         if (needPhone && !MOBILE.matches(payerPhone)) {
-            error = "Enter your 10-digit mobile number."
+            error = "Enter your 10-digit mobile number, then tap Subscribe again."
             return
         }
         if (needEmail) store.payerEmail = payerEmail
         if (needPhone) store.payerPhone = payerPhone
-        viewModelScope.launch {
-            paying = true
-            try {
-                val order = api.checkout(
-                    p.id,
-                    payMethod,
-                    email = payerEmail.takeIf { needEmail },
-                    phone = payerPhone.takeIf { needPhone },
-                )
-                val rzp = order.razorpay ?: throw IllegalStateException("no Razorpay details on order ${order.id}")
-                val outcome = RazorpayCheckout.open(activity, rzp, "Restyle AI · ${p.title} plan")
-                // Even a closed or failed Checkout is checked: the mandate may have gone through anyway.
-                val latest = waitForOrder(
-                    order.id,
-                    when (outcome) {
-                        CheckoutOutcome.Authorised -> 60_000L
-                        CheckoutOutcome.Unknown -> 15_000L
-                        else -> 0L
-                    },
-                )
-                when {
-                    latest.status == "active" -> {
-                        runCatching { api.me() }.onSuccess(::apply)
-                        notice = "You're on the ${p.title} plan. You have ${com.appjs.restyle.data.creditsLabel(credits)}."
-                        onDone()
-                    }
-                    latest.status == "failed" -> error = latest.error?.replaceFirstChar { it.uppercase() }
-                        ?: "The payment didn't go through."
-                    outcome == CheckoutOutcome.Authorised ->
-                        notice = "We're confirming your payment. Your plan and credits appear here in a minute."
-                    outcome == CheckoutOutcome.Unknown ->
-                        notice = "If you paid, we're confirming it; your plan appears in a minute. Otherwise nothing was charged."
-                    outcome == CheckoutOutcome.Failed -> error = "The payment didn't go through. Nothing was charged."
-                    else -> notice = "Payment cancelled. Nothing was charged."
+        try {
+            val order = api.checkout(
+                p.id,
+                payMethod,
+                email = payerEmail.takeIf { needEmail },
+                phone = payerPhone.takeIf { needPhone },
+                playExternalTransactionToken = playToken,
+            )
+            val rzp = order.razorpay ?: throw IllegalStateException("no Razorpay details on order ${order.id}")
+            val outcome = RazorpayCheckout.open(activity, rzp, "Restyle AI · ${p.title} plan")
+            // Even a closed or failed Checkout is checked: the mandate may have gone through anyway.
+            val latest = waitForOrder(
+                order.id,
+                when (outcome) {
+                    CheckoutOutcome.Authorised -> 60_000L
+                    CheckoutOutcome.Unknown -> 15_000L
+                    else -> 0L
+                },
+            )
+            when {
+                latest.status == "active" -> {
+                    razorpayPicked = false
+                    runCatching { api.me() }.onSuccess(::apply)
+                    notice = "You're on the ${p.title} plan. You have ${com.appjs.restyle.data.creditsLabel(credits)}."
+                    onDone()
                 }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                handleBackground(e)
-                error = if (e is IllegalStateException) "The payment couldn't be started. Try again." else messageFor(e)
-            } finally {
-                paying = false
+                latest.status == "failed" -> error = latest.error?.replaceFirstChar { it.uppercase() }
+                    ?: "The payment didn't go through."
+                outcome == CheckoutOutcome.Authorised ->
+                    notice = "We're confirming your payment. Your plan and credits appear here in a minute."
+                outcome == CheckoutOutcome.Unknown ->
+                    notice = "If you paid, we're confirming it; your plan appears in a minute. Otherwise nothing was charged."
+                outcome == CheckoutOutcome.Failed -> error = "The payment didn't go through. Nothing was charged."
+                else -> notice = "Payment cancelled. Nothing was charged."
+            }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            handleBackground(e)
+            error = if (e is IllegalStateException) "The payment couldn't be started. Try again." else messageFor(e)
+        }
+    }
+
+    /** After Play's purchase flow: Studio verifies each purchase with Google and starts the plan. */
+    private suspend fun sendPlayPurchases(purchases: List<Purchase>, p: Plan, onDone: () -> Unit) {
+        if (purchases.any { it.purchaseState == Purchase.PurchaseState.PENDING }) {
+            notice = "Google Play is waiting for your payment. Your plan starts as soon as it's confirmed."
+        }
+        for (purchase in purchases.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }) {
+            val order = api.googlePlayPurchase(purchase.purchaseToken)
+            when (order.status) {
+                "active" -> {
+                    runCatching { api.me() }.onSuccess(::apply)
+                    notice = "You're on the ${p.title} plan. You have ${com.appjs.restyle.data.creditsLabel(credits)}."
+                    onDone()
+                }
+                "failed" -> error = order.error?.replaceFirstChar { it.uppercase() } ?: "The purchase didn't go through."
+                else -> notice = "Google Play is confirming your payment. Your plan appears here in a minute."
             }
         }
     }
+
+    /** On launch and resume: purchases Play took that Studio may have missed (app closed mid-way). */
+    private suspend fun syncPlayPurchases() {
+        val missed = runCatching { playBilling.unacknowledged() }.getOrDefault(emptyList())
+        for (purchase in missed) {
+            runCatching { api.googlePlayPurchase(purchase.purchaseToken) }
+                .onFailure { android.util.Log.w("Restyle", "couldn't send a Play purchase to Studio", it) }
+        }
+    }
+
+    /** Play subscriptions are managed (cancelled) on Play's own page; null for other plans. */
+    fun manageOnPlayUrl(): String? =
+        if (subscriptionProvider == "google_play") {
+            PlayBilling.manageUrl(BuildConfig.APPLICATION_ID, plan?.playProductId)
+        } else {
+            null
+        }
 
     /** Poll an order until it leaves `pending`, for up to [timeoutMs]; returns the last state seen. */
     private suspend fun waitForOrder(id: String, timeoutMs: Long, everyMs: Long = 2_500): PaymentOrder {
@@ -536,10 +658,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The prompt's paid choice: payments aren't connected yet (same wording as the web app). */
     fun paymentsComingSoon(p: Plan) {
-        error = "Payments are coming soon. Ask support to activate the ${p.title} plan."
+        error = "The ${p.title} plan isn't on sale in the app yet. It's coming soon."
     }
 
     private companion object {
+        val PAID = setOf("razorpay", "google_play")
         val EMAIL = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
         val MOBILE = Regex("^[6-9]\\d{9}$")
     }
@@ -568,6 +691,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         e.code == "app_disabled" -> "Restyle AI is under maintenance. Try again later."
         e.code == "payments_unavailable" -> "Payments aren't available right now. Try again later."
         e.code == "payment_gateway_error" -> "The payment service isn't responding. Try again in a moment."
+        e.code == "invalid_purchase" -> "Google Play doesn't recognise this purchase. Contact support."
         else -> e.message.replaceFirstChar { it.uppercase() }
     }
 }
