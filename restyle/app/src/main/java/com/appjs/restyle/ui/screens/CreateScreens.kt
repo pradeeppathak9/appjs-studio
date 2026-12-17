@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
@@ -69,6 +70,7 @@ import com.appjs.restyle.ui.components.HillsArt
 import com.appjs.restyle.ui.components.NavIconButton
 import com.appjs.restyle.ui.components.PrimaryButton
 import com.appjs.restyle.ui.components.SecondaryButton
+import com.appjs.restyle.ui.components.StyleCover
 import com.appjs.restyle.ui.theme.RColors
 import com.appjs.restyle.ui.theme.RIcons
 
@@ -111,7 +113,8 @@ fun UploadScreen(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Box(Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)).background(t.color)) {
-                        if (t.trending) HillsArt(Modifier.fillMaxSize(), sunRadiusFraction = 0f)
+                        if (t.trending && t.coverUrl == null) HillsArt(Modifier.fillMaxSize(), sunRadiusFraction = 0f)
+                        StyleCover(t, Modifier.fillMaxSize())
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("STYLE", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = RColors.Muted)
@@ -456,7 +459,11 @@ fun ResultScreen(
                     color = o.color,
                     modifier = Modifier.weight(1f).aspectRatio(1f),
                 ) {
-                    Box(Modifier.padding(6.dp), contentAlignment = Alignment.BottomStart) {
+                    StyleCover(o, Modifier.fillMaxSize())
+                    Box(
+                        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)))).padding(6.dp),
+                        contentAlignment = Alignment.BottomStart,
+                    ) {
                         Text(o.name, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                     }
                 }

@@ -138,6 +138,14 @@ class ApiClient(
         return (0 until arr.length()).map { i -> Templates.fromApi(arr.getJSONObject(i), first = i == 0) }
     }
 
+    /** Download a style cover ([StyleTemplate.coverUrl]); the route needs only the app key. */
+    suspend fun cover(path: String): ByteArray = withContext(Dispatchers.IO) {
+        http.newCall(request(path).header("Accept", "image/*").get().build()).execute().use { res ->
+            if (!res.isSuccessful) throw ApiException.from(res.code, res.body?.string().orEmpty())
+            res.body!!.bytes()
+        }
+    }
+
     suspend fun plans(): List<Plan> {
         val arr = JSONArray(get("/v1/app/plans"))
         return (0 until arr.length()).map { i -> Plan.fromApi(arr.getJSONObject(i)) }

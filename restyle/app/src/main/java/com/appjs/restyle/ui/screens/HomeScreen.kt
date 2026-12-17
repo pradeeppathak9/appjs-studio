@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
@@ -68,6 +69,7 @@ import com.appjs.restyle.ui.components.HillsArt
 import com.appjs.restyle.ui.components.Pill
 import com.appjs.restyle.ui.components.PrimaryButton
 import com.appjs.restyle.ui.components.SecondaryButton
+import com.appjs.restyle.ui.components.StyleCover
 import com.appjs.restyle.ui.theme.RColors
 import com.appjs.restyle.ui.theme.RIcons
 import kotlinx.coroutines.Dispatchers
@@ -291,7 +293,10 @@ private fun TrendingCard(t: StyleTemplate, onClick: () -> Unit) {
         modifier = Modifier.padding(top = 8.dp).fillMaxWidth().height(168.dp),
     ) {
         Box {
-            HillsArt(Modifier.fillMaxSize(), sunRadiusFraction = 0.075f)
+            if (t.coverUrl == null) HillsArt(Modifier.fillMaxSize(), sunRadiusFraction = 0.075f)
+            StyleCover(t, Modifier.fillMaxSize())
+            // Keeps the white text readable over a light cover.
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.15f), Color.Black.copy(alpha = 0.55f)))))
             Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.SpaceBetween) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Pill("Trending", Color.White, t.color)
@@ -313,10 +318,11 @@ private fun TemplateTile(t: StyleTemplate, onClick: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(4f / 5f).background(t.color, RoundedCornerShape(18.dp)),
+            Modifier.fillMaxWidth().aspectRatio(4f / 5f).clip(RoundedCornerShape(18.dp)).background(t.color),
             contentAlignment = Alignment.Center,
         ) {
             Icon(RIcons.ImageThin, null, tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(56.dp))
+            StyleCover(t, Modifier.fillMaxSize())
             if (t.isNew) {
                 Pill("New", Color.White, RColors.Ink, Modifier.align(Alignment.TopStart).padding(10.dp), height = 22.dp, fontSize = 11)
             }

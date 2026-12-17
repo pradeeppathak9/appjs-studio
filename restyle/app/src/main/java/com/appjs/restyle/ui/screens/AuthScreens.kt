@@ -80,7 +80,8 @@ fun LoginScreen(vm: AppViewModel, onSignedIn: () -> Unit, onOtpSent: () -> Unit)
     val context = LocalContext.current
     var choosePhone by rememberSaveable { mutableStateOf(false) }
     // Each way in is offered only when the app has it on in AppJs Studio; Google first when both are.
-    val usePhone = (choosePhone && vm.phoneEnabled) || !vm.googleEnabled
+    // Until Studio's sign-in settings arrive, show the Google button loading rather than flash the phone form.
+    val usePhone = vm.configLoaded && ((choosePhone && vm.phoneEnabled) || !vm.googleEnabled)
     LaunchedEffect(usePhone) { vm.clearError() }
 
     Column(
@@ -166,7 +167,7 @@ fun LoginScreen(vm: AppViewModel, onSignedIn: () -> Unit, onOtpSent: () -> Unit)
             ) { Text("Continue with Google instead", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = RColors.BrandDark) }
         } else {
             GoogleButton(
-                loading = vm.busy,
+                loading = vm.busy || !vm.configLoaded,
                 onClick = { vm.signInWithGoogle(context, onSignedIn) },
             )
             if (vm.phoneEnabled) TextButton(

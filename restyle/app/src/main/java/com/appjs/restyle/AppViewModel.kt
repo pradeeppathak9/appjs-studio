@@ -19,6 +19,7 @@ import com.appjs.restyle.data.ApiException
 import com.appjs.restyle.data.ApiImageGenerator
 import com.appjs.restyle.data.AppConfig
 import com.appjs.restyle.data.CheckoutOutcome
+import com.appjs.restyle.data.Covers
 import com.appjs.restyle.data.Creation
 import com.appjs.restyle.data.GoogleAuth
 import com.appjs.restyle.data.GoogleSignInResult
@@ -49,6 +50,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // --- Server config & session -------------------------------------------
     var config by mutableStateOf<AppConfig?>(null)
+        private set
+    /** The first try at loading [config] has finished (it may have failed). */
+    var configLoaded by mutableStateOf(false)
         private set
     val googleEnabled get() = config?.let { it.googleEnabled && !it.googleClientId.isNullOrBlank() } ?: false
     /** Phone sign-in is on in AppJs Studio (or Google isn't usable, so phone is the only way in). */
@@ -171,8 +175,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     init {
+        Covers.fetch = api::cover
         viewModelScope.launch {
             runCatching { api.config() }.onSuccess { config = it }.onFailure { messageFor(it) }
+            configLoaded = true
             if (playEnabled && config?.paymentProvider == "razorpay") {
                 runCatching { RazorpayCheckout.preload(getApplication()) }
             }

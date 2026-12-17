@@ -20,6 +20,8 @@ data class StyleTemplate(
     val isNew: Boolean = false,
     val trending: Boolean = false,
     val subtitle: String = "",
+    /** The style's cover picture (a path under the API base url), or null if it has none. */
+    val coverUrl: String? = null,
 )
 
 enum class OutputRatio(val label: String, val hint: String, val w: Int, val h: Int) {
@@ -93,6 +95,7 @@ object Templates {
             isNew = hint?.isNew ?: false,
             trending = first,
             subtitle = description,
+            coverUrl = o.str("cover_url"),
         )
     }
 }
