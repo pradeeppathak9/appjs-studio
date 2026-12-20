@@ -11,7 +11,8 @@ which pieces still use fakes before assuming either way.
 
 - `MainActivity.kt` (navigation) · `AppViewModel.kt` (session, credits, draft, result)
 - `data/`: `Api.kt` (HTTP client), `Services.kt` (`AuthService` / `ImageGenerator` interfaces + fakes),
-  `GoogleAuth.kt` (Credential Manager), `RazorpayCheckout.kt` (Razorpay Checkout SDK; MainActivity is
+  `GoogleAuth.kt` (Credential Manager), `FirebasePhoneAuth.kt` (phone codes through Firebase Auth when
+  Studio's `sign_in.phone_provider` is `firebase`; otherwise Studio's own `/auth/otp/*`), `RazorpayCheckout.kt` (Razorpay Checkout SDK; MainActivity is
   its result listener), `PlayBilling.kt` (Google Play Billing with user choice billing: when Studio's
   `payments.google_play` is on, plans are bought through Play and a Razorpay pick on Play's choice screen
   runs Razorpay Checkout with Play's token; with it off the app sells nothing and shows "coming soon",
@@ -30,9 +31,16 @@ release.storeFile=/path/to/upload-keystore.jks
 release.storePassword=...
 release.keyAlias=upload
 release.keyPassword=...
+# Firebase phone sign-in (only used when Studio's phone provider is Firebase): the Android app in the
+# Firebase project Studio names; google-services.json's mobilesdk_app_id and current_key
+firebase.appId=1:1234567890:android:abc123
+firebase.apiKey=AIza...
 ```
 
-Google sign-in has no build setting: the Web client id comes from Studio (`GET /v1/app`). Release
+Google sign-in has no build setting: the Web client id comes from Studio (`GET /v1/app`). Firebase is
+set up in code (no google-services.json or its Gradle plugin): app id and API key from the build, project
+id from Studio. Firebase needs the SHA-1 and SHA-256 of every signing key (debug, upload, Play app
+signing) on its Android app, or phone sign-in falls back to a reCAPTCHA page or fails. Release
 builds are minified with R8 (`app/proguard-rules.pro` keeps Razorpay's classes); try a release build
 on a device after adding a library.
 

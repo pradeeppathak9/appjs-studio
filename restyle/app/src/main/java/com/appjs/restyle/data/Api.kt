@@ -66,6 +66,8 @@ class ApiClient(
             googleEnabled = signIn.optBoolean("google"),
             phoneEnabled = signIn.optBoolean("phone"),
             googleClientId = signIn.str("google_client_id"),
+            phoneProvider = signIn.str("phone_provider"),
+            firebaseProjectId = signIn.str("firebase_project_id"),
             requireLogin = o.optBoolean("require_login"),
             paymentProvider = o.optJSONObject("payments")?.str("provider") ?: "none",
             googlePlay = o.optJSONObject("payments")?.optBoolean("google_play") ?: false,
@@ -78,6 +80,10 @@ class ApiClient(
 
     suspend fun verifyOtp(challengeId: String, code: String): SignedIn =
         signedIn(postJson("/v1/app/auth/otp/verify", JSONObject().put("challenge_id", challengeId).put("code", code)))
+
+    /** Exchange the ID token of a Firebase phone sign-in (apps whose phone provider is `firebase`). */
+    suspend fun signInWithFirebase(idToken: String): SignedIn =
+        signedIn(postJson("/v1/app/auth/firebase", JSONObject().put("id_token", idToken)))
 
     suspend fun signInWithGoogle(idToken: String): SignedIn =
         signedIn(postJson("/v1/app/auth/google", JSONObject().put("id_token", idToken)))
@@ -233,6 +239,10 @@ data class AppConfig(
     val googleEnabled: Boolean,
     val phoneEnabled: Boolean,
     val googleClientId: String?,
+    /** `msg91` (Studio texts and checks the code) or `firebase` (Firebase does); null when phone is off. */
+    val phoneProvider: String? = null,
+    /** The Firebase project the app's phone sign-in must use, when [phoneProvider] is `firebase`. */
+    val firebaseProjectId: String? = null,
     val requireLogin: Boolean,
     /** `none`, `razorpay` or `phonepe`. Only Razorpay checkout is built so far. */
     val paymentProvider: String = "none",

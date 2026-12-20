@@ -21,6 +21,7 @@ import com.appjs.restyle.data.AppConfig
 import com.appjs.restyle.data.CheckoutOutcome
 import com.appjs.restyle.data.Covers
 import com.appjs.restyle.data.Creation
+import com.appjs.restyle.data.FirebasePhoneAuth
 import com.appjs.restyle.data.GoogleAuth
 import com.appjs.restyle.data.GoogleSignInResult
 import com.appjs.restyle.data.ImageGenerator
@@ -37,6 +38,12 @@ import com.appjs.restyle.data.SignedIn
 import com.appjs.restyle.data.StyleTemplate
 import com.appjs.restyle.data.Templates
 import com.android.billingclient.api.Purchase
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.FirebaseTooManyRequestsException
+import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.PhoneAuthCredential
+import com.google.firebase.auth.PhoneAuthProvider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -46,6 +53,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val store = LocalStore(app)
     private val api = ApiClient(BuildConfig.APPJS_BASE_URL, BuildConfig.APPJS_APP_KEY, store.deviceId) { store.token }
     private val googleAuth = GoogleAuth()
+    private val firebase = FirebasePhoneAuth(app, BuildConfig.FIREBASE_API_KEY, BuildConfig.FIREBASE_APP_ID)
     private val generator: ImageGenerator = ApiImageGenerator(api)
 
     // --- Server config & session -------------------------------------------
@@ -66,6 +74,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var phone by mutableStateOf("")
         private set
     private var challengeId: String? = null
+    /** Firebase phone sign-in: the code's verification id, the token to resend it, and the number it went to. */
+    private var verificationId: String? = null
+    private var resendToken: PhoneAuthProvider.ForceResendingToken? = null
+    private var firebasePhone: String? = null
+    /** Where to go once Firebase verifies the number, which can happen without the user typing a code. */
+    private var onFirebaseSignedIn: (() -> Unit)? = null
+    private var firebaseSigningIn = false
     var busy by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
@@ -262,6 +277,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun endSession() {
         store.clearSession()
+        firebase.signOut()
         user = null
         credits = 0
         planId = null
@@ -294,8 +310,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** "+919876543210" -> "98765 43210" for display next to [countryCode]. */
     fun displayPhone(e164: String): String = formatPhone(e164.removePrefix(countryCode))
 
-    fun sendOtp(onSent: () -> Unit) {
+    /** Phone codes come from Firebase rather than Studio (set per app in AppJs Studio). */
+    private val usesFirebase get() = config?.phoneProvider == "firebase"
+
+    /**
+     * Text a code to [phone]. [onSent] opens the code screen; [onSignedIn] runs if Firebase verifies the
+     * number by itself (it can read the SMS). [context] must be the Activity (Firebase may show a check).
+     */
+    fun sendOtp(context: Context, onSent: () -> Unit, onSignedIn: () -> Unit) {
         if (phone.length != 10 || busy) return
+        if (usesFirebase) return sendFirebaseOtp(context, onSent, onSignedIn)
         viewModelScope.launch {
             busy = true
             error = null
@@ -307,6 +331,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun verifyOtp(code: String, onVerified: () -> Unit) {
+        if (usesFirebase) {
+            val id = verificationId ?: return
+            if (busy) return
+            onFirebaseSignedIn = onVerified
+            return finishFirebase(firebase.credential(id, code))
+        }
         val id = challengeId ?: return
         if (busy) return
         viewModelScope.launch {
@@ -316,6 +346,67 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess { signedIn(it, onVerified) }
                 .onFailure { error = messageFor(it) }
             busy = false
+        }
+    }
+
+    private fun sendFirebaseOtp(context: Context, onSent: () -> Unit, onSignedIn: () -> Unit) {
+        val projectId = config?.firebaseProjectId
+        val activity = context as? Activity
+        if (!firebase.configured || projectId.isNullOrBlank() || activity == null) {
+            error = "Phone sign-in isn't set up in this version of the app." +
+                if (googleEnabled) " Continue with Google instead." else ""
+            return
+        }
+        val number = countryCode + phone
+        val resend = resendToken.takeIf { firebasePhone == number }
+        busy = true
+        error = null
+        onFirebaseSignedIn = onSignedIn
+        firebase.start(activity, projectId, number, resend, object : FirebasePhoneAuth.Listener {
+            override fun onCodeSent(verificationId: String, resendToken: PhoneAuthProvider.ForceResendingToken) {
+                this@AppViewModel.verificationId = verificationId
+                this@AppViewModel.resendToken = resendToken
+                firebasePhone = number
+                busy = false
+                onSent()
+            }
+
+            override fun onVerified(credential: PhoneAuthCredential) {
+                firebasePhone = number
+                busy = false
+                finishFirebase(credential)
+            }
+
+            override fun onFailed(e: Exception) {
+                busy = false
+                error = messageFor(e)
+            }
+        })
+    }
+
+    /** Sign in to Firebase with [credential], then trade its ID token for a Studio session. */
+    private fun finishFirebase(credential: PhoneAuthCredential) {
+        val projectId = config?.firebaseProjectId ?: return
+        val number = firebasePhone ?: return
+        // Firebase can read the SMS while the user is typing it: sign in once.
+        if (firebaseSigningIn || isLoggedIn) return
+        firebaseSigningIn = true
+        viewModelScope.launch {
+            busy = true
+            error = null
+            runCatching { api.signInWithFirebase(firebase.idToken(projectId, number, credential)) }
+                .onSuccess {
+                    firebase.signOut()
+                    verificationId = null
+                    resendToken = null
+                    firebasePhone = null
+                    val next = onFirebaseSignedIn ?: {}
+                    onFirebaseSignedIn = null
+                    signedIn(it, next)
+                }
+                .onFailure { error = messageFor(it) }
+            busy = false
+            firebaseSigningIn = false
         }
     }
 
@@ -675,11 +766,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun userMessage(e: Throwable): String = when {
-        e is IOException -> "Can't reach the server. Check your connection and try again."
+        e is IOException || e is FirebaseNetworkException -> "Can't reach the server. Check your connection and try again."
+        e is FirebaseAuthInvalidCredentialsException -> when (e.errorCode) {
+            "ERROR_INVALID_PHONE_NUMBER" -> "Check the mobile number and try again."
+            "ERROR_SESSION_EXPIRED" -> "This code has expired. Tap Resend code."
+            else -> "That code didn't work."
+        }
+        e is FirebaseTooManyRequestsException -> "Too many tries from this phone. Try again later."
+        e is FirebaseAuthException || e is com.google.firebase.FirebaseException ->
+            "We couldn't verify your number. Try again."
         e !is ApiException -> "Something went wrong. Try again."
         e.code == "otp_invalid" -> "That code didn't work." +
             (e.detailInt("attempts_left")?.let { " $it ${if (it == 1) "try" else "tries"} left." } ?: "")
         e.code == "otp_expired" -> "This code has expired. Tap Resend code."
+        e.code == "invalid_token" -> "We couldn't verify your sign-in. Try again."
         e.code == "trial_used" -> "You've already used your free trial."
         e.code == "insufficient_credits" -> "You need more credits for this style."
         e.code == "content_policy" -> "This photo can't be styled. Try a different one. Your credits were refunded."
