@@ -22,9 +22,12 @@ export const trialNote = (p: Plan) => `No payment needed. The trial ends after $
 export const subscribeLabel = (p: Plan) => `Subscribe · ${formatPrice(p.price_minor, p.currency)}/${p.billing_period}`;
 export const comingSoon = (p: Plan) => `Payments are coming soon. Ask support to activate the ${p.name} plan.`;
 
-/** Whether to prompt at all: signed in, no active subscription, and plans on offer. */
-export function needsSubscription(me: Account | undefined, plans: Plan[] | undefined): boolean {
-  return !!me && !me.subscription && !!plans && plans.length > 0;
+/** Whether to prompt at all (after sign-in and on each app open): signed in, out of credits, not on a paid
+ * plan (none, or a trial), plans on offer, and something to offer: a free trial, or payments on. */
+export function needsSubscription(me: Account | undefined, plans: Plan[] | undefined, payable: boolean): boolean {
+  if (!me || !plans || plans.length === 0) return false;
+  if (me.credits > 0 || (me.subscription && !me.subscription.trial)) return false;
+  return trialOffered(me, plans) || payable;
 }
 
 /** The user can still start a trial (they never had one) and some plan offers one. */

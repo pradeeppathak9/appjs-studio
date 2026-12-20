@@ -156,9 +156,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Set when a trial was just started from the prompt: it shows the confirmation. */
     var trialJustStarted by mutableStateOf(false)
         private set
+    /**
+     * After sign-in (a new account too) and on each app launch: out of credits, not on a paid plan (none,
+     * or a trial), and something to offer, a free trial or Play billing. With Play off and the trial used
+     * there is nothing to set up, so no prompt.
+     */
     val showSubscriptionPrompt: Boolean
         get() = isLoggedIn && accountLoaded && !promptDismissed && plans.isNotEmpty() &&
-            (planId == null || trialJustStarted)
+            (trialJustStarted || (credits <= 0 && (planId == null || onTrial) && (trialOffered || paymentsEnabled)))
     /** A trial can be started: the user never had one and a plan offers it. */
     val trialOffered: Boolean get() = !trialUsed && plans.any { it.trialEnabled }
 

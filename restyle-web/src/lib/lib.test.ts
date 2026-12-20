@@ -125,12 +125,22 @@ describe("subscription prompt", () => {
   const monthly = plan("monthly", "month", { trial_enabled: true });
   const yearly = plan("yearly", "year", { trial_enabled: true, badge: "Best value" });
 
-  it("prompts only signed-in users without a subscription when plans exist", () => {
-    expect(needsSubscription(me(), [monthly])).toBe(true);
-    expect(needsSubscription(undefined, [monthly])).toBe(false);
-    expect(needsSubscription(me(), [])).toBe(false);
-    const sub = { plan: { id: "monthly", name: "Monthly" }, status: "active", trial: true, current_period_end: "" };
-    expect(needsSubscription(me({ subscription: sub }), [monthly])).toBe(false);
+  it("prompts signed-in users with no credits and no paid plan, when there is something to offer", () => {
+    expect(needsSubscription(me(), [monthly], false)).toBe(true);
+    expect(needsSubscription(undefined, [monthly], true)).toBe(false);
+    expect(needsSubscription(me(), [], true)).toBe(false);
+    // credits left: no prompt
+    expect(needsSubscription(me({ credits: 3 }), [monthly], true)).toBe(false);
+    // trial used and payments off: nothing to offer
+    expect(needsSubscription(me({ trial_used: true }), [monthly], false)).toBe(false);
+    expect(needsSubscription(me({ trial_used: true }), [monthly], true)).toBe(true);
+    // out of credits on a trial: offer the paid plans
+    const trialSub = { plan: { id: "monthly", name: "Monthly" }, status: "active", trial: true, current_period_end: "" };
+    expect(needsSubscription(me({ subscription: trialSub, trial_used: true }), [monthly], true)).toBe(true);
+    expect(needsSubscription(me({ subscription: trialSub, trial_used: true }), [monthly], false)).toBe(false);
+    // on a paid plan: no prompt even at 0 credits
+    const paid = { ...trialSub, trial: false, provider: "razorpay" };
+    expect(needsSubscription(me({ subscription: paid, trial_used: true }), [monthly], true)).toBe(false);
   });
 
   it("offers the trial once, monthly or yearly", () => {

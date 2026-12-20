@@ -80,7 +80,7 @@ private fun shortDate(iso: String?): String = runCatching {
 }.getOrDefault("")
 
 /**
- * Shown after sign-in while the user has no subscription: a free trial (Monthly / Yearly) when one is
+ * Shown after sign-in and on each launch while the user is out of credits and not on a paid plan: a free trial (Monthly / Yearly) when one is
  * on offer, else the plans. "Maybe later" hides it until the next launch or sign-in.
  */
 @OptIn(ExperimentalMaterial3Api::class)
