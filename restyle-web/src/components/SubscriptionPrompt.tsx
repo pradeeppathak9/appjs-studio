@@ -1,4 +1,4 @@
-/** Shown after sign-in while the user has no subscription: a free trial (Monthly / Yearly) when one is
+/** Shown after sign-in and on each app open while the user is out of credits and not on a paid plan: a free trial (Monthly / Yearly) when one is
  * on offer, else the plans. "Maybe later" closes it until the next launch or sign-in. */
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
