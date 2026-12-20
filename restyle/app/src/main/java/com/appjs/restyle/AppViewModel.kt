@@ -116,7 +116,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * The app sells plans only when Studio has Google Play on. Play's payments policy doesn't let a
      * Play app open its own checkout, so Razorpay runs only when picked on Play's choice screen.
-     * With Play off, the app shows "coming soon" and offers the free trial.
+     * With Play off, the app shows "coming soon". The paid trial (e.g. ₹49 for 7 days) is bought the
+     * same way: Play's introductory offer, or Studio's trial price on a Razorpay checkout.
      */
     val paymentsEnabled get() = playEnabled
     /** A paid plan that will renew: nothing to buy, cancel from the profile. */
@@ -153,19 +154,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var accountLoaded by mutableStateOf(false)
     /** "Maybe later": hidden until the next launch (a new ViewModel) or the next sign-in. */
     private var promptDismissed by mutableStateOf(false)
-    /** Set when a trial was just started from the prompt: it shows the confirmation. */
-    var trialJustStarted by mutableStateOf(false)
-        private set
     /**
-     * After sign-in (a new account too) and on each app launch: out of credits, not on a paid plan (none,
-     * or a trial), and something to offer, a free trial or Play billing. With Play off and the trial used
-     * there is nothing to set up, so no prompt.
+     * After sign-in (a new account too) and on each app launch: out of credits, no subscription (an old
+     * free trial doesn't count; a paid trial does), and plans on sale. With Play off nothing is sold in
+     * the app, so no prompt.
      */
     val showSubscriptionPrompt: Boolean
-        get() = isLoggedIn && accountLoaded && !promptDismissed && plans.isNotEmpty() &&
-            (trialJustStarted || (credits <= 0 && (planId == null || onTrial) && (trialOffered || paymentsEnabled)))
-    /** A trial can be started: the user never had one and a plan offers it. */
+        get() = isLoggedIn && accountLoaded && !promptDismissed && plans.isNotEmpty() && paymentsEnabled &&
+            credits <= 0 && (planId == null || subscriptionProvider == "trial")
+    /** The user's first subscription starts with the paid trial: they never had one and a plan offers it. */
     val trialOffered: Boolean get() = !trialUsed && plans.any { it.trialEnabled }
+    /** Buying [p] now starts its paid trial. */
+    fun startsTrial(p: Plan): Boolean = !trialUsed && p.trialEnabled
 
     /** The user's current plan, when it's one of the plans on offer. */
     val plan: Plan? get() = plans.firstOrNull { it.id == planId }
@@ -245,7 +245,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             playOffers.putAll(offers)
             plans.clear()
             // Play's price is what the user pays here
-            plans.addAll(loaded.map { p -> offers[p.id]?.let { p.copy(price = it.price) } ?: p })
+            plans.addAll(
+                loaded.map { p ->
+                    offers[p.id]?.let { p.copy(price = it.price, trialPrice = it.trialPrice ?: p.trialPrice) } ?: p
+                },
+            )
         } else {
             plans.clear()
             plans.addAll(loaded)
@@ -269,7 +273,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun signedIn(s: SignedIn, onSignedIn: () -> Unit) {
         store.token = s.token
         promptDismissed = false
-        trialJustStarted = false
         apply(s.account)
         onSignedIn()
         loadTemplates()
@@ -583,7 +586,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch {
                 paying = true
                 try {
-                    when (val outcome = playBilling.buy(activity, offer, accountId)) {
+                    when (val outcome = playBilling.buy(activity, offer, accountId, trial = startsTrial(p))) {
                         is PlayOutcome.Purchased -> sendPlayPurchases(outcome.purchases, p, onDone)
                         is PlayOutcome.ChoseRazorpay -> {
                             razorpayPicked = true
@@ -732,24 +735,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissSubscriptionPrompt() {
         promptDismissed = true
-        trialJustStarted = false
         error = null
-    }
-
-    fun startTrial(p: Plan) {
-        if (busy) return
-        viewModelScope.launch {
-            busy = true
-            error = null
-            runCatching { api.startTrial(p.id) }
-                .onSuccess { trialJustStarted = true; apply(it) }
-                .onFailure {
-                    handleBackground(it)
-                    error = messageFor(it)
-                    runCatching { api.me() }.onSuccess(::apply)
-                }
-            busy = false
-        }
     }
 
     /** The prompt's paid choice: payments aren't connected yet (same wording as the web app). */
