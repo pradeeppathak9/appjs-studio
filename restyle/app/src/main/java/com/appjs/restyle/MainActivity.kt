@@ -134,7 +134,9 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
                 onTabChange = { homeTab = it },
                 onPickTemplate = {
                     vm.selectTemplate(it.id)
-                    if (vm.credits < it.credits) nav.navigate(Routes.subscribe(it.id)) else nav.navigate(Routes.Upload)
+                    // The upload screen shows the balance and offers credits if it's short, so a style
+                    // never opens straight onto the paywall (e.g. before the balance has loaded).
+                    nav.navigate(Routes.Upload)
                 },
                 onGetCredits = { nav.navigate(Routes.subscribe()) },
                 onOpenCreation = {

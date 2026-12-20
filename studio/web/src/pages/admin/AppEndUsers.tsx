@@ -64,6 +64,8 @@ type PlanValues = {
   trial_enabled: boolean;
   trial_days: number | string;
   trial_credits: number | string;
+  google_play_product_id: string;
+  google_play_base_plan_id: string;
 };
 
 const EMPTY_PLAN: PlanValues = {
@@ -79,6 +81,8 @@ const EMPTY_PLAN: PlanValues = {
   trial_enabled: false,
   trial_days: 7,
   trial_credits: 10,
+  google_play_product_id: "",
+  google_play_base_plan_id: "",
 };
 
 function planValues(p: PlanAdmin): PlanValues {
@@ -95,6 +99,8 @@ function planValues(p: PlanAdmin): PlanValues {
     trial_enabled: p.trial_enabled,
     trial_days: p.trial_days,
     trial_credits: p.trial_credits,
+    google_play_product_id: p.google_play_product_id ?? "",
+    google_play_base_plan_id: p.google_play_base_plan_id ?? "",
   };
 }
 
@@ -111,6 +117,8 @@ function planBody(v: PlanValues) {
     trial_enabled: v.trial_enabled,
     trial_days: Number(v.trial_days),
     trial_credits: Number(v.trial_credits),
+    google_play_product_id: v.google_play_product_id.trim() || null,
+    google_play_base_plan_id: v.google_play_base_plan_id.trim() || null,
   };
 }
 
@@ -237,6 +245,25 @@ function PlanForm({ app, plan, onDone }: { app: AppDetail; plan: PlanAdmin | nul
               {...form.getInputProps("trial_credits")}
             />
           </Group>
+        )}
+        {app.google_play_enabled && (
+          <>
+            <Divider />
+            <Group grow align="flex-start">
+              <TextInput
+                label="Google Play product id"
+                description="Play Console → Monetise → Subscriptions"
+                placeholder="restyle_pro"
+                {...form.getInputProps("google_play_product_id")}
+              />
+              <TextInput
+                label="Base plan id"
+                description="The base plan for this billing period"
+                placeholder="monthly"
+                {...form.getInputProps("google_play_base_plan_id")}
+              />
+            </Group>
+          </>
         )}
         <Button type="submit" loading={save.isPending}>
           {plan ? "Save plan" : "Create plan"}

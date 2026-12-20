@@ -22,6 +22,7 @@ import { useForm } from "@mantine/form";
 import { notifications } from "@mantine/notifications";
 import {
   IconArrowLeft,
+  IconBrandGooglePlay,
   IconCreditCard,
   IconDeviceFloppy,
   IconKey,
@@ -31,12 +32,22 @@ import {
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
 import { errorMessage } from "../../api/client";
-import { keys, patchApp, testPayments, useAdminApp, useProviders } from "../../api/queries";
+import {
+  keys,
+  patchApp,
+  testGooglePlay,
+  testPayments,
+  useAdminApp,
+  useProviders,
+} from "../../api/queries";
 import type { AppDetail } from "../../api/types";
 import { AppAvatar, Section } from "../../components/ui";
 import {
   appValues,
   autorevWebhookUrl,
+  googlePlayBody,
+  googlePlayNotificationUrl,
+  newRtdnToken,
   paymentBody,
   signInBody,
   type AppFormValues,
@@ -471,6 +482,150 @@ function PaymentSettings({ app }: { app: AppDetail }) {
   );
 }
 
+function GooglePlaySettings({ app }: { app: AppDetail }) {
+  const { form, save, problem } = useSectionForm(
+    app,
+    googlePlayBody,
+    "Google Play settings saved",
+  );
+  const v = form.values;
+  const connected =
+    app.google_play_enabled &&
+    !!app.google_play_package &&
+    !!app.google_play_service_account_email;
+  const test = useMutation({ mutationFn: () => testGooglePlay(app.id) });
+  const typedToken = v.google_play_rtdn_token.trim();
+  return (
+    <Section
+      title="Google Play"
+      icon={<IconBrandGooglePlay size={18} />}
+      description="The Android app sells plans as Play subscriptions (each plan names its Play product and base plan). In India Play also offers Razorpay on its billing choice screen; those payments are reported to Google."
+      testId="google-play-settings"
+      actions={
+        app.google_play_enabled && (
+          <Badge color={connected ? "green" : "yellow"} variant="light">
+            {connected ? "on" : "incomplete"}
+          </Badge>
+        )
+      }
+    >
+      <form onSubmit={form.onSubmit((x) => save.mutate(x))}>
+        <Stack>
+          <Switch
+            label="Sell plans through Google Play Billing"
+            description="Turn on once the Play subscriptions exist and the plans name them."
+            {...form.getInputProps("google_play_enabled", { type: "checkbox" })}
+          />
+          <TextInput
+            label="Package name"
+            placeholder="com.appjs.restyle"
+            {...form.getInputProps("google_play_package")}
+          />
+          <Textarea
+            label={
+              <Group gap={6} component="span">
+                Service account JSON key
+                {app.google_play_service_account_email && (
+                  <Badge size="xs" color="green" variant="light">
+                    {app.google_play_service_account_email}
+                  </Badge>
+                )}
+              </Group>
+            }
+            description="Google Cloud → IAM → Service accounts → Keys. In Play Console → Users and permissions, give its email View financial data and Manage orders and subscriptions. Stored encrypted; never shown again."
+            placeholder={
+              app.google_play_service_account_email
+                ? "Saved · paste a new key to replace it"
+                : '{"type": "service_account", …}'
+            }
+            autosize
+            minRows={2}
+            maxRows={6}
+            disabled={!app.secrets_key_set}
+            {...form.getInputProps("google_play_service_account")}
+          />
+          <div>
+            <Group gap={6} mb={4}>
+              <Text size="sm" fw={500}>
+                Notifications token
+              </Text>
+              {app.google_play_rtdn_token_set && (
+                <Badge size="xs" color="green" variant="light">
+                  saved
+                </Badge>
+              )}
+            </Group>
+            <Group gap="sm">
+              <Button
+                variant="light"
+                size="compact-sm"
+                disabled={!app.secrets_key_set}
+                onClick={() =>
+                  form.setFieldValue("google_play_rtdn_token", newRtdnToken())
+                }
+              >
+                {app.google_play_rtdn_token_set ? "Replace" : "Generate"}
+              </Button>
+            </Group>
+            {typedToken ? (
+              <Text size="xs" mt={4} style={{ wordBreak: "break-all" }}>
+                Save, then point the Pub/Sub push subscription for Play's
+                notifications at{" "}
+                <code>
+                  {googlePlayNotificationUrl(window.location.origin, typedToken)}
+                </code>
+                . This is the only time the URL is shown.
+              </Text>
+            ) : (
+              <Text size="xs" c="dimmed" mt={4}>
+                Play's real-time notifications (renewals, cancellations,
+                refunds) arrive at a URL carrying this token.
+              </Text>
+            )}
+            {form.errors.google_play_rtdn_token && (
+              <Text size="xs" c="red">
+                {form.errors.google_play_rtdn_token}
+              </Text>
+            )}
+          </div>
+          {!app.secrets_key_set && (
+            <Alert color="yellow">
+              Set SECRETS_KEY on the server to store the service account key.
+            </Alert>
+          )}
+          <Group gap="sm" align="center">
+            <Button
+              variant="light"
+              size="compact-sm"
+              disabled={!connected || form.isDirty()}
+              loading={test.isPending}
+              onClick={() => test.mutate()}
+              data-testid="test-google-play"
+            >
+              Test connection
+            </Button>
+            {test.data && (
+              <Text size="sm" c={test.data.ok ? "green" : "red"}>
+                {test.data.detail}
+              </Text>
+            )}
+            {test.error && (
+              <Text size="sm" c="red">
+                {errorMessage(test.error)}
+              </Text>
+            )}
+          </Group>
+          <SaveRow
+            dirty={form.isDirty()}
+            loading={save.isPending}
+            problem={problem}
+          />
+        </Stack>
+      </form>
+    </Section>
+  );
+}
+
 const PROVIDER_KEYS = [
   { name: "gemini", field: "gemini_api_key", label: "Google Gemini", where: "Google AI Studio → Get API key" },
   { name: "openai", field: "openai_api_key", label: "OpenAI", where: "platform.openai.com → API keys" },
@@ -640,6 +795,7 @@ export function AdminAppSettingsPage({ inApp = false }: { inApp?: boolean }) {
           <Stack gap="lg">
             <SignInSettings app={a} />
             <PaymentSettings app={a} />
+            <GooglePlaySettings app={a} />
             <ProviderKeys key={a.updated_at} app={a} />
           </Stack>
         </Grid.Col>

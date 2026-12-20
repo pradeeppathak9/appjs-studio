@@ -17,7 +17,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -28,6 +28,8 @@ from studio.errors import ConflictError, InsufficientCredits, NotFoundError, Tri
 
 log = logging.getLogger(__name__)
 SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
+PLAY_PRODUCT_RE = re.compile(r"^[a-z0-9][a-z0-9_.]{0,99}$")
+PLAY_BASE_PLAN_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 
 
 class PlanFields(BaseModel):
@@ -42,6 +44,34 @@ class PlanFields(BaseModel):
     trial_enabled: bool = False
     trial_days: int = Field(7, ge=1, le=365)
     trial_credits: int = Field(10, ge=0, le=1_000_000)
+    # the Play subscription the Android app sells this plan as (both set, or neither)
+    google_play_product_id: str | None = Field(None, max_length=100)
+    google_play_base_plan_id: str | None = Field(None, max_length=63)
+
+    @field_validator("google_play_product_id", "google_play_base_plan_id", mode="before")
+    @classmethod
+    def _blank_is_none(cls, v):
+        return v.strip() or None if isinstance(v, str) else v
+
+    @field_validator("google_play_product_id")
+    @classmethod
+    def _play_product(cls, v: str | None) -> str | None:
+        if v is not None and not PLAY_PRODUCT_RE.match(v):
+            raise ValueError("a Play product id: lower-case letters, digits, _ and . (e.g. restyle_pro)")
+        return v
+
+    @field_validator("google_play_base_plan_id")
+    @classmethod
+    def _play_base_plan(cls, v: str | None) -> str | None:
+        if v is not None and not PLAY_BASE_PLAN_RE.match(v):
+            raise ValueError("a base plan id: lower-case letters, digits and - (e.g. monthly)")
+        return v
+
+    @model_validator(mode="after")
+    def _play_both_or_neither(self):
+        if (self.google_play_product_id is None) != (self.google_play_base_plan_id is None):
+            raise ValueError("set both the Google Play product id and base plan id, or neither")
+        return self
 
 
 class PlanCreate(PlanFields):
@@ -53,6 +83,22 @@ class PlanCreate(PlanFields):
         if not SLUG_RE.match(v):
             raise ValueError("slug: 1-64 lower-case letters, digits and dashes; no dash at the ends")
         return v
+
+
+async def _check_play_ids_free(s: AsyncSession, app_id: UUID, body: PlanFields, plan_id: UUID | None = None):
+    if body.google_play_product_id is None:
+        return
+    q = select(Plan.id).where(
+        Plan.app_id == app_id,
+        Plan.google_play_product_id == body.google_play_product_id,
+        Plan.google_play_base_plan_id == body.google_play_base_plan_id,
+    )
+    if plan_id is not None:
+        q = q.where(Plan.id != plan_id)
+    if await s.scalar(q):
+        raise ConflictError(
+            "another plan is already sold as this Play subscription", "google_play_product_id"
+        )
 
 
 async def start_subscription(
@@ -141,6 +187,7 @@ class BillingService:
             position = await s.scalar(
                 select(func.coalesce(func.max(Plan.position), -1) + 1).where(Plan.app_id == app_id)
             )
+            await _check_play_ids_free(s, app_id, body)
             p = Plan(id=uuid.uuid4(), app_id=app_id, position=position, **body.model_dump())
             s.add(p)
         return await self.plan(app_id, p.id)
@@ -149,6 +196,7 @@ class BillingService:
         """Changes apply from the next monthly grant; credits already granted stay."""
         await self.plan(app_id, plan_id)
         async with self.db.begin() as s:
+            await _check_play_ids_free(s, app_id, body, plan_id)
             await s.execute(
                 update(Plan).where(Plan.id == plan_id).values(**body.model_dump(), updated_at=func.now())
             )

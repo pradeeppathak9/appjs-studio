@@ -68,6 +68,7 @@ class ApiClient(
             googleClientId = signIn.str("google_client_id"),
             requireLogin = o.optBoolean("require_login"),
             paymentProvider = o.optJSONObject("payments")?.str("provider") ?: "none",
+            googlePlay = o.optJSONObject("payments")?.optBoolean("google_play") ?: false,
         )
     }
 
@@ -99,12 +100,24 @@ class ApiClient(
     // ---- buying a plan (APPS_API.md, "Buying a plan") ----------------------------------------------
 
     /** Start a checkout for [planId]. Send [email] / [phone] only when the account lacks them. */
-    suspend fun checkout(planId: String, method: String, email: String?, phone: String?): PaymentOrder {
+    suspend fun checkout(
+        planId: String,
+        method: String,
+        email: String?,
+        phone: String?,
+        playExternalTransactionToken: String? = null,
+    ): PaymentOrder {
         val body = JSONObject().put("plan_id", planId).put("method", method)
         email?.let { body.put("email", it) }
         phone?.let { body.put("phone", it) }
+        playExternalTransactionToken?.let { body.put("play_external_transaction_token", it) }
         return PaymentOrder.fromApi(JSONObject(postJson("/v1/app/subscriptions", body)))
     }
+
+    /** A Play purchase (APPS_API.md, "Buying a plan (Google Play)"): Studio verifies it with Google. */
+    suspend fun googlePlayPurchase(purchaseToken: String): PaymentOrder = PaymentOrder.fromApi(
+        JSONObject(postJson("/v1/app/subscriptions/google-play", JSONObject().put("purchase_token", purchaseToken))),
+    )
 
     suspend fun order(id: String): PaymentOrder = PaymentOrder.fromApi(JSONObject(get("/v1/app/subscriptions/orders/$id")))
 
@@ -125,6 +138,14 @@ class ApiClient(
         return (0 until arr.length()).map { i -> Templates.fromApi(arr.getJSONObject(i), first = i == 0) }
     }
 
+    /** Download a style cover ([StyleTemplate.coverUrl]); the route needs only the app key. */
+    suspend fun cover(path: String): ByteArray = withContext(Dispatchers.IO) {
+        http.newCall(request(path).header("Accept", "image/*").get().build()).execute().use { res ->
+            if (!res.isSuccessful) throw ApiException.from(res.code, res.body?.string().orEmpty())
+            res.body!!.bytes()
+        }
+    }
+
     suspend fun plans(): List<Plan> {
         val arr = JSONArray(get("/v1/app/plans"))
         return (0 until arr.length()).map { i -> Plan.fromApi(arr.getJSONObject(i)) }
@@ -135,7 +156,7 @@ class ApiClient(
     /** Run [templateSlug] on [photo], wait for the result and return it. Credits are charged by the
      *  server when the run is accepted (the new balance goes to [onCharged] right away), and refunded
      *  by it if the job fails. */
-    suspend fun generate(templateSlug: String, photo: Bitmap, onCharged: (credits: Int) -> Unit = {}): Bitmap {
+    suspend fun generate(templateSlug: String, photo: Bitmap, onCharged: (credits: Int) -> Unit = {}): Generated {
         val jpeg = withContext(Dispatchers.Default) {
             ByteArrayOutputStream().also { photo.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
         }
@@ -157,13 +178,22 @@ class ApiClient(
             job = JSONObject(get("/v1/app/generations/$id"))
         }
         val url = job.getJSONArray("assets").getJSONObject(0).getString("url")
-        return withContext(Dispatchers.IO) {
+        val image = withContext(Dispatchers.IO) {
             http.newCall(request(url).get().build()).execute().use { res ->
                 if (!res.isSuccessful) throw ApiException.from(res.code, res.body?.string().orEmpty())
                 val bytes = res.body!!.bytes()
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw ApiException(0, "bad_image", "couldn't read the result")
             }
         }
+        return Generated(image, id)
+    }
+
+    /** Report a generated image as harmful (Google Play's AI-Generated Content policy). [reason]: one of
+     *  sexual, violent, hateful, illegal, other. Reporting the same job again replaces the report. */
+    suspend fun reportGeneration(jobId: String, reason: String, note: String?) {
+        val body = JSONObject().put("reason", reason)
+        if (!note.isNullOrBlank()) body.put("note", note.trim().take(1000))
+        postJson("/v1/app/generations/$jobId/report", body)
     }
 
     // ---- parsing ------------------------------------------------------------------------------------
@@ -206,6 +236,8 @@ data class AppConfig(
     val requireLogin: Boolean,
     /** `none`, `razorpay` or `phonepe`. Only Razorpay checkout is built so far. */
     val paymentProvider: String = "none",
+    /** Sell plans through Google Play Billing (Razorpay only via Play's billing choice screen). */
+    val googlePlay: Boolean = false,
 )
 
 /** The signed-in user as the server knows them: profile, balance and current plan. */
@@ -217,7 +249,7 @@ data class Account(
     val onTrial: Boolean = false,
     val periodEnd: String? = null,
     val trialUsed: Boolean = false,
-    /** How the subscription was given: `manual`, `trial` or `razorpay` (paid, renews on its own). */
+    /** How the subscription was given: `manual`, `trial`, `razorpay` or `google_play` (paid, renews). */
     val provider: String? = null,
     /** A paid plan that was cancelled: it ends at [periodEnd] and isn't charged again. */
     val cancelAtPeriodEnd: Boolean = false,

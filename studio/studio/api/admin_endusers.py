@@ -1,6 +1,8 @@
 """Admin dashboard for an app's end users: plans, users, credits and (manual) subscriptions.
 Sign-in settings are part of the app itself (PUT /v1/admin/apps/{app_id})."""
 
+from datetime import UTC, datetime
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response
@@ -11,6 +13,9 @@ from studio.api.schemas import (
     AppUserDetail,
     AppUserPage,
     AppUserStatusIn,
+    ContentReportAdminOut,
+    ContentReportPage,
+    ContentReportStatusIn,
     CreditAdjustIn,
     CreditBalance,
     CreditEntryPage,
@@ -189,3 +194,32 @@ async def link_subscription(
         app_id, user_id, subscription_id, body.provider, body.provider_ref
     )
     return subscription_admin_out(sub, plan)
+
+
+# ---- content reports ------------------------------------------------------------------------------------
+
+
+@router.get("/reports", response_model=ContentReportPage)
+async def list_reports(
+    app_id: UUID,
+    status: Literal["open", "resolved"] | None = None,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    state: AppState = Depends(get_state),
+):
+    """End users' reports of generated images, newest first (open first is the usual view)."""
+    rows, total = await state.reports.list(app_id, status, limit, offset)
+    items = [ContentReportAdminOut.model_validate(r, from_attributes=True) for r in rows]
+    return ContentReportPage(items=items, total=total, limit=limit, offset=offset)
+
+
+@router.put("/reports/{report_id}", response_model=ContentReportAdminOut)
+async def set_report_status(
+    app_id: UUID,
+    report_id: UUID,
+    body: ContentReportStatusIn,
+    p: Principal = Depends(admin),
+    state: AppState = Depends(get_state),
+):
+    r = await state.reports.set_status(app_id, report_id, body.status, p.user.id, datetime.now(UTC))
+    return ContentReportAdminOut.model_validate(r, from_attributes=True)

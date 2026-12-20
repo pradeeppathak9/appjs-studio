@@ -47,5 +47,9 @@ cd web && npm run typecheck && npm run lint && npm test && npm run build
     its autorev app id plus an encrypted API key and webhook secret; the server setting is `AUTOREV_URL`.
   - Tests mock autorev with `respx` (`tests/test_payments.py`); never call a running autorev or a gateway
     from tests. Locally, the order-status poll activates a checkout when autorev's webhooks can't reach you.
+  - Android sells plans through Google Play Billing (`studio/endusers/google_play.py`, `payments.play`, section 9
+    of PAYMENTS_PLAN): purchase tokens are always re-read from the Play Developer API, never trusted, and a
+    Razorpay payment made through Play's billing choice screen is reported to Google
+    (`play_external_transactions`). Tests mock Google with `respx` (`tests/test_google_play.py`).
   - Webhooks are applied once per `delivery_id` and may arrive late or twice: check the subscription's
     current state before changing it, and keep credit grants on the ledger's idempotent keys.

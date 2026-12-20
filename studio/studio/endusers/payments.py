@@ -44,6 +44,8 @@ from studio.apps.service import AppService
 from studio.config import Settings
 from studio.db.tables import App, AppUser, PaymentEvent, PaymentOrder, Plan, Subscription
 from studio.endusers.billing import BillingService, next_grant_after_extension, start_subscription
+from studio.endusers.google_play import GATEWAY as GOOGLE_PLAY
+from studio.endusers.google_play import GooglePlayBilling
 from studio.errors import ConflictError, NotFoundError, ServiceError, ValidationFailed
 
 log = logging.getLogger(__name__)
@@ -188,6 +190,7 @@ class PaymentService:
         billing: BillingService,
     ):
         self.settings, self.db, self.http, self.apps, self.billing = settings, sessions, http, apps, billing
+        self.play = GooglePlayBilling(self)
 
     def client(self, app: App) -> AutorevClient:
         creds = self.apps.autorev_credentials(app)
@@ -206,7 +209,10 @@ class PaymentService:
         name: str | None = None,
         email: str | None = None,
         phone: str | None = None,
+        play_external_transaction_token: str | None = None,
     ) -> Checkout:
+        """`play_external_transaction_token`: the user picked Razorpay on Play's billing choice screen
+        in the Play-installed app; the payment is reported to Google with it once it goes through."""
         if app.payment_provider != "razorpay":
             raise PaymentsUnavailable("payments aren't available in this app yet")
         client = self.client(app)
@@ -243,6 +249,7 @@ class PaymentService:
                 amount_minor=plan.price_minor,
                 currency=plan.currency,
                 status="pending",
+                play_external_transaction_token=play_external_transaction_token,
             )
             s.add(order)
 
@@ -346,12 +353,14 @@ class PaymentService:
                 select(Subscription).where(
                     Subscription.app_user_id == user.id,
                     Subscription.status == "active",
-                    Subscription.provider == "razorpay",
+                    Subscription.provider.in_(("razorpay", GOOGLE_PLAY)),
                 )
             )
         if sub is None:
             raise NotFoundError("you have no paid subscription to cancel")
-        if not sub.cancel_at_period_end and sub.provider_ref:
+        if sub.provider == GOOGLE_PLAY:
+            await self.play.cancel(app, sub)
+        elif not sub.cancel_at_period_end and sub.provider_ref:
             try:
                 await self.client(app).razorpay_revoke(sub.provider_ref)
             except GatewayError as e:
@@ -374,7 +383,7 @@ class PaymentService:
                 select(Subscription).where(
                     Subscription.app_user_id == user.id,
                     Subscription.status == "active",
-                    Subscription.provider == "razorpay",
+                    Subscription.provider.in_(("razorpay", GOOGLE_PLAY)),
                     Subscription.cancel_at_period_end.is_(False),
                 )
             )
@@ -383,6 +392,7 @@ class PaymentService:
                     select(PaymentOrder).where(
                         PaymentOrder.app_user_id == user.id,
                         PaymentOrder.status == "pending",
+                        PaymentOrder.gateway == "razorpay",
                         PaymentOrder.autorev_subscription_id.is_not(None),
                     )
                 )
@@ -521,7 +531,9 @@ class PaymentService:
             )
             order.status, order.subscription_id, order.error = "active", sub.id, None
             order.updated_at = func.now()
+            await GooglePlayBilling.queue_initial(s, order, sub)
         log.info("autorev %s: subscription %s started", autorev_sub_id, sub.id)
+        await self._report_to_play()
 
     async def _renew(self, autorev_sub_id: str, data: dict) -> None:
         end = validity_end(data.get("subscription_validity_end_date"))
@@ -541,7 +553,8 @@ class PaymentService:
                 return
             if sub.status == "cancelled":
                 return
-            if end > sub.current_period_end:
+            extended = end > sub.current_period_end
+            if extended:
                 sub.current_period_end = end
             if sub.status == "expired":  # the payment landed after access had run out
                 sub.status = "active"
@@ -549,6 +562,17 @@ class PaymentService:
             if sub.next_credit_grant_at is None:
                 sub.next_credit_grant_at = next_grant_after_extension(sub, now)
             sub.updated_at = func.now()
+            if extended:
+                await GooglePlayBilling.queue_renewal(s, sub, end)
+        if extended:
+            await self._report_to_play()
+
+    async def _report_to_play(self) -> None:
+        """Report Razorpay payments made through Play's choice screen now; reconcile retries failures."""
+        try:
+            await self.play.report_pending()
+        except Exception:
+            log.exception("google play: reporting external transactions failed; reconcile will retry")
 
     async def _stop_renewing(self, autorev_sub_id: str, data: dict) -> None:
         """Halted (collection gave up) or revoked: no more renewals; access to the paid-up date."""
@@ -608,6 +632,7 @@ class PaymentService:
                     await s.scalars(
                         select(PaymentOrder)
                         .where(
+                            PaymentOrder.gateway == "razorpay",
                             PaymentOrder.status == "pending",
                             PaymentOrder.created_at < now - timedelta(seconds=cfg.payments_reconcile_grace_s),
                         )
@@ -659,6 +684,7 @@ class PaymentService:
                 except Exception:
                     result.errors += 1
                     log.exception("reconcile: subscription %s failed", sub.id)
+            await self.play.reconcile(now, result)
         if result.changed():
             log.info("payments reconciled: %s", result)
         return result
