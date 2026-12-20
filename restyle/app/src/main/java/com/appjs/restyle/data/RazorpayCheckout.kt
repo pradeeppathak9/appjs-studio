@@ -45,8 +45,8 @@ object RazorpayCheckout {
             .put("recurring", "1")
             .put("amount", r.amount)
             .put("currency", r.currency)
-            // The business the payment goes to (as on the Razorpay account); the app is in the description.
-            .put("name", "APPJS Technologies")
+            // The heading on the checkout. Razorpay still names the account's business (APPJS Technologies) in the mandate text.
+            .put("name", "Restyle AI")
             .put("description", description)
             .put(
                 "prefill",
