@@ -33,7 +33,17 @@ sealed interface PlayOutcome {
 }
 
 /** A plan as sold on Play: the product, the offer to buy and the price Play shows. */
-data class PlayOffer(val details: ProductDetails, val offerToken: String, val price: String)
+/**
+ * Play's offers for a plan: the plain base plan, and its introductory offer (the plan's paid trial, e.g.
+ * ₹49 for 1 week) when Play Console has one. Play decides eligibility for the trial offer too.
+ */
+data class PlayOffer(
+    val details: ProductDetails,
+    val offerToken: String,
+    val price: String,
+    val trialToken: String? = null,
+    val trialPrice: String? = null,
+)
 
 /**
  * Google Play Billing with user choice billing. In India Play shows its billing choice screen, and a
@@ -105,18 +115,23 @@ class PlayBilling(context: Context) {
         val details = result.productDetailsList.orEmpty().associateBy { it.productId }
         return sold.mapNotNull { p ->
             val d = details[p.playProductId] ?: return@mapNotNull null
-            // the plain base plan (no offer id): Studio runs its own free trial
-            val offer = d.subscriptionOfferDetails.orEmpty()
-                .filter { it.basePlanId == p.playBasePlanId }
-                .minByOrNull { if (it.offerId == null) 0 else 1 }
-                ?: return@mapNotNull null
+            val ofPlan = d.subscriptionOfferDetails.orEmpty().filter { it.basePlanId == p.playBasePlanId }
+            val offer = ofPlan.minByOrNull { if (it.offerId == null) 0 else 1 } ?: return@mapNotNull null
             val price = offer.pricingPhases.pricingPhaseList.lastOrNull()?.formattedPrice ?: p.price
-            p.id to PlayOffer(d, offer.offerToken, price)
+            // the introductory offer: a first phase priced below the base plan, then the base price
+            val trial = ofPlan.firstOrNull { it.offerId != null && it.pricingPhases.pricingPhaseList.size > 1 }
+            p.id to PlayOffer(
+                d,
+                offer.offerToken,
+                price,
+                trialToken = trial?.offerToken,
+                trialPrice = trial?.pricingPhases?.pricingPhaseList?.firstOrNull()?.formattedPrice,
+            )
         }.toMap()
     }
 
-    /** Open Play's purchase flow over [activity] and wait for how it ends. */
-    suspend fun buy(activity: Activity, offer: PlayOffer, accountId: String): PlayOutcome {
+    /** Open Play's purchase flow over [activity] (with the trial offer when [trial]) and wait for how it ends. */
+    suspend fun buy(activity: Activity, offer: PlayOffer, accountId: String, trial: Boolean = false): PlayOutcome {
         if (!connect()) return PlayOutcome.Failed(BillingResponseCode.BILLING_UNAVAILABLE, "not connected")
         waiting?.complete(PlayOutcome.Cancelled)
         val result = CompletableDeferred<PlayOutcome>()
@@ -126,7 +141,7 @@ class PlayBilling(context: Context) {
                 listOf(
                     BillingFlowParams.ProductDetailsParams.newBuilder()
                         .setProductDetails(offer.details)
-                        .setOfferToken(offer.offerToken)
+                        .setOfferToken(if (trial) offer.trialToken ?: offer.offerToken else offer.offerToken)
                         .build(),
                 ),
             )

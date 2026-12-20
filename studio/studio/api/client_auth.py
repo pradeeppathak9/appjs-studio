@@ -28,6 +28,7 @@ from studio.api.schemas import (
 from studio.apps.service import AppPrincipal
 from studio.deps import AppState, app_key, get_state, signed_in_app_user
 from studio.endusers.service import SignIn
+from studio.errors import Gone
 
 router = APIRouter(prefix="/v1/app", tags=["app clients: sign-in and account"])
 
@@ -41,7 +42,8 @@ def subscription_out(sub, plan) -> SubscriptionOut:
         plan=PlanRef(id=plan.id, slug=plan.slug, name=plan.name),
         status=sub.status,
         provider=sub.provider,
-        trial=sub.is_trial,
+        trial=sub.trial_ends_at is not None or sub.provider == "trial",
+        trial_ends_at=sub.trial_ends_at,
         current_period_start=sub.current_period_start,
         current_period_end=sub.current_period_end,
         next_credit_grant_at=sub.next_credit_grant_at,
@@ -91,6 +93,7 @@ def plan_out(p) -> PlanOut:
         trial_enabled=p.trial_enabled,
         trial_days=p.trial_days,
         trial_credits=p.trial_credits,
+        trial_price_minor=p.trial_price_minor,
         google_play_product_id=p.google_play_product_id,
         google_play_base_plan_id=p.google_play_base_plan_id,
     )
@@ -219,12 +222,10 @@ async def plans(a: AppPrincipal = Depends(app_key), state: AppState = Depends(ge
     return [plan_out(p) for p in await state.billing.plans(a.app.id, active_only=True)]
 
 
-@router.post("/me/trial", response_model=AppUserOut, status_code=201)
+@router.post("/me/trial", response_model=AppUserOut, status_code=201, deprecated=True)
 async def start_trial(
     body: TrialStartIn, a: AppPrincipal = Depends(signed_in_app_user), state: AppState = Depends(get_state)
 ):
-    """Start the free trial of a plan that offers one. Grants the plan's `trial_credits` once; the trial
-    ends after `trial_days` (credits stay). One trial per user. 409 `conflict` if a subscription is
-    already active, 409 `trial_used` if the user has had a trial, 422 if the plan has no trial."""
-    await state.billing.start_trial(a.user, body.plan_id)
-    return await me_out(state, await state.endusers.get(a.app.id, a.user.id))
+    """Withdrawn: there are no free trials any more (410 `gone`). A plan's trial is paid and starts at
+    checkout (`POST /v1/app/subscriptions`); new users get the app's signup credits instead."""
+    raise Gone("there is no free trial; subscribe to start the plan's trial")

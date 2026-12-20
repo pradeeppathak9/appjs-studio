@@ -8,29 +8,29 @@ export const PERIOD_LABEL: Record<Period, string> = { month: "Monthly", year: "Y
 
 export const PROMPT = {
   title: "Set up your subscription",
-  trialLead: "Start with a free trial. Pick monthly or yearly.",
+  trialLead: "Start with a trial. Pick monthly or yearly.",
   paidLead: "Subscribe to get fresh credits every month.",
-  startTrial: "Start free trial",
   later: "Maybe later",
   close: "Close",
-  trialStarted: "Your free trial is on",
-  startCreating: "Start creating",
 };
 
-export const trialLine = (p: Plan) => `${p.trial_days}-day free trial · ${p.trial_credits} credits`;
-export const trialNote = (p: Plan) => `No payment needed. The trial ends after ${p.trial_days} days; your credits stay.`;
+const price = (minor: number, p: Plan) => formatPrice(minor, p.currency);
+export const trialLine = (p: Plan) => `${p.trial_days}-day trial for ${price(p.trial_price_minor, p)} · ${p.trial_credits} credits`;
+export const trialLabel = (p: Plan) => `Start trial · ${price(p.trial_price_minor, p)} for ${p.trial_days} days`;
+export const trialNote = (p: Plan) =>
+  `Then ${price(p.price_minor, p)}/${p.billing_period}. Cancel at least a day before the trial ends and you won't be charged again.`;
 export const subscribeLabel = (p: Plan) => `Subscribe · ${formatPrice(p.price_minor, p.currency)}/${p.billing_period}`;
 export const comingSoon = (p: Plan) => `Payments are coming soon. Ask support to activate the ${p.name} plan.`;
 
-/** Whether to prompt at all (after sign-in and on each app open): signed in, out of credits, not on a paid
- * plan (none, or a trial), plans on offer, and something to offer: a free trial, or payments on. */
+/** Whether to prompt at all (after sign-in and on each app open): signed in, out of credits, no subscription
+ * (a free trial from before paid trials doesn't count), plans on offer, and payments on. */
 export function needsSubscription(me: Account | undefined, plans: Plan[] | undefined, payable: boolean): boolean {
   if (!me || !plans || plans.length === 0) return false;
-  if (me.credits > 0 || (me.subscription && !me.subscription.trial)) return false;
-  return trialOffered(me, plans) || payable;
+  if (me.credits > 0 || (me.subscription && me.subscription.provider !== "trial")) return false;
+  return payable;
 }
 
-/** The user can still start a trial (they never had one) and some plan offers one. */
+/** The user's first subscription starts with a paid trial: they never had one and some plan offers one. */
 export function trialOffered(me: Account | undefined, plans: Plan[]): boolean {
   return !!me && !me.trial_used && plans.some((p) => p.trial_enabled);
 }
@@ -55,7 +55,11 @@ export const shortDate = (iso: string | undefined) =>
 export function planLine(a: Account): string {
   const sub = a.subscription;
   if (!sub) return "No plan yet.";
-  if (sub.trial) return `You're on a free trial of the ${sub.plan.name} plan.`;
+  if (sub.trial && sub.provider === "trial") return `You're on a free trial of the ${sub.plan.name} plan.`;
+  if (sub.trial)
+    return sub.cancel_at_period_end
+      ? `Your trial of the ${sub.plan.name} plan ends on ${shortDate(sub.current_period_end)} and won't renew.`
+      : `You're on a trial of the ${sub.plan.name} plan. Your plan starts on ${shortDate(sub.trial_ends_at ?? sub.current_period_end)} unless you cancel.`;
   if (sub.provider === "razorpay")
     return sub.cancel_at_period_end
       ? `You're on the ${sub.plan.name} plan. It ends on ${shortDate(sub.current_period_end)} and won't renew.`

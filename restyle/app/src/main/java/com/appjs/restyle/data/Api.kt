@@ -99,9 +99,6 @@ class ApiClient(
         send(request("/v1/app/me").delete().build())
     }
 
-    /** Start the free trial of [planId] (a plan with `trial_enabled`); returns the updated account. */
-    suspend fun startTrial(planId: String): Account =
-        account(JSONObject(postJson("/v1/app/me/trial", JSONObject().put("plan_id", planId))))
 
     // ---- buying a plan (APPS_API.md, "Buying a plan") ----------------------------------------------
 

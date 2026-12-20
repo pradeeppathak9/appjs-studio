@@ -451,6 +451,9 @@ class Plan(Base):
         CheckConstraint("billing_period IN ('month','year')", name="billing_period"),
         CheckConstraint("credits_per_month >= 0 AND price_minor >= 0", name="amounts"),
         CheckConstraint("trial_days BETWEEN 1 AND 365 AND trial_credits >= 0", name="trial"),
+        CheckConstraint(
+            "trial_price_minor >= 0 AND (NOT trial_enabled OR trial_price_minor > 0)", name="trial_price"
+        ),
         UniqueConstraint("app_id", "slug"),
         Index(
             "ux_plans_google_play",
@@ -472,10 +475,12 @@ class Plan(Base):
     billing_period: Mapped[str] = mapped_column(String(8))
     credits_per_month: Mapped[int] = mapped_column(Integer)
     badge: Mapped[str | None] = mapped_column(String(60))
-    # free trial: a user may start one trial (of any plan) per app; it grants trial_credits once
+    # paid trial: a user's first checkout (one trial of any plan per app) pays trial_price_minor and gets
+    # trial_credits; the plan's price is charged after trial_days unless they cancel. No free trials.
     trial_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     trial_days: Mapped[int] = mapped_column(Integer, server_default="7")
     trial_credits: Mapped[int] = mapped_column(Integer, server_default="10")
+    trial_price_minor: Mapped[int] = mapped_column(Integer, server_default="0")
     position: Mapped[int] = mapped_column(Integer, server_default="0")
     status: Mapped[str] = mapped_column(String(16), server_default="active")
     # the Play subscription this plan is sold as on Android (Play Console → Monetise → Subscriptions):
@@ -511,6 +516,9 @@ class Subscription(Base):
     next_credit_grant_at: Mapped[datetime | None] = _ts(nullable=True)
     cancel_at_period_end: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     is_trial: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # a paid trial (razorpay, google_play) still in its trial: when the trial ends and the first full
+    # payment is due. Cleared when that payment lands (the subscription converts to the plan).
+    trial_ends_at: Mapped[datetime | None] = _ts(nullable=True)
     created_by: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True), ForeignKey("users.id"))
     created_at: Mapped[datetime] = _ts(default_now=True)
     updated_at: Mapped[datetime] = _ts(default_now=True)
@@ -543,6 +551,9 @@ class PaymentOrder(Base):
     # razorpay bought inside the Play-installed app through user choice billing: the token Play gave
     # the app, which the first payment is reported to Google with (see PlayExternalTransaction)
     play_external_transaction_token: Mapped[str | None] = mapped_column(Text)
+    # a paid-trial checkout: amount_minor is the trial price, and the plan's price is first charged
+    # this many days after the mandate is set up
+    trial_days: Mapped[int | None] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String(16), server_default="pending")
     subscription_id: Mapped[UUID | None] = mapped_column(
         PgUUID(as_uuid=True), ForeignKey("subscriptions.id", ondelete="SET NULL")
