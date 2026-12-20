@@ -10,6 +10,7 @@ import httpx
 import pytest
 import respx
 
+from studio.db.tables import PaymentOrder
 from studio.endusers.payments import IST, sign
 from tests.conftest import app_client, sign_in_phone
 from tests.test_billing import MONTHLY
@@ -292,6 +293,55 @@ async def test_no_second_subscription(app, state, admin, autorev):
     await active(c, autorev)
     r = await c.post("/v1/app/subscriptions", json={"plan_id": c.plan["id"], "email": "a@b.co"})
     assert r.status_code == 409
+
+
+# ---- deleting the account ------------------------------------------------------------------------------
+
+
+async def test_deleting_the_account_revokes_the_subscription(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev)
+    await active(c, autorev)
+    revoke = autorev.post("/razorpay/revoke/rzsub_1").mock(
+        return_value=httpx.Response(200, json={"subscription_id": "rzsub_1", "state": "CANCELLED"})
+    )
+    r = await c.delete("/v1/app/me")
+    assert r.status_code == 204, r.text
+    assert revoke.call_count == 1
+    assert (await c.get("/v1/app/me")).status_code == 401
+
+
+async def test_account_stays_when_autorev_cant_revoke(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev)
+    await active(c, autorev)
+    autorev.post("/razorpay/revoke/rzsub_1").mock(side_effect=httpx.ConnectError("down"))
+    r = await c.delete("/v1/app/me")
+    assert r.status_code == 502, r.text
+    sub = (await me(c))["subscription"]
+    assert sub["status"] == "active" and sub["cancel_at_period_end"] is False
+
+
+async def test_deleting_the_account_cancels_an_open_checkout(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev)
+    order = await checkout(c, autorev)
+    revoke = autorev.post("/razorpay/revoke/rzsub_1").mock(
+        return_value=httpx.Response(200, json={"subscription_id": "rzsub_1", "state": "CANCELLED"})
+    )
+    assert (await c.delete("/v1/app/me")).status_code == 204
+    assert revoke.called
+    async with state.db() as s:
+        row = await s.get(PaymentOrder, uuid.UUID(order["id"]))
+    assert row.status == "cancelled" and row.error == "account deleted"
+
+
+async def test_a_cancelled_plan_needs_no_second_revoke(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev)
+    await active(c, autorev)
+    revoke = autorev.post("/razorpay/revoke/rzsub_1").mock(
+        return_value=httpx.Response(200, json={"subscription_id": "rzsub_1", "state": "CANCELLED"})
+    )
+    assert (await c.post("/v1/app/subscriptions/current/cancel")).status_code == 200
+    assert (await c.delete("/v1/app/me")).status_code == 204
+    assert revoke.call_count == 1
 
 
 # ---- console -------------------------------------------------------------------------------------------

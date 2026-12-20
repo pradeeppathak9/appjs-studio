@@ -104,6 +104,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var cancelError by mutableStateOf<String?>(null)
         private set
+    var deleting by mutableStateOf(false)
+        private set
+    var deleteError by mutableStateOf<String?>(null)
+        private set
 
     // --- Post-sign-in "Set up your subscription" prompt -----------------------------------
     /** The account has been loaded from the server this run (so "no plan" is real, not just unknown). */
@@ -302,6 +306,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             endSession()
             phone = ""
             error = null
+        }
+    }
+
+    /** Deletes the account on the server (required by Play), then signs out and clears this device's
+     *  creations. Studio revokes a renewing plan before it deletes the account. */
+    fun deleteAccount(context: Context, onDeleted: () -> Unit) {
+        if (deleting) return
+        viewModelScope.launch {
+            deleting = true
+            deleteError = null
+            runCatching { api.deleteMe() }.onSuccess {
+                googleAuth.signOut(context)
+                store.clearCreations()
+                creations.clear()
+                endSession()
+                phone = ""
+                error = null
+                onDeleted()
+            }.onFailure { deleteError = messageFor(it) }
+            deleting = false
         }
     }
 

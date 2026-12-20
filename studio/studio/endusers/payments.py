@@ -364,6 +364,44 @@ class PaymentService:
         async with self.db() as s:
             return await s.get(Subscription, sub.id)
 
+    async def stop_for_deleted_account(self, app: App, user: AppUser) -> None:
+        """Before an account is deleted: revoke every mandate at autorev so nothing more is charged.
+        A renewing subscription stops renewing (it ends with the account anyway), and an open checkout
+        is revoked and cancelled, so a late authorisation can't start one. If autorev can't be reached
+        this raises, and the account stays: deleting it while the mandate lives would keep charging."""
+        async with self.db() as s:
+            sub = await s.scalar(
+                select(Subscription).where(
+                    Subscription.app_user_id == user.id,
+                    Subscription.status == "active",
+                    Subscription.provider == "razorpay",
+                    Subscription.cancel_at_period_end.is_(False),
+                )
+            )
+            pending = (
+                await s.scalars(
+                    select(PaymentOrder).where(
+                        PaymentOrder.app_user_id == user.id,
+                        PaymentOrder.status == "pending",
+                        PaymentOrder.autorev_subscription_id.is_not(None),
+                    )
+                )
+            ).all()
+        if sub is not None:
+            await self.cancel(app, user)
+        for order in pending:
+            try:
+                await self.client(app).razorpay_revoke(order.autorev_subscription_id)
+            except GatewayError as e:
+                if "already" not in e.message:
+                    raise
+            async with self.db.begin() as s:
+                await s.execute(
+                    update(PaymentOrder)
+                    .where(PaymentOrder.id == order.id, PaymentOrder.status == "pending")
+                    .values(status="cancelled", error="account deleted", updated_at=func.now())
+                )
+
     # ---- autorev's webhooks -----------------------------------------------------------------------
     async def handle_webhook(self, headers: dict[str, str], body: bytes) -> str:
         """Verify, record and apply one delivery. Returns what happened, for the log."""

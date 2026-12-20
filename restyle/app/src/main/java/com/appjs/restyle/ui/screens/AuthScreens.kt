@@ -53,6 +53,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -174,9 +178,10 @@ fun LoginScreen(vm: AppViewModel, onSignedIn: () -> Unit, onOtpSent: () -> Unit)
         Text(
             buildAnnotatedString {
                 append("By continuing you agree to our ")
-                withStyle(SpanStyle(color = RColors.BrandDark)) { append("Terms") }
+                val link = TextLinkStyles(SpanStyle(color = RColors.BrandDark, textDecoration = TextDecoration.Underline))
+                withLink(LinkAnnotation.Url("https://appjs.tech/terms", link)) { append("Terms") }
                 append(" and ")
-                withStyle(SpanStyle(color = RColors.BrandDark)) { append("Privacy Policy") }
+                withLink(LinkAnnotation.Url("https://appjs.tech/privacy", link)) { append("Privacy Policy") }
                 append(".")
             },
             fontSize = 12.sp,

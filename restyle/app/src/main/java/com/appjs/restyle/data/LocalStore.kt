@@ -119,6 +119,12 @@ class LocalStore(private val context: Context) {
 
     suspend fun loadBitmap(path: String): Bitmap? = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(path) }
 
+    /** Removes every saved creation and its files (after the account is deleted). */
+    suspend fun clearCreations() = withContext(Dispatchers.IO) {
+        dir.listFiles()?.forEach { it.delete() }
+        prefs.edit().remove("creations").apply()
+    }
+
     fun clearSession() {
         user = null
         token = null

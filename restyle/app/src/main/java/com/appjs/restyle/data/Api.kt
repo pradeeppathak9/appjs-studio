@@ -87,6 +87,11 @@ class ApiClient(
 
     suspend fun me(): Account = account(JSONObject(get("/v1/app/me")))
 
+    /** Deletes the account (`DELETE /v1/app/me`): personal data goes, every session ends, credits are lost. */
+    suspend fun deleteMe() {
+        send(request("/v1/app/me").delete().build())
+    }
+
     /** Start the free trial of [planId] (a plan with `trial_enabled`); returns the updated account. */
     suspend fun startTrial(planId: String): Account =
         account(JSONObject(postJson("/v1/app/me/trial", JSONObject().put("plan_id", planId))))
