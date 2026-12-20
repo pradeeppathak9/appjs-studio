@@ -43,7 +43,15 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from studio.apps.service import AppService
 from studio.config import Settings
 from studio.db.tables import App, AppUser, PaymentEvent, PaymentOrder, Plan, Subscription
-from studio.endusers.billing import BillingService, next_grant_after_extension, start_subscription
+from studio.endusers.billing import (
+    BillingService,
+    convert_trial,
+    had_trial,
+    next_grant_after_extension,
+    paid_trial,
+    start_paid_trial,
+    start_subscription,
+)
 from studio.endusers.google_play import GATEWAY as GOOGLE_PLAY
 from studio.endusers.google_play import GooglePlayBilling
 from studio.errors import ConflictError, NotFoundError, ServiceError, ValidationFailed
@@ -235,21 +243,26 @@ class PaymentService:
                 select(Subscription.id).where(
                     Subscription.app_user_id == user.id,
                     Subscription.status == "active",
-                    Subscription.is_trial.is_(False),
+                    Subscription.provider != "trial",  # a free trial is replaced by what they buy
                     Subscription.cancel_at_period_end.is_(False),
                 )
             ):
                 raise ConflictError("you already have a subscription")
+            # a paid trial, once per user (a free trial counts): the payer authorises the plan's mandate
+            # with the trial price, and autorev charges the plan's price when the trial ends
+            trial_days = plan.trial_days if paid_trial(plan) and not await had_trial(s, user.id) else None
+            amount = plan.trial_price_minor if trial_days else plan.price_minor
             order = PaymentOrder(
                 id=uuid.uuid4(),
                 app_id=app.id,
                 app_user_id=user.id,
                 plan_id=plan.id,
                 gateway="razorpay",
-                amount_minor=plan.price_minor,
+                amount_minor=amount,
                 currency=plan.currency,
                 status="pending",
                 play_external_transaction_token=play_external_transaction_token,
+                trial_days=trial_days,
             )
             s.add(order)
 
@@ -263,6 +276,9 @@ class PaymentService:
                     "max_amount": plan.price_minor,
                     "amount_type": "FIXED",
                     "frequency": "YEARLY" if plan.billing_period == "year" else "MONTHLY",
+                    # a paid trial: the authorisation payment is the trial price, and the first
+                    # collection of `amount` is due `trial_days` later
+                    **({"first_amount": amount, "trial_days": trial_days} if trial_days else {}),
                     "method": method,
                     "external_ref": f"{REF_PREFIX}{order.id}",
                     # shown on the Razorpay dashboard with the customer, order and every charge
@@ -295,7 +311,7 @@ class PaymentService:
                 "key_id": key_id,
                 "order_id": setup["razorpay_order_id"],
                 "customer_id": setup.get("razorpay_customer_id") or "",
-                "amount": int(setup.get("amount") or plan.price_minor),
+                "amount": int(setup.get("amount") or amount),
                 "currency": setup.get("currency") or plan.currency,
                 "name": name,
                 "email": email,
@@ -500,7 +516,7 @@ class PaymentService:
                 .where(
                     Subscription.app_user_id == user.id,
                     Subscription.status == "active",
-                    Subscription.is_trial.is_(True),
+                    Subscription.provider == "trial",
                 )
                 .values(status="cancelled", next_credit_grant_at=None, updated_at=func.now())
             )
@@ -520,15 +536,27 @@ class PaymentService:
                     log.error("autorev %s activated but user %s already subscribed", autorev_sub_id, user.id)
                     return
             end = validity_end(data.get("subscription_validity_end_date"))
-            sub = await start_subscription(
-                s,
-                user,
-                plan,
-                provider="razorpay",
-                provider_ref=autorev_sub_id,
-                now=now,
-                period_end=end if end and end > now else None,
-            )
+            if order.trial_days:
+                # access runs to the end of the trial; the first full payment extends and converts it
+                sub = await start_paid_trial(
+                    s,
+                    user,
+                    plan,
+                    provider="razorpay",
+                    provider_ref=autorev_sub_id,
+                    trial_end=now + timedelta(days=order.trial_days),
+                    now=now,
+                )
+            else:
+                sub = await start_subscription(
+                    s,
+                    user,
+                    plan,
+                    provider="razorpay",
+                    provider_ref=autorev_sub_id,
+                    now=now,
+                    period_end=end if end and end > now else None,
+                )
             order.status, order.subscription_id, order.error = "active", sub.id, None
             order.updated_at = func.now()
             await GooglePlayBilling.queue_initial(s, order, sub)
@@ -559,7 +587,12 @@ class PaymentService:
             if sub.status == "expired":  # the payment landed after access had run out
                 sub.status = "active"
             sub.cancel_at_period_end = False
-            if sub.next_credit_grant_at is None:
+            if sub.trial_ends_at is not None and end > sub.trial_ends_at:
+                # the first full payment after a paid trial
+                plan = await s.get(Plan, sub.plan_id)
+                user = await s.get(AppUser, sub.app_user_id)
+                await convert_trial(s, sub, plan, user)
+            elif sub.next_credit_grant_at is None:
                 sub.next_credit_grant_at = next_grant_after_extension(sub, now)
             sub.updated_at = func.now()
             if extended:

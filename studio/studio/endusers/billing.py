@@ -1,9 +1,12 @@
 """Plans, subscriptions and credits of an app's users.
 
 A plan grants `credits_per_month` every month while a subscription is active, whatever its billing
-period (a yearly plan grants monthly). A plan can also offer a free trial (`trial_enabled`): the user
-starts it themselves, it lasts `trial_days`, grants `trial_credits` once, and then expires (the credits
-stay). Each user gets one trial per app, whichever plan it was. Subscriptions are granted by an admin
+period (a yearly plan grants monthly). A plan can also offer a paid trial (`trial_enabled`, at
+`trial_price_minor`, e.g. Rs 49 for 7 days): it is bought at checkout, where the payer also sets up the
+plan's mandate; it grants `trial_credits`, and when `trial_days` are up the plan's price is charged and
+the subscription converts (`convert_trial`) unless the user cancelled during the trial. Each user gets
+one trial per app (`is_trial`). There is no free trial: an app gives new users free credits with its
+signup credits instead. Subscriptions are granted by an admin
 (`provider="manual"`) or bought through autorev (studio/endusers/payments.py), which starts and renews
 them from the gateway's payments.
 """
@@ -14,7 +17,7 @@ import calendar
 import logging
 import re
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -24,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from studio.db.tables import AppUser, CreditEntry, Plan, Subscription, User
 from studio.endusers.credits import apply_entry, lock_balance
-from studio.errors import ConflictError, InsufficientCredits, NotFoundError, TrialUsed, ValidationFailed
+from studio.errors import ConflictError, InsufficientCredits, NotFoundError, ValidationFailed
 
 log = logging.getLogger(__name__)
 SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
@@ -44,6 +47,7 @@ class PlanFields(BaseModel):
     trial_enabled: bool = False
     trial_days: int = Field(7, ge=1, le=365)
     trial_credits: int = Field(10, ge=0, le=1_000_000)
+    trial_price_minor: int = Field(0, ge=0, le=100_000_000, description="the paid trial's price (paise)")
     # the Play subscription the Android app sells this plan as (both set, or neither)
     google_play_product_id: str | None = Field(None, max_length=100)
     google_play_base_plan_id: str | None = Field(None, max_length=63)
@@ -66,6 +70,16 @@ class PlanFields(BaseModel):
         if v is not None and not PLAY_BASE_PLAN_RE.match(v):
             raise ValueError("a base plan id: lower-case letters, digits and - (e.g. monthly)")
         return v
+
+    @model_validator(mode="after")
+    def _paid_trial(self):
+        if not self.trial_enabled:
+            return self
+        if self.trial_price_minor < 100:
+            raise ValueError("a trial needs a price of at least Rs 1 (there is no free trial)")
+        if self.trial_price_minor >= self.price_minor:
+            raise ValueError("the trial price must be less than the plan's price")
+        return self
 
     @model_validator(mode="after")
     def _play_both_or_neither(self):
@@ -144,6 +158,92 @@ async def start_subscription(
             note=f"{plan.name}: month 1",
         )
     return sub
+
+
+def paid_trial(plan: Plan) -> bool:
+    """The plan's trial is bought (at checkout, with the plan's mandate), not started for free."""
+    return bool(plan.trial_enabled and plan.trial_price_minor > 0)
+
+
+async def had_trial(s: AsyncSession, user_id: UUID) -> bool:
+    return bool(
+        await s.scalar(
+            select(Subscription.id).where(
+                Subscription.app_user_id == user_id, Subscription.is_trial.is_(True)
+            )
+        )
+    )
+
+
+async def start_paid_trial(
+    s: AsyncSession,
+    user: AppUser,
+    plan: Plan,
+    *,
+    provider: str,
+    provider_ref: str | None,
+    trial_end: datetime,
+    now: datetime | None = None,
+) -> Subscription:
+    """A paid trial was bought: add an active subscription that runs to `trial_end` and grant the
+    plan's `trial_credits`, inside the caller's transaction (holding the user's row lock, no other active
+    subscription). No monthly grants until the first full payment converts it (`convert_trial`). It is
+    the user's one trial (`is_trial`) unless they had one already (two trial checkouts at once)."""
+    now = now or datetime.now(UTC)
+    first = not await had_trial(s, user.id)
+    if not first:
+        log.warning("user %s bought a paid trial after already having a trial", user.id)
+    sub = Subscription(
+        id=uuid.uuid4(),
+        app_user_id=user.id,
+        plan_id=plan.id,
+        status="active",
+        provider=provider,
+        provider_ref=provider_ref,
+        current_period_start=now,
+        current_period_end=trial_end,
+        next_credit_grant_at=None,
+        is_trial=first,
+        trial_ends_at=trial_end,
+    )
+    s.add(sub)
+    await s.flush()
+    if plan.trial_credits:
+        await apply_entry(
+            s,
+            app_id=user.app_id,
+            app_user_id=user.id,
+            delta=plan.trial_credits,
+            reason="subscription_grant",
+            key=f"trial:{sub.id}",
+            subscription_id=sub.id,
+            note=f"{plan.name}: trial",
+        )
+    return sub
+
+
+async def convert_trial(s: AsyncSession, sub: Subscription, plan: Plan, user: AppUser) -> None:
+    """The first full payment after a paid trial landed (the caller has extended `current_period_end`):
+    the plan's months start where the trial ended, with month 1's credits now. Idempotent: the grant has
+    the ledger key a regular subscription's first month uses."""
+    if sub.trial_ends_at is None:
+        return
+    start = sub.trial_ends_at
+    sub.trial_ends_at = None
+    sub.current_period_start = start
+    nxt = add_months(start, 1)
+    sub.next_credit_grant_at = nxt if nxt < sub.current_period_end else None
+    if plan.credits_per_month and user.deleted_at is None:
+        await apply_entry(
+            s,
+            app_id=user.app_id,
+            app_user_id=user.id,
+            delta=plan.credits_per_month,
+            reason="subscription_grant",
+            key=f"grant:{sub.id}:m0",
+            subscription_id=sub.id,
+            note=f"{plan.name}: month 1",
+        )
 
 
 def next_grant_after_extension(sub: Subscription, now: datetime) -> datetime | None:
@@ -279,7 +379,7 @@ class BillingService:
             )
 
     async def trial_users(self, user_ids: list[UUID]) -> set[UUID]:
-        """Which of these users have already had their free trial."""
+        """Which of these users have already had their one trial."""
         if not user_ids:
             return set()
         async with self.db() as s:
@@ -289,60 +389,6 @@ class BillingService:
                 )
             )
             return set(rows.all())
-
-    async def start_trial(self, user: AppUser, plan_id: UUID, *, now: datetime | None = None) -> Subscription:
-        """The user starts the plan's free trial: `trial_days` long, `trial_credits` granted once, no
-        monthly grants. One trial per user per app."""
-        plan = await self.plan(user.app_id, plan_id)
-        if plan.status != "active":
-            raise ValidationFailed("this plan is archived", "plan_id")
-        if not plan.trial_enabled:
-            raise ValidationFailed("this plan has no free trial", "plan_id")
-        now = now or datetime.now(UTC)
-        sub = Subscription(
-            id=uuid.uuid4(),
-            app_user_id=user.id,
-            plan_id=plan.id,
-            status="active",
-            provider="trial",
-            current_period_start=now,
-            current_period_end=now + timedelta(days=plan.trial_days),
-            next_credit_grant_at=None,
-            is_trial=True,
-        )
-        try:
-            async with self.db.begin() as s:
-                locked = await s.scalar(select(AppUser).where(AppUser.id == user.id).with_for_update())
-                if locked is None or locked.deleted_at is not None:
-                    raise NotFoundError("user not found")
-                if await s.scalar(
-                    select(Subscription.id).where(
-                        Subscription.app_user_id == user.id, Subscription.status == "active"
-                    )
-                ):
-                    raise ConflictError("you already have an active subscription")
-                if await s.scalar(
-                    select(Subscription.id).where(
-                        Subscription.app_user_id == user.id, Subscription.is_trial.is_(True)
-                    )
-                ):
-                    raise TrialUsed("you have already used your free trial")
-                s.add(sub)
-                await s.flush()
-                if plan.trial_credits:
-                    await apply_entry(
-                        s,
-                        app_id=user.app_id,
-                        app_user_id=user.id,
-                        delta=plan.trial_credits,
-                        reason="subscription_grant",
-                        key=f"trial:{sub.id}",
-                        subscription_id=sub.id,
-                        note=f"{plan.name}: free trial",
-                    )
-        except IntegrityError as e:  # a second trial started at the same moment
-            raise TrialUsed("you have already used your free trial") from e
-        return sub
 
     async def cancel_subscription(self, app_id: UUID, user_id: UUID, sub_id: UUID) -> None:
         """Stop it now: no further monthly grants. Credits already granted stay."""

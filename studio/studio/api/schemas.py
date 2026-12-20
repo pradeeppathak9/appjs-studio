@@ -524,7 +524,14 @@ class SubscriptionOut(BaseModel):
     plan: PlanRef
     status: Literal["active", "cancelled", "expired"]
     provider: str = Field(description="`manual`, `trial`, or a payment gateway")
-    trial: bool = Field(False, description="a free trial: ends at current_period_end, no monthly grants")
+    trial: bool = Field(
+        False,
+        description="in its trial: trial credits only, no monthly grants. A paid trial renews into the plan "
+        "at trial_ends_at unless cancel_at_period_end",
+    )
+    trial_ends_at: datetime | None = Field(
+        None, description="a paid trial: when it ends and the plan's price is charged; null once converted"
+    )
     current_period_start: datetime
     current_period_end: datetime
     next_credit_grant_at: datetime | None
@@ -543,7 +550,9 @@ class AppUserOut(BaseModel):
     sign_in: Literal["google", "phone"]
     credits: int
     subscription: SubscriptionOut | None = None
-    trial_used: bool = Field(False, description="the user has had their one free trial in this app")
+    trial_used: bool = Field(
+        False, description="the user has had their one trial in this app: a checkout is at the full price"
+    )
     created_at: datetime
 
 
@@ -577,9 +586,13 @@ class PlanOut(BaseModel):
     billing_period: Literal["month", "year"]
     credits_per_month: int
     badge: str | None
-    trial_enabled: bool = Field(description="the plan offers a free trial (POST /v1/app/me/trial)")
+    trial_enabled: bool = Field(
+        description="the plan offers a paid trial: a user's first checkout pays trial_price_minor, then "
+        "the plan's price after trial_days (unless they cancel during the trial)"
+    )
     trial_days: int
     trial_credits: int = Field(description="granted once when the trial starts")
+    trial_price_minor: int = Field(0, description="the trial's price, e.g. 4900 = Rs 49.00")
     google_play_product_id: str | None = Field(
         None, description="the Play subscription product the Android app buys this plan as"
     )
@@ -725,8 +738,11 @@ class PaymentOrderOut(BaseModel):
     )
     gateway: str
     plan: PlanRef
-    amount_minor: int
+    amount_minor: int = Field(description="what this checkout charges now: the trial price for a trial")
     currency: str
+    trial_days: int | None = Field(
+        None, description="a paid-trial checkout: the plan's price is first charged this many days later"
+    )
     error: str | None = None
     razorpay: RazorpayCheckout | None = Field(None, description="with gateway razorpay, while pending")
     created_at: datetime

@@ -23,8 +23,8 @@ class ConflictError(ServiceError):
     status, code = 409, "conflict"
 
 
-class TrialUsed(ConflictError):
-    code = "trial_used"
+class Gone(ServiceError):
+    status, code = 410, "gone"
 
 
 class ForbiddenError(ServiceError):

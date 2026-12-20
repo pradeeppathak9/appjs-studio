@@ -55,7 +55,12 @@ from studio.db.tables import (
     PlayExternalTransaction,
     Subscription,
 )
-from studio.endusers.billing import next_grant_after_extension, start_subscription
+from studio.endusers.billing import (
+    convert_trial,
+    next_grant_after_extension,
+    start_paid_trial,
+    start_subscription,
+)
 from studio.errors import ConflictError, ServiceError, ValidationFailed
 
 if TYPE_CHECKING:
@@ -219,6 +224,13 @@ def line_item(purchase: dict) -> dict:
 
 def expiry(purchase: dict) -> datetime | None:
     return parse_time(line_item(purchase).get("expiryTime"))
+
+
+def in_trial_phase(purchase: dict) -> bool:
+    """The purchase is in an introductory offer phase (the plan's paid trial, e.g. Rs 49 for 1 week, set
+    up in Play Console as an introductory offer on the base plan) or a free-trial phase."""
+    phase = line_item(purchase).get("offerPhase") or {}
+    return "introductoryPrice" in phase or "freeTrial" in phase
 
 
 def auto_renewing(purchase: dict) -> bool:
@@ -410,7 +422,7 @@ class GooglePlayBilling:
             ).all()
             for other in others:
                 if not (
-                    other.is_trial
+                    other.provider == "trial"
                     or other.cancel_at_period_end
                     or (other.provider == GATEWAY and other.provider_ref == linked)
                 ):
@@ -423,15 +435,27 @@ class GooglePlayBilling:
                 other.next_credit_grant_at = None
                 other.updated_at = func.now()
             await s.flush()
-            sub = await start_subscription(
-                s,
-                user,
-                plan,
-                provider=GATEWAY,
-                provider_ref=order.play_purchase_token,
-                now=now,
-                period_end=end if end and end > now else None,
-            )
+            if in_trial_phase(purchase) and end and end > now:
+                # Play's introductory offer is the plan's trial: trial credits until the base price renews
+                sub = await start_paid_trial(
+                    s,
+                    user,
+                    plan,
+                    provider=GATEWAY,
+                    provider_ref=order.play_purchase_token,
+                    trial_end=end,
+                    now=now,
+                )
+            else:
+                sub = await start_subscription(
+                    s,
+                    user,
+                    plan,
+                    provider=GATEWAY,
+                    provider_ref=order.play_purchase_token,
+                    now=now,
+                    period_end=end if end and end > now else None,
+                )
             sub.cancel_at_period_end = (
                 purchase.get("subscriptionState") not in RENEWING_STATES
             ) or not auto_renewing(purchase)
@@ -454,7 +478,12 @@ class GooglePlayBilling:
                     sub.current_period_end = end
                     if sub.status == "expired":  # recovered from a hold, or paid after a lapse
                         sub.status = "active"
-                    if sub.next_credit_grant_at is None:
+                    if sub.trial_ends_at is not None and not in_trial_phase(purchase):
+                        # the first renewal at the base price after the introductory offer
+                        plan = await s.get(Plan, sub.plan_id)
+                        user = await s.get(AppUser, sub.app_user_id)
+                        await convert_trial(s, sub, plan, user)
+                    elif sub.next_credit_grant_at is None:
                         sub.next_credit_grant_at = next_grant_after_extension(sub, now)
                 sub.cancel_at_period_end = state not in RENEWING_STATES or not auto_renewing(purchase)
                 outcome = "renewing" if not sub.cancel_at_period_end else "ends at period end"

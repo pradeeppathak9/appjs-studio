@@ -91,6 +91,7 @@ def purchase(
     product="restyle_pro",
     base_plan="monthly",
     linked=None,
+    phase="basePrice",
 ):
     body = {
         "subscriptionState": state,
@@ -103,6 +104,7 @@ def purchase(
                 "expiryTime": (datetime.now(UTC) + timedelta(days=days)).isoformat().replace("+00:00", "Z"),
                 "autoRenewingPlan": {"autoRenewEnabled": auto_renew},
                 "offerDetails": {"basePlanId": base_plan},
+                "offerPhase": {phase: {}},
             }
         ],
     }
@@ -272,12 +274,26 @@ async def test_a_pending_purchase_activates_when_play_has_the_money(app, state, 
     assert (await me(c))["subscription"]["provider"] == "google_play"
 
 
-async def test_a_play_purchase_replaces_a_trial(app, state, admin, play):
-    c = await play_app(app, state, admin, plan={**PLAY, "trial_enabled": True})
-    assert (await c.post("/v1/app/me/trial", json={"plan_id": c.plan["id"]})).status_code == 201
-    assert (await buy(c, play)).json()["status"] == "active"
+async def test_plays_introductory_offer_is_the_plans_trial(app, state, admin, play):
+    trial = {"trial_enabled": True, "trial_days": 7, "trial_credits": 5, "trial_price_minor": 4900}
+    c = await play_app(app, state, admin, plan={**PLAY, **trial})
+    r = await buy(c, play, days=7, phase="introductoryPrice")
+    assert r.json()["status"] == "active"
     user = await me(c)
-    assert user["subscription"]["provider"] == "google_play" and user["subscription"]["trial"] is False
+    assert user["credits"] == 5 and user["trial_used"] is True
+    assert (user["subscription"]["provider"], user["subscription"]["trial"]) == ("google_play", True)
+
+    # still in the offer: nothing more
+    on_play(play).mock(
+        return_value=purchase(c, days=7, phase="introductoryPrice", ack="ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED")
+    )
+    await notify(c, sub_note(2))
+    assert (await me(c))["credits"] == 5
+    # renewed at the base price: the plan's first month
+    on_play(play).mock(return_value=purchase(c, days=37, ack="ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED"))
+    assert (await notify(c, sub_note(2))).json()["outcome"] == "renewing"
+    user = await me(c)
+    assert user["credits"] == 5 + PLAY["credits_per_month"] and user["subscription"]["trial"] is False
 
 
 # ---- notifications -------------------------------------------------------------------------------------

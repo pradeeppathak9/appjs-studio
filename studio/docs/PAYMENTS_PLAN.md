@@ -119,14 +119,15 @@ PhonePe the **phone**. App users sign in with Google (email, maybe no phone) or 
 email), so checkout asks for whichever is missing and stores it on the app user.
 
 Amounts: `amount = max_amount = plan.price` (fixed amount) and `frequency` from the plan's billing
-period. Amounts and plans come only from the server, never from the app.
+period. A paid trial (section 10) adds `first_amount` (the trial price, the authorisation payment) and
+`trial_days`. Amounts and plans come only from the server, never from the app.
 
 ### Applying webhooks
 
 | autorev event | Studio does |
 |---|---|
-| `subscription.activated` | Order `active`; start the subscription and grant month 1 (replacing a running free trial) |
-| `subscription.next_payment_updated` | Extend `current_period_end` to autorev's validity end date |
+| `subscription.activated` | Order `active`; start the subscription and grant month 1 (a trial order: start the trial and grant its credits) |
+| `subscription.next_payment_updated` | Extend `current_period_end` to autorev's validity end date (the first one after a trial converts it and grants month 1) |
 | `subscription.payment_failed` | Logged only; autorev keeps retrying |
 | `subscription.halted` | `cancel_at_period_end`; access until the paid-up date |
 | `subscription.revoked` | `cancel_at_period_end`; access until the paid-up date |
@@ -270,3 +271,31 @@ Setup, by hand (once per app):
 
 Still open: Play prices must be kept equal to Studio's by hand; refunds of reported Razorpay payments
 (`externalTransactions.refund`) aren't sent yet.
+
+## 10. Paid trials (₹49 for 7 days, then the plan)
+
+Built 2026-12-20. PAT's model: a user subscribes to ₹499/month by paying ₹49 for a 7-day trial; after
+it the ₹499 is charged monthly unless they cancelled during the trial. Free trials are withdrawn (new
+users get the app's signup credits instead); `POST /v1/app/me/trial` answers 410.
+
+- **Plan settings** (console → Plans): `trial_enabled` with `trial_price_minor` (required, at least ₹1,
+  less than the plan's price), `trial_days`, `trial_credits`. Migration 0013 switched off the trial on
+  plans that had a free one.
+- **Razorpay** (web, and Android through Play's choice screen): the user's first checkout (one trial per
+  user per app, `subscriptions.is_trial`) sends autorev `first_amount` = trial price and `trial_days`.
+  autorev's authorisation order charges `first_amount` with the mandate's `max_amount` at the plan's
+  price, and schedules the first collection of the plan's price `trial_days` after setup (its
+  `trail_days`). Razorpay's UPI authorisation order may be any amount from ₹1 up to the token's
+  `max_amount`. Studio starts a trial subscription to now + `trial_days` (`trial_ends_at`), grants
+  `trial_credits`, and no monthly grants; the first `subscription.next_payment_updated` converts it:
+  `current_period_start` = trial end, month 1's credits, monthly grants from there. Cancelling in the
+  trial revokes the mandate; access runs to the trial's end and nothing more is charged. Collection
+  starts a day before the due date (Razorpay's pre-debit notice), so cancelling on the last day may be
+  too late.
+- **Google Play**: a single-payment introductory offer on the base plan (₹49, 1 week) in Play Console.
+  The app picks it while `me.trial_used` is false. Studio reads the purchase's `offerPhase`:
+  `introductoryPrice` (or `freeTrial`) starts the trial like above; the first renewal at `basePrice`
+  converts it. Play enforces its own offer eligibility too (per Google account).
+- **PhonePe**: its Autopay is merchant-collected too (setup, then notify/execute per charge), so the
+  same shape fits, but Studio has no PhonePe checkout yet.
+
