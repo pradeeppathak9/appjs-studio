@@ -24,6 +24,12 @@ val appjsAppKey: String = prop("appjs.appKey")
 //   release.keyAlias=upload
 //   release.keyPassword=...
 // Google sign-in needs no build setting: the Web client id comes from Studio (GET /v1/app).
+//
+// Firebase phone sign-in (when Studio's phone provider is Firebase): the Android app registered in the
+// Firebase project Studio names (Firebase console → Project settings → Your apps; or google-services.json's
+// mobilesdk_app_id and current_key). The project id itself comes from Studio.
+//   firebase.appId=1:1234567890:android:abc123
+//   firebase.apiKey=AIza...
 val releaseBaseUrl: String = prop("appjs.release.baseUrl").trimEnd('/')
 val releaseAppKey: String = prop("appjs.release.appKey").ifEmpty { appjsAppKey }
 val releaseStoreFile: String = prop("release.storeFile")
@@ -40,6 +46,8 @@ android {
         versionName = "0.1.1"
         buildConfigField("String", "APPJS_BASE_URL", "\"$appjsBaseUrl\"")
         buildConfigField("String", "APPJS_APP_KEY", "\"$appjsAppKey\"")
+        buildConfigField("String", "FIREBASE_APP_ID", "\"${prop("firebase.appId")}\"")
+        buildConfigField("String", "FIREBASE_API_KEY", "\"${prop("firebase.apiKey")}\"")
     }
 
     signingConfigs {
@@ -89,6 +97,8 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.razorpay.checkout)
     implementation(libs.play.billing)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.auth)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
 

@@ -133,7 +133,7 @@ fun LoginScreen(vm: AppViewModel, onSignedIn: () -> Unit, onOtpSent: () -> Unit)
                     countryCode = vm.countryCode,
                     value = vm.phone,
                     onValueChange = vm::onPhoneChange,
-                    onDone = { vm.sendOtp(onOtpSent) },
+                    onDone = { vm.sendOtp(context, onOtpSent, onSignedIn) },
                     modifier = Modifier.padding(top = 8.dp),
                 )
                 Text(
@@ -157,7 +157,7 @@ fun LoginScreen(vm: AppViewModel, onSignedIn: () -> Unit, onOtpSent: () -> Unit)
             }
             PrimaryButton(
                 text = "Get OTP",
-                onClick = { vm.sendOtp(onOtpSent) },
+                onClick = { vm.sendOtp(context, onOtpSent, onSignedIn) },
                 enabled = vm.phone.length == 10,
                 loading = vm.busy,
             )
@@ -305,6 +305,7 @@ private const val RESEND_SECONDS = 30
 
 @Composable
 fun OtpScreen(vm: AppViewModel, onBack: () -> Unit, onVerified: () -> Unit) {
+    val context = LocalContext.current
     var code by rememberSaveable { mutableStateOf("") }
     var secondsLeft by rememberSaveable { mutableIntStateOf(RESEND_SECONDS) }
     var resendKey by remember { mutableIntStateOf(0) }
@@ -379,7 +380,7 @@ fun OtpScreen(vm: AppViewModel, onBack: () -> Unit, onVerified: () -> Unit) {
                     )
                 } else {
                     TextButton(onClick = {
-                        vm.sendOtp {}
+                        vm.sendOtp(context, {}, onVerified)
                         code = ""
                         secondsLeft = RESEND_SECONDS
                         resendKey++
