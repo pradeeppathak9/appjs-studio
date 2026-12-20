@@ -1217,9 +1217,9 @@ export interface paths {
         put?: never;
         /**
          * Start Trial
-         * @description Start the free trial of a plan that offers one. Grants the plan's `trial_credits` once; the trial
-         *     ends after `trial_days` (credits stay). One trial per user. 409 `conflict` if a subscription is
-         *     already active, 409 `trial_used` if the user has had a trial, 422 if the plan has no trial.
+         * @deprecated
+         * @description Withdrawn: there are no free trials any more (410 `gone`). A plan's trial is paid and starts at
+         *     checkout (`POST /v1/app/subscriptions`); new users get the app's signup credits instead.
          */
         post: operations["start_trial_v1_app_me_trial_post"];
         delete?: never;
@@ -2322,7 +2322,7 @@ export interface components {
             subscription?: components["schemas"]["SubscriptionOut"] | null;
             /**
              * Trial Used
-             * @description the user has had their one free trial in this app
+             * @description the user has had their one trial in this app: a checkout is at the full price
              * @default false
              */
             trial_used: boolean;
@@ -2364,7 +2364,7 @@ export interface components {
             subscription?: components["schemas"]["SubscriptionOut"] | null;
             /**
              * Trial Used
-             * @description the user has had their one free trial in this app
+             * @description the user has had their one trial in this app: a checkout is at the full price
              * @default false
              */
             trial_used: boolean;
@@ -2410,7 +2410,7 @@ export interface components {
             subscription?: components["schemas"]["SubscriptionOut"] | null;
             /**
              * Trial Used
-             * @description the user has had their one free trial in this app
+             * @description the user has had their one trial in this app: a checkout is at the full price
              * @default false
              */
             trial_used: boolean;
@@ -3170,10 +3170,18 @@ export interface components {
             /** Gateway */
             gateway: string;
             plan: components["schemas"]["PlanRef"];
-            /** Amount Minor */
+            /**
+             * Amount Minor
+             * @description what this checkout charges now: the trial price for a trial
+             */
             amount_minor: number;
             /** Currency */
             currency: string;
+            /**
+             * Trial Days
+             * @description a paid-trial checkout: the plan's price is first charged this many days later
+             */
+            trial_days?: number | null;
             /** Error */
             error?: string | null;
             /** @description with gateway razorpay, while pending */
@@ -3228,7 +3236,7 @@ export interface components {
             badge: string | null;
             /**
              * Trial Enabled
-             * @description the plan offers a free trial (POST /v1/app/me/trial)
+             * @description the plan offers a paid trial: a user's first checkout pays trial_price_minor, then the plan's price after trial_days (unless they cancel during the trial)
              */
             trial_enabled: boolean;
             /** Trial Days */
@@ -3238,6 +3246,12 @@ export interface components {
              * @description granted once when the trial starts
              */
             trial_credits: number;
+            /**
+             * Trial Price Minor
+             * @description the trial's price, e.g. 4900 = Rs 49.00
+             * @default 0
+             */
+            trial_price_minor: number;
             /**
              * Google Play Product Id
              * @description the Play subscription product the Android app buys this plan as
@@ -3314,6 +3328,12 @@ export interface components {
              * @default 10
              */
             trial_credits: number;
+            /**
+             * Trial Price Minor
+             * @description the paid trial's price (paise)
+             * @default 0
+             */
+            trial_price_minor: number;
             /** Google Play Product Id */
             google_play_product_id?: string | null;
             /** Google Play Base Plan Id */
@@ -3369,6 +3389,12 @@ export interface components {
              * @default 10
              */
             trial_credits: number;
+            /**
+             * Trial Price Minor
+             * @description the paid trial's price (paise)
+             * @default 0
+             */
+            trial_price_minor: number;
             /** Google Play Product Id */
             google_play_product_id?: string | null;
             /** Google Play Base Plan Id */
@@ -3410,7 +3436,7 @@ export interface components {
             badge: string | null;
             /**
              * Trial Enabled
-             * @description the plan offers a free trial (POST /v1/app/me/trial)
+             * @description the plan offers a paid trial: a user's first checkout pays trial_price_minor, then the plan's price after trial_days (unless they cancel during the trial)
              */
             trial_enabled: boolean;
             /** Trial Days */
@@ -3420,6 +3446,12 @@ export interface components {
              * @description granted once when the trial starts
              */
             trial_credits: number;
+            /**
+             * Trial Price Minor
+             * @description the trial's price, e.g. 4900 = Rs 49.00
+             * @default 0
+             */
+            trial_price_minor: number;
             /**
              * Google Play Product Id
              * @description the Play subscription product the Android app buys this plan as
@@ -3634,10 +3666,15 @@ export interface components {
             provider: string;
             /**
              * Trial
-             * @description a free trial: ends at current_period_end, no monthly grants
+             * @description in its trial: trial credits only, no monthly grants. A paid trial renews into the plan at trial_ends_at unless cancel_at_period_end
              * @default false
              */
             trial: boolean;
+            /**
+             * Trial Ends At
+             * @description a paid trial: when it ends and the plan's price is charged; null once converted
+             */
+            trial_ends_at?: string | null;
             /**
              * Current Period Start
              * Format: date-time
@@ -3705,10 +3742,15 @@ export interface components {
             provider: string;
             /**
              * Trial
-             * @description a free trial: ends at current_period_end, no monthly grants
+             * @description in its trial: trial credits only, no monthly grants. A paid trial renews into the plan at trial_ends_at unless cancel_at_period_end
              * @default false
              */
             trial: boolean;
+            /**
+             * Trial Ends At
+             * @description a paid trial: when it ends and the plan's price is charged; null once converted
+             */
+            trial_ends_at?: string | null;
             /**
              * Current Period Start
              * Format: date-time

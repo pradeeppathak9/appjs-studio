@@ -38,29 +38,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.appjs.restyle.AppViewModel
 import com.appjs.restyle.data.Plan
-import com.appjs.restyle.data.creditsLabel
 import com.appjs.restyle.ui.components.Pill
 import com.appjs.restyle.ui.components.PrimaryButton
-import com.appjs.restyle.ui.components.SecondaryButton
 import com.appjs.restyle.ui.theme.RColors
 import com.appjs.restyle.ui.theme.RIcons
-import java.time.OffsetDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /** Wording shared with the web app (restyle-web/src/lib/subscription.ts). */
 private object PromptText {
     const val TITLE = "Set up your subscription"
-    const val TRIAL_LEAD = "Start with a free trial. Pick monthly or yearly."
+    const val TRIAL_LEAD = "Start with a trial. Pick monthly or yearly."
     const val PAID_LEAD = "Subscribe to get fresh credits every month."
-    const val START_TRIAL = "Start free trial"
     const val LATER = "Maybe later"
     const val CLOSE = "Close"
-    const val TRIAL_STARTED = "Your free trial is on"
-    const val START_CREATING = "Start creating"
-    fun trialLine(p: Plan) = "${p.trialDays}-day free trial · ${p.trialCredits} credits"
-    fun trialNote(p: Plan) = "No payment needed. The trial ends after ${p.trialDays} days; your credits stay."
+    fun trialLine(p: Plan) = "${p.trialDays}-day trial for ${p.trialPrice} · ${p.trialCredits} credits"
     fun subscribe(p: Plan) = "Subscribe · ${p.price}/${p.period}"
+}
+
+/** The paid trial's wording, shared by the prompt and the Subscribe screen (same as the web app). */
+object TrialText {
+    fun label(p: Plan) = "Start trial · ${p.trialPrice} for ${p.trialDays} days"
+    fun note(p: Plan) =
+        "Then ${p.price}/${p.period}. Cancel at least a day before the trial ends and you won't be charged again."
 }
 
 private fun periodLabel(period: String) = if (period == "year") "Yearly" else "Monthly"
@@ -75,13 +73,10 @@ private fun planFor(plans: List<Plan>, period: String?, trial: Boolean): Plan? {
     return ofPeriod.firstOrNull { it.badge != null } ?: ofPeriod.firstOrNull()
 }
 
-private fun shortDate(iso: String?): String = runCatching {
-    OffsetDateTime.parse(iso).format(DateTimeFormatter.ofPattern("d MMM", Locale.forLanguageTag("en-IN")))
-}.getOrDefault("")
-
 /**
- * Shown after sign-in and on each launch while the user is out of credits and not on a paid plan: a free trial (Monthly / Yearly) when one is
- * on offer, else the plans. "Maybe later" hides it until the next launch or sign-in.
+ * Shown after sign-in and on each launch while the user is out of credits and has no subscription: the plans
+ * (Monthly / Yearly), leading with the paid trial when it's on offer. The choice opens the Subscribe screen.
+ * "Maybe later" hides it until the next launch or sign-in.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,7 +84,7 @@ fun SubscriptionPrompt(vm: AppViewModel, onSubscribe: (Plan) -> Unit) {
     // With payments on, the paid choice opens the Subscribe screen on that plan (as the web app does).
     val buy: (Plan) -> Unit = { p -> if (vm.paymentsEnabled) onSubscribe(p) else vm.paymentsComingSoon(p) }
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val trial = vm.trialOffered
+    val trial = vm.paymentsEnabled && vm.trialOffered
     val options = periods(vm.plans, trial)
     var period by rememberSaveable { mutableStateOf<String?>(null) }
     val chosenPeriod = period?.takeIf { it in options } ?: options.firstOrNull()
@@ -109,17 +104,6 @@ fun SubscriptionPrompt(vm: AppViewModel, onSubscribe: (Plan) -> Unit) {
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (vm.trialJustStarted) {
-                Text(PromptText.TRIAL_STARTED, style = MaterialTheme.typography.headlineSmall)
-                Text(
-                    "You have ${creditsLabel(vm.credits)}. Your trial ends on ${shortDate(vm.periodEnd)}.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = RColors.Muted,
-                )
-                PrimaryButton(PromptText.START_CREATING, vm::dismissSubscriptionPrompt, Modifier.fillMaxWidth())
-                return@Column
-            }
-
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(PromptText.TITLE, style = MaterialTheme.typography.headlineSmall)
                 Text(
@@ -204,9 +188,9 @@ fun SubscriptionPrompt(vm: AppViewModel, onSubscribe: (Plan) -> Unit) {
             plan?.let { p ->
                 if (trial) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PrimaryButton(PromptText.START_TRIAL, { vm.startTrial(p) }, Modifier.fillMaxWidth(), loading = vm.busy)
+                        PrimaryButton(TrialText.label(p), { buy(p) }, Modifier.fillMaxWidth())
                         Text(
-                            PromptText.trialNote(p),
+                            TrialText.note(p),
                             fontSize = 12.sp,
                             lineHeight = 18.sp,
                             color = RColors.Muted,
@@ -214,7 +198,6 @@ fun SubscriptionPrompt(vm: AppViewModel, onSubscribe: (Plan) -> Unit) {
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    SecondaryButton(PromptText.subscribe(p), { buy(p) }, Modifier.fillMaxWidth())
                 } else {
                     PrimaryButton(PromptText.subscribe(p), { buy(p) }, Modifier.fillMaxWidth())
                 }

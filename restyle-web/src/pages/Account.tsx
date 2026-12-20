@@ -6,7 +6,7 @@ import { Spinner } from "../components/ui";
 import { api, ApiError } from "../lib/api";
 import { buy, missingDetails, savedPayer, savePayer, validEmail, validMobile } from "../lib/checkout";
 import { creditsLabel, displayPhone, formatPrice, userMessage } from "../lib/format";
-import { planLine, shortDate } from "../lib/subscription";
+import { planLine, shortDate, trialLine, trialNote } from "../lib/subscription";
 import { keys, useConfig, useMe, usePlans, useSignOut } from "../lib/queries";
 import { session } from "../lib/session";
 
@@ -73,6 +73,7 @@ export function Profile() {
           <p className="muted small">Plan</p>
           <p>{planLine(a)}</p>
           {a.subscription?.provider === "razorpay" && !a.subscription.cancel_at_period_end && (
+            // in a paid trial too: cancelling then means the plan's price is never charged
             <button className="btn ghost small" style={{ padding: 0, minHeight: 0 }} onClick={cancel} disabled={cancelling} data-testid="cancel-subscription">
               {cancelling ? "Cancelling…" : "Cancel subscription"}
             </button>
@@ -113,7 +114,9 @@ export function Subscribe() {
   const sub = me.data?.subscription;
   const current = sub?.plan.id;
   const payable = config.data?.payments?.provider === "razorpay";
-  const subscribed = !!sub && !sub.trial && !sub.cancel_at_period_end;
+  const subscribed = !!sub && sub.provider !== "trial" && !sub.cancel_at_period_end;
+  // the first subscription starts with the plan's paid trial
+  const trial = !!chosen?.trial_enabled && me.data?.trial_used === false;
   const need = missingDetails(me.data);
 
   const pay = async () => {
@@ -138,7 +141,11 @@ export function Subscribe() {
         const account = await api.me();
         qc.setQueryData(keys.me, account);
         session.setUser(account);
-        setNotice(`You're on the ${chosen.name} plan. You have ${creditsLabel(account.credits)}.`);
+        setNotice(
+          account.subscription?.trial
+            ? `Your trial is on. You have ${creditsLabel(account.credits)}. Your plan starts on ${shortDate(account.subscription.trial_ends_at ?? account.subscription.current_period_end)} unless you cancel.`
+            : `You're on the ${chosen.name} plan. You have ${creditsLabel(account.credits)}.`,
+        );
       } else if (result.kind === "pending") {
         setNotice("We're confirming your payment. Your plan and credits appear here in a minute.");
         qc.invalidateQueries({ queryKey: keys.me });
@@ -176,6 +183,7 @@ export function Subscribe() {
                 <p className="muted small">
                   <IconSparkle size={13} /> {p.credits_per_month} credits every month
                 </p>
+                {p.trial_enabled && me.data?.trial_used === false && <p className="small trial-line">{trialLine(p)}</p>}
                 {p.description && <p className="muted small">{p.description}</p>}
               </div>
               <div style={{ textAlign: "right" }}>
@@ -241,7 +249,13 @@ export function Subscribe() {
               </p>
             ) : (
               <button className="btn block" onClick={pay} disabled={busy} data-testid="subscribe">
-                {busy ? <Spinner /> : `Subscribe · ${formatPrice(chosen.price_minor, chosen.currency)}/${chosen.billing_period}`}
+                {busy ? (
+                  <Spinner />
+                ) : trial ? (
+                  `Start trial · ${formatPrice(chosen.trial_price_minor, chosen.currency)} for ${chosen.trial_days} days`
+                ) : (
+                  `Subscribe · ${formatPrice(chosen.price_minor, chosen.currency)}/${chosen.billing_period}`
+                )}
               </button>
             )
           ) : (
@@ -255,6 +269,11 @@ export function Subscribe() {
             >
               Subscribe · {formatPrice(chosen.price_minor, chosen.currency)}/{chosen.billing_period}
             </button>
+          )}
+          {payable && !subscribed && trial && (
+            <p className="muted small" style={{ textAlign: "center", margin: 0 }} data-testid="trial-note">
+              {trialNote(chosen)}
+            </p>
           )}
           <p className="muted small" style={{ textAlign: "center" }}>
             {payable

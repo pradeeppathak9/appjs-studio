@@ -26,14 +26,11 @@ export function Layout() {
   const location = useLocation();
   // "Maybe later" holds for this session token only: the prompt is back after a reload or a new sign-in.
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
-  // Stays open after a trial starts (the account then has a subscription) to show the confirmation.
-  const [keepOpen, setKeepOpen] = useState(false);
   const prompt =
-    keepOpen ||
-    (!!token &&
+    !!token &&
     dismissedFor !== token &&
     location.pathname !== "/subscribe" &&
-    needsSubscription(me.data, plans.data, payable));
+    needsSubscription(me.data, plans.data, payable);
   const [view, setView] = useState<View>(readView);
   const toggleView = () => {
     const next = view === "wide" ? "phone" : "wide";
@@ -94,11 +91,7 @@ export function Layout() {
         <SubscriptionPrompt
           me={me.data}
           plans={plans.data}
-          onStarted={() => setKeepOpen(true)}
-          onClose={() => {
-            setKeepOpen(false);
-            setDismissedFor(token);
-          }}
+          onClose={() => setDismissedFor(token)}
         />
       )}
       <nav className="tabbar" aria-label="Main">

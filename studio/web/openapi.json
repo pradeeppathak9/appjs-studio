@@ -3888,7 +3888,7 @@
      "app clients: sign-in and account"
     ],
     "summary": "Start Trial",
-    "description": "Start the free trial of a plan that offers one. Grants the plan's `trial_credits` once; the trial\nends after `trial_days` (credits stay). One trial per user. 409 `conflict` if a subscription is\nalready active, 409 `trial_used` if the user has had a trial, 422 if the plan has no trial.",
+    "description": "Withdrawn: there are no free trials any more (410 `gone`). A plan's trial is paid and starts at\ncheckout (`POST /v1/app/subscriptions`); new users get the app's signup credits instead.",
     "operationId": "start_trial_v1_app_me_trial_post",
     "requestBody": {
      "content": {
@@ -3921,7 +3921,8 @@
        }
       }
      }
-    }
+    },
+    "deprecated": true
    }
   },
   "/v1/app/templates": {
@@ -6504,7 +6505,7 @@
      "trial_used": {
       "type": "boolean",
       "title": "Trial Used",
-      "description": "the user has had their one free trial in this app",
+      "description": "the user has had their one trial in this app: a checkout is at the full price",
       "default": false
      },
      "created_at": {
@@ -6624,7 +6625,7 @@
      "trial_used": {
       "type": "boolean",
       "title": "Trial Used",
-      "description": "the user has had their one free trial in this app",
+      "description": "the user has had their one trial in this app: a checkout is at the full price",
       "default": false
      },
      "created_at": {
@@ -6760,7 +6761,7 @@
      "trial_used": {
       "type": "boolean",
       "title": "Trial Used",
-      "description": "the user has had their one free trial in this app",
+      "description": "the user has had their one trial in this app: a checkout is at the full price",
       "default": false
      },
      "created_at": {
@@ -8538,11 +8539,24 @@
      },
      "amount_minor": {
       "type": "integer",
-      "title": "Amount Minor"
+      "title": "Amount Minor",
+      "description": "what this checkout charges now: the trial price for a trial"
      },
      "currency": {
       "type": "string",
       "title": "Currency"
+     },
+     "trial_days": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Trial Days",
+      "description": "a paid-trial checkout: the plan's price is first charged this many days later"
      },
      "error": {
       "anyOf": [
@@ -8664,7 +8678,7 @@
      "trial_enabled": {
       "type": "boolean",
       "title": "Trial Enabled",
-      "description": "the plan offers a free trial (POST /v1/app/me/trial)"
+      "description": "the plan offers a paid trial: a user's first checkout pays trial_price_minor, then the plan's price after trial_days (unless they cancel during the trial)"
      },
      "trial_days": {
       "type": "integer",
@@ -8674,6 +8688,12 @@
       "type": "integer",
       "title": "Trial Credits",
       "description": "granted once when the trial starts"
+     },
+     "trial_price_minor": {
+      "type": "integer",
+      "title": "Trial Price Minor",
+      "description": "the trial's price, e.g. 4900 = Rs 49.00",
+      "default": 0
      },
      "google_play_product_id": {
       "anyOf": [
@@ -8819,6 +8839,14 @@
       "title": "Trial Credits",
       "default": 10
      },
+     "trial_price_minor": {
+      "type": "integer",
+      "maximum": 100000000.0,
+      "minimum": 0.0,
+      "title": "Trial Price Minor",
+      "description": "the paid trial's price (paise)",
+      "default": 0
+     },
      "google_play_product_id": {
       "anyOf": [
        {
@@ -8933,6 +8961,14 @@
       "title": "Trial Credits",
       "default": 10
      },
+     "trial_price_minor": {
+      "type": "integer",
+      "maximum": 100000000.0,
+      "minimum": 0.0,
+      "title": "Trial Price Minor",
+      "description": "the paid trial's price (paise)",
+      "default": 0
+     },
      "google_play_product_id": {
       "anyOf": [
        {
@@ -9038,7 +9074,7 @@
      "trial_enabled": {
       "type": "boolean",
       "title": "Trial Enabled",
-      "description": "the plan offers a free trial (POST /v1/app/me/trial)"
+      "description": "the plan offers a paid trial: a user's first checkout pays trial_price_minor, then the plan's price after trial_days (unless they cancel during the trial)"
      },
      "trial_days": {
       "type": "integer",
@@ -9048,6 +9084,12 @@
       "type": "integer",
       "title": "Trial Credits",
       "description": "granted once when the trial starts"
+     },
+     "trial_price_minor": {
+      "type": "integer",
+      "title": "Trial Price Minor",
+      "description": "the trial's price, e.g. 4900 = Rs 49.00",
+      "default": 0
      },
      "google_play_product_id": {
       "anyOf": [
@@ -9537,8 +9579,21 @@
      "trial": {
       "type": "boolean",
       "title": "Trial",
-      "description": "a free trial: ends at current_period_end, no monthly grants",
+      "description": "in its trial: trial credits only, no monthly grants. A paid trial renews into the plan at trial_ends_at unless cancel_at_period_end",
       "default": false
+     },
+     "trial_ends_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Trial Ends At",
+      "description": "a paid trial: when it ends and the plan's price is charged; null once converted"
      },
      "current_period_start": {
       "type": "string",
@@ -9671,8 +9726,21 @@
      "trial": {
       "type": "boolean",
       "title": "Trial",
-      "description": "a free trial: ends at current_period_end, no monthly grants",
+      "description": "in its trial: trial credits only, no monthly grants. A paid trial renews into the plan at trial_ends_at unless cancel_at_period_end",
       "default": false
+     },
+     "trial_ends_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Trial Ends At",
+      "description": "a paid trial: when it ends and the plan's price is charged; null once converted"
      },
      "current_period_start": {
       "type": "string",

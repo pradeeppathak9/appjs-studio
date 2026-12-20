@@ -97,7 +97,7 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
         }
     }
 
-    // After sign-in, while there's no subscription: offer the free trial or the plans (over Home).
+    // After sign-in, while there's no subscription: offer the paid trial or the plans (over Home).
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
     if (route == Routes.Home && vm.showSubscriptionPrompt) {
         SubscriptionPrompt(vm, onSubscribe = { p ->

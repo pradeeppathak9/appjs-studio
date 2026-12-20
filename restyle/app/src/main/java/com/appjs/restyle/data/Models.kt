@@ -113,6 +113,8 @@ data class Plan(
     val trialEnabled: Boolean = false,
     val trialDays: Int = 0,
     val trialCredits: Int = 0,
+    /** The paid trial's price (e.g. "₹49"): a user's first subscription starts with it. */
+    val trialPrice: String = "",
     /** The Play subscription and base plan the plan is sold as on Android (null: not on Play). */
     val playProductId: String? = null,
     val playBasePlanId: String? = null,
@@ -130,6 +132,7 @@ data class Plan(
             trialEnabled = o.optBoolean("trial_enabled"),
             trialDays = o.optInt("trial_days"),
             trialCredits = o.optInt("trial_credits"),
+            trialPrice = formatPrice(o.optInt("trial_price_minor"), o.optString("currency", "INR")),
             playProductId = o.str("google_play_product_id"),
             playBasePlanId = o.str("google_play_base_plan_id"),
         )

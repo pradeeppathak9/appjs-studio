@@ -58,6 +58,11 @@ class RazorpaySetupPayload(BaseModel):
     frequency: Optional[str] = "ON_DEMAND"
     method: Optional[str] = "upi"          # upi | emandate | card
     trail_days: Optional[int] = None
+    # A paid trial (e.g. Rs 49 for 7 days, then Rs 499 monthly): the authorisation payment charges
+    # `first_amount` instead of `amount`, and the first collection of `amount` is due `trial_days`
+    # after setup. Revoking during the trial means `amount` is never charged.
+    first_amount: Optional[int] = Field(None, ge=100)
+    trial_days: Optional[int] = Field(None, ge=1, le=365)
     # The integration's own reference, echoed in status responses and webhooks.
     external_ref: Optional[str] = Field(None, max_length=200)
     # Labels shown on the Razorpay dashboard with every customer, order and payment of
@@ -149,7 +154,13 @@ def setup_subscription(
         # and every later collection charges `amount` against that same ceiling.
         raise HTTPException(status_code=400, detail="amount must not exceed max_amount")
 
-    trail_days = body.trail_days or 0
+    if body.first_amount is not None and body.first_amount > body.max_amount:
+        raise HTTPException(status_code=400, detail="first_amount must not exceed max_amount")
+    if body.first_amount is not None and not body.trial_days:
+        # without a trial the authorisation payment pays the first cycle, so it must be `amount`
+        raise HTTPException(status_code=400, detail="first_amount needs trial_days")
+    trail_days = body.trial_days or body.trail_days or 0
+    first_amount = body.first_amount or amount
 
     now_s = int(time.time())
     ten_years_s = 10 * 365 * 24 * 60 * 60
@@ -201,7 +212,7 @@ def setup_subscription(
     try:
         order = handler.create_authorization_order(
             customer_id=customer_id,
-            amount=amount,
+            amount=first_amount,
             method=body.method,
             token_params=token_params,
             notes=billing.razorpay_notes(body.notes, app_id=app.id, subscription_id=subscription_id),
@@ -217,7 +228,7 @@ def setup_subscription(
             "razorpay_key_id": detail.razorpay_key_id if detail else None,
             "razorpay_customer_id": customer_id,
             "razorpay_order_id": order.get("id"),
-            "amount": order.get("amount", amount),
+            "amount": order.get("amount", first_amount),
             "currency": order.get("currency", "INR"),
         }
     except FastAPIHTTPException:

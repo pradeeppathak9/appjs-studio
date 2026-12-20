@@ -1438,6 +1438,10 @@ export interface components {
             method: string | null;
             /** Trail Days */
             trail_days?: number | null;
+            /** First Amount */
+            first_amount?: number | null;
+            /** Trial Days */
+            trial_days?: number | null;
             /** External Ref */
             external_ref?: string | null;
             /** Notes */

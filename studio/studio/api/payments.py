@@ -35,6 +35,7 @@ def order_out(order, plan, razorpay: dict | None = None) -> PaymentOrderOut:
         plan=PlanRef(id=plan.id, slug=plan.slug, name=plan.name),
         amount_minor=order.amount_minor,
         currency=order.currency,
+        trial_days=order.trial_days,
         error=order.error,
         razorpay=RazorpayCheckout(**razorpay) if razorpay else None,
         created_at=order.created_at,
