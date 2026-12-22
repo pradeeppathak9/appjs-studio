@@ -1,4 +1,5 @@
-"""studio serve | worker | health | db upgrade | users ... | tokens create | providers | generate"""
+"""studio serve | worker | health | db upgrade | storage check, upload | users ... | tokens create | providers
+| generate"""
 
 from __future__ import annotations
 
@@ -110,6 +111,36 @@ def cmd_db_upgrade(args) -> None:
     s = _settings()
     command.upgrade(alembic_config(s.sqlalchemy_url), "head")
     print("database is at head")
+
+
+def _bucket(s: Settings):
+    from studio.storage import make_s3_store
+
+    try:
+        return make_s3_store(s)
+    except RuntimeError as e:
+        sys.exit(str(e))
+
+
+def cmd_storage_check(args) -> None:
+    from studio.storage.tools import check_bucket
+
+    store = _bucket(_settings())
+    if not asyncio.run(check_bucket(store, args.origin)):
+        sys.exit("the bucket is not ready")
+    print(f"bucket {store.bucket} is ready")
+
+
+def cmd_storage_upload(args) -> None:
+    from studio.storage.tools import upload_data_dir
+
+    s = _settings()
+    store = _bucket(s)
+    r = upload_data_dir(store, s.data_dir, args.dry_run)
+    verb = "to copy" if args.dry_run else "copied"
+    print(f"{r.uploaded} {verb} ({r.bytes} bytes), {r.skipped} already there, {len(r.failed)} failed")
+    if r.failed:
+        sys.exit(1)
 
 
 def _password(prompt: str, given: str | None) -> str:
@@ -254,6 +285,14 @@ def main(argv: list[str] | None = None) -> None:
 
     db = sub.add_parser("db").add_subparsers(dest="db_cmd", required=True)
     db.add_parser("upgrade", help="alembic upgrade head").set_defaults(fn=cmd_db_upgrade)
+
+    st = sub.add_parser("storage").add_subparsers(dest="storage_cmd", required=True)
+    sc = st.add_parser("check", help="try the bucket in S3_* with throwaway files (any ASSET_STORE)")
+    sc.add_argument("--origin", help="also check CORS for this web app, e.g. https://restyle.example.com")
+    sc.set_defaults(fn=cmd_storage_check)
+    su = st.add_parser("upload", help="copy DATA_DIR's files to the bucket in S3_*; safe to repeat")
+    su.add_argument("--dry-run", action="store_true", help="only list what would be copied")
+    su.set_defaults(fn=cmd_storage_upload)
 
     u = sub.add_parser("users").add_subparsers(dest="users_cmd", required=True)
     ca = u.add_parser("create-admin", help="create an admin (first-run or recovery)")
