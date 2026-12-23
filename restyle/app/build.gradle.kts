@@ -103,6 +103,7 @@ dependencies {
     implementation(libs.googleid)
     implementation(libs.okhttp)
     implementation(libs.razorpay.checkout)
+    implementation(libs.razorpay.customui)
     implementation(libs.play.billing)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)

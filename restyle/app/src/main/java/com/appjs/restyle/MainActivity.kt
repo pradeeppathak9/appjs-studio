@@ -1,5 +1,6 @@
 package com.appjs.restyle
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -53,6 +54,14 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
     override fun onResume() {
         super.onResume()
         RazorpayCheckout.onHostResumed()
+    }
+
+    /** A UPI app opened by Razorpay's SDK returned (the SDK uses startActivityForResult itself). */
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        RazorpayCheckout.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onPaymentSuccess(paymentId: String?, data: PaymentData?) =

@@ -133,18 +133,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var razorpayPicked by mutableStateOf(false)
     /** "upi" (UPI Autopay) or "card". */
     var payMethod by mutableStateOf("upi")
-    /** An app on this phone takes UPI payments. Without one Razorpay's UPI checkout has nothing to offer. */
-    var upiAvailable by mutableStateOf(true)
-        private set
-
-    /** Look for UPI apps again: one can be set up while Restyle is in the background. */
-    fun checkUpi() {
-        upiAvailable = RazorpayCheckout.hasUpiApp(getApplication())
-        upiApps = UpiApps.installed(getApplication())
-    }
-    /** UPI apps on this phone, set up or not: offered to open when none is ready ([upiAvailable] false). */
+    /** UPI apps on this phone, ready ones first: the payer picks one to pay in ([upiDirect]). */
     var upiApps by mutableStateOf<List<UpiApp>>(emptyList())
         private set
+
+    /** Look for UPI apps again: one can be installed or set up while Restyle is in the background. */
+    fun checkUpi() {
+        upiApps = UpiApps.find(getApplication())
+    }
     /** What the gateway needs that the account lacks: an email (phone sign-in), a mobile (Google). */
     val needEmail get() = user?.email.isNullOrBlank()
     val needPhone get() = user?.phone.isNullOrBlank()
@@ -595,9 +591,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Buy [p]. With Google Play on (APPS_API.md, "Buying a plan (Google Play)"), Play's purchase flow
      * runs and Studio verifies the purchase; a Razorpay pick on Play's choice screen goes to
      * [payWithRazorpay] with Play's token. With Play off, nothing is sold in the app (Play's payments
-     * policy). [onDone] runs once the plan is active.
+     * policy). An [upiDirect] build pays in [upiApp], which the payer picked. [onDone] runs once the plan
+     * is active.
      */
-    fun subscribe(activity: Activity, p: Plan, onDone: () -> Unit) {
+    fun subscribe(activity: Activity, p: Plan, upiApp: UpiApp? = null, onDone: () -> Unit) {
         if (!paymentsEnabled) {
             error = "The ${p.title} plan isn't on sale in the app yet. It's coming soon."
             refresh()
@@ -610,7 +607,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch {
                 paying = true
                 try {
-                    payWithRazorpay(activity, p, onDone, playToken = null)
+                    payWithRazorpay(activity, p, onDone, playToken = null, upiApp = upiApp)
                 } finally {
                     paying = false
                 }
@@ -651,16 +648,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Razorpay Checkout for [p]; [playToken] when the user picked Razorpay on Play's choice screen. */
-    private suspend fun payWithRazorpay(activity: Activity, p: Plan, onDone: () -> Unit, playToken: String?) {
-        if (needEmail && !EMAIL.matches(payerEmail)) {
-            error = "Enter your email address (Razorpay sends the receipt there), then tap Subscribe again."
-            return
+    /** Whether Razorpay has the email and mobile it needs; if not, [error] says what to enter. */
+    fun payerDetailsReady(): Boolean {
+        error = when {
+            needEmail && !EMAIL.matches(payerEmail) ->
+                "Enter your email address (Razorpay sends the receipt there), then tap Subscribe again."
+            needPhone && !MOBILE.matches(payerPhone) -> "Enter your 10-digit mobile number, then tap Subscribe again."
+            else -> null
         }
-        if (needPhone && !MOBILE.matches(payerPhone)) {
-            error = "Enter your 10-digit mobile number, then tap Subscribe again."
-            return
-        }
+        return error == null
+    }
+
+    /**
+     * Pay for [p] through Razorpay: straight in [upiApp] when the payer picked one, otherwise (or if that
+     * app couldn't be opened) in Razorpay Checkout. [playToken] when the user picked Razorpay on Play's
+     * choice screen.
+     */
+    private suspend fun payWithRazorpay(
+        activity: Activity,
+        p: Plan,
+        onDone: () -> Unit,
+        playToken: String?,
+        upiApp: UpiApp? = null,
+    ) {
+        if (!payerDetailsReady()) return
         if (needEmail) store.payerEmail = payerEmail
         if (needPhone) store.payerPhone = payerPhone
         try {
@@ -672,7 +683,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 playExternalTransactionToken = playToken,
             )
             val rzp = order.razorpay ?: throw IllegalStateException("no Razorpay details on order ${order.id}")
-            val outcome = RazorpayCheckout.open(activity, rzp, "Restyle AI · ${p.title} plan")
+            var outcome = CheckoutOutcome.NotStarted
+            if (upiApp != null) {
+                notice = "Opening ${upiApp.label}. Approve the autopay there, then come back here."
+                outcome = RazorpayCheckout.openUpiApp(activity, rzp, upiApp.packageName)
+                notice = null
+            }
+            if (outcome == CheckoutOutcome.NotStarted) {
+                outcome = RazorpayCheckout.open(activity, rzp, "Restyle AI · ${p.title} plan")
+            }
             // Even a closed or failed Checkout is checked: the mandate may have gone through anyway.
             val latest = waitForOrder(
                 order.id,

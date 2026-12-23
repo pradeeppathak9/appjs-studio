@@ -28,7 +28,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,7 +55,6 @@ import com.appjs.restyle.AppViewModel
 import com.appjs.restyle.data.Plan
 import com.appjs.restyle.data.StyleTemplate
 import com.appjs.restyle.data.Templates
-import com.appjs.restyle.data.UpiApps
 import com.appjs.restyle.data.creditsLabel
 import com.appjs.restyle.ui.components.NavIconButton
 import com.appjs.restyle.ui.components.Pill
@@ -91,7 +89,7 @@ fun SubscribeScreen(
             onPauseOrDispose {}
         }
     }
-    val noUpiApp = vm.upiDirect && !vm.upiAvailable
+    var pickingUpiApp by rememberSaveable { mutableStateOf(false) }
 
     Column(
         Modifier
@@ -194,9 +192,18 @@ fun SubscribeScreen(
                 },
                 onClick = {
                     val activity = context.findActivity()
-                    if (selected != null && activity != null) vm.subscribe(activity, selected, onSubscribed)
+                    when {
+                        selected == null || activity == null -> Unit
+                        // UPI build: first pick the UPI app that takes the payment
+                        vm.upiDirect -> if (vm.payerDetailsReady()) {
+                            vm.clearNotice()
+                            vm.checkUpi()
+                            pickingUpiApp = true
+                        }
+                        else -> vm.subscribe(activity, selected, onDone = onSubscribed)
+                    }
                 },
-                enabled = selected != null && vm.paymentsEnabled && !noUpiApp,
+                enabled = selected != null && vm.paymentsEnabled,
                 loading = vm.paying,
             )
             if (selected != null && vm.paymentsEnabled && vm.startsTrial(selected)) {
@@ -223,6 +230,20 @@ fun SubscribeScreen(
             color = RColors.Muted,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+        )
+    }
+
+    if (pickingUpiApp && selected != null) {
+        val trial = vm.startsTrial(selected)
+        UpiPicker(
+            apps = vm.upiApps,
+            amount = if (trial) selected.trialPrice else selected.price,
+            terms = if (trial) TrialText.note(selected) else "Renews every ${selected.period}. Cancel anytime from your profile.",
+            onPay = { app ->
+                pickingUpiApp = false
+                context.findActivity()?.let { vm.subscribe(it, selected, app, onSubscribed) }
+            },
+            onDismiss = { pickingUpiApp = false },
         )
     }
 }
@@ -278,24 +299,11 @@ private fun PayDetails(vm: AppViewModel, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (vm.upiDirect) {
             Text(
-                if (vm.upiAvailable) {
-                    "Pay with UPI Autopay from an app like PhonePe or Google Pay."
-                } else {
-                    if (vm.upiApps.isEmpty()) {
-                        "There's no UPI app on this phone. Install one, link your bank account, then come back."
-                    } else {
-                        "UPI isn't set up on this phone yet. Open an app, link your bank account, then come back."
-                    }
-                },
+                "Pay with UPI Autopay. You pick your UPI app next.",
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
-                color = if (vm.upiAvailable) RColors.Ink2 else RColors.Error,
+                color = RColors.Ink2,
             )
-            if (!vm.upiAvailable) {
-                val context = LocalContext.current
-                vm.upiApps.forEach { app -> OpenAppButton("Open ${app.label}") { UpiApps.open(context, app) } }
-                if (vm.upiApps.isEmpty()) OpenAppButton("Find a UPI app") { UpiApps.findOne(context) }
-            }
         } else {
             Row(
                 Modifier
@@ -339,15 +347,6 @@ private fun PayDetails(vm: AppViewModel, modifier: Modifier = Modifier) {
             )
         }
     }
-}
-
-@Composable
-private fun OpenAppButton(text: String, onClick: () -> Unit) {
-    OutlinedButton(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().height(48.dp),
-        shape = RoundedCornerShape(14.dp),
-    ) { Text(text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = RColors.BrandDark) }
 }
 
 @Composable
