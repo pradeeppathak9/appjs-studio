@@ -34,6 +34,8 @@ import com.appjs.restyle.data.PlayBilling
 import com.appjs.restyle.data.PlayOffer
 import com.appjs.restyle.data.PlayOutcome
 import com.appjs.restyle.data.RazorpayCheckout
+import com.appjs.restyle.data.UpiApp
+import com.appjs.restyle.data.UpiApps
 import com.appjs.restyle.data.SignedIn
 import com.appjs.restyle.data.StyleTemplate
 import com.appjs.restyle.data.Templates
@@ -136,7 +138,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     /** Look for UPI apps again: one can be set up while Restyle is in the background. */
-    fun checkUpi() { upiAvailable = RazorpayCheckout.hasUpiApp(getApplication()) }
+    fun checkUpi() {
+        upiAvailable = RazorpayCheckout.hasUpiApp(getApplication())
+        upiApps = UpiApps.installed(getApplication())
+    }
+    /** UPI apps on this phone, set up or not: offered to open when none is ready ([upiAvailable] false). */
+    var upiApps by mutableStateOf<List<UpiApp>>(emptyList())
+        private set
     /** What the gateway needs that the account lacks: an email (phone sign-in), a mobile (Google). */
     val needEmail get() = user?.email.isNullOrBlank()
     val needPhone get() = user?.phone.isNullOrBlank()

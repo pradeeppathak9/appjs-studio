@@ -28,6 +28,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,6 +56,7 @@ import com.appjs.restyle.AppViewModel
 import com.appjs.restyle.data.Plan
 import com.appjs.restyle.data.StyleTemplate
 import com.appjs.restyle.data.Templates
+import com.appjs.restyle.data.UpiApps
 import com.appjs.restyle.data.creditsLabel
 import com.appjs.restyle.ui.components.NavIconButton
 import com.appjs.restyle.ui.components.Pill
@@ -279,12 +281,21 @@ private fun PayDetails(vm: AppViewModel, modifier: Modifier = Modifier) {
                 if (vm.upiAvailable) {
                     "Pay with UPI Autopay from an app like PhonePe or Google Pay."
                 } else {
-                    "No UPI app is ready on this phone. Set up UPI in an app like PhonePe or Google Pay, then come back."
+                    if (vm.upiApps.isEmpty()) {
+                        "There's no UPI app on this phone. Install one, link your bank account, then come back."
+                    } else {
+                        "UPI isn't set up on this phone yet. Open an app, link your bank account, then come back."
+                    }
                 },
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
                 color = if (vm.upiAvailable) RColors.Ink2 else RColors.Error,
             )
+            if (!vm.upiAvailable) {
+                val context = LocalContext.current
+                vm.upiApps.forEach { app -> OpenAppButton("Open ${app.label}") { UpiApps.open(context, app) } }
+                if (vm.upiApps.isEmpty()) OpenAppButton("Find a UPI app") { UpiApps.findOne(context) }
+            }
         } else {
             Row(
                 Modifier
@@ -328,6 +339,15 @@ private fun PayDetails(vm: AppViewModel, modifier: Modifier = Modifier) {
             )
         }
     }
+}
+
+@Composable
+private fun OpenAppButton(text: String, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().height(48.dp),
+        shape = RoundedCornerShape(14.dp),
+    ) { Text(text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = RColors.BrandDark) }
 }
 
 @Composable
