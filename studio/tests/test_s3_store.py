@@ -4,11 +4,13 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest
+import respx
 
 from studio.config import Settings
 from studio.storage import make_store
 from studio.storage.local import LocalAssetStore
 from studio.storage.s3 import S3AssetStore
+from studio.storage.tools import check_bucket, upload_data_dir
 
 
 @pytest.fixture
@@ -119,3 +121,91 @@ def test_make_store_picks_the_configured_store(tmp_path, s3_server):
     )
     assert isinstance(s3, S3AssetStore) and s3.public_base_url == "https://img.example.com"
     assert (tmp_path / "tmp").is_dir()
+
+
+async def test_deleting_works_past_one_page_without_v2_listing_or_batch_deletes(store):
+    for i in range(5):
+        await store.put("job-p", f"1-{i}", b"x", "png")
+    calls = []
+    events = store.client.meta.events
+    events.register("before-call.s3", lambda model, **kw: calls.append(model.name))
+    events.register("before-parameter-build.s3.ListObjects", lambda params, **kw: params.update(MaxKeys=2))
+    await store.delete_job("job-p")
+    assert await keys(store, "assets/job-p/") == []
+    assert calls.count("DeleteObject") == 5 and "DeleteObjects" not in calls
+    assert calls.count("ListObjects") >= 3
+
+
+async def test_check_bucket_passes_and_leaves_nothing_behind(store):
+    origin = "https://restyle.example.com"
+    store.client.put_bucket_cors(
+        Bucket=store.bucket,
+        CORSConfiguration={
+            "CORSRules": [
+                {
+                    "AllowedOrigins": [origin],
+                    "AllowedMethods": ["GET", "HEAD"],
+                    "AllowedHeaders": ["x-app-key", "x-device-id", "accept", "authorization"],
+                }
+            ]
+        },
+    )
+    lines: list[str] = []
+    try:
+        assert await check_bucket(store, origin, lines.append), lines
+    finally:
+        store.client.delete_bucket_cors(Bucket=store.bucket)
+    assert len(lines) == 6 and all(line.startswith("ok") for line in lines)
+    assert await keys(store, "assets/check-") == [] and await keys(store, "inputs/check-") == []
+
+
+async def test_check_bucket_reports_a_wrong_bucket(store):
+    store.bucket = "not-there"
+    lines: list[str] = []
+    assert not await check_bucket(store, say=lines.append)
+    assert len(lines) == 1 and lines[0].startswith("FAIL  write")
+
+
+@respx.mock
+async def test_check_bucket_reports_an_origin_without_a_cors_rule(store):
+    respx.options(url__startswith=store.client.meta.endpoint_url).respond(403)
+    respx.route().pass_through()
+    lines: list[str] = []
+    assert not await check_bucket(store, "https://other.example.com", lines.append)
+    failed = [line for line in lines if line.startswith("FAIL")]
+    assert len(failed) == 1 and "add the CORS rule" in failed[0]
+
+
+async def test_upload_data_dir_copies_once_and_keeps_the_local_files(store, tmp_path):
+    root = tmp_path / "data"
+    local = LocalAssetStore(root)
+    await local.put("job-u", "1-0", b"pixels", "png")
+    await local.put_input("job-u", "photo", b"face", "jpg")
+    await local.put_upload("up-u", b"cover", "webp")
+    (root / "tmp" / "x.download").write_bytes(b"1")
+    (root / "assets" / "job-u" / "1-1.png.abc.part").write_bytes(b"1")
+
+    def quiet(_):
+        return None
+
+    dry = upload_data_dir(store, root, dry_run=True, say=quiet)
+    assert (dry.uploaded, dry.skipped) == (3, 0) and not store.exists("assets/job-u/1-0.png")
+    first = upload_data_dir(store, root, say=quiet)
+    assert (first.uploaded, first.skipped, first.bytes, first.failed) == (3, 0, 15, [])
+    assert await keys(store, "assets/job-u/") == ["assets/job-u/1-0.png"]
+    head = store.client.head_object(Bucket=store.bucket, Key="uploads/up-u.webp")
+    assert head["ContentType"] == "image/webp"
+    assert local.local_path("inputs/job-u/photo.jpg").is_file()
+    again = upload_data_dir(store, root, say=quiet)
+    assert (again.uploaded, again.skipped) == (0, 3)
+
+
+@respx.mock
+@pytest.mark.parametrize(("status", "passes"), [(400, True), (403, True), (200, False)])
+async def test_check_bucket_wants_unsigned_requests_refused(store, status, passes):
+    respx.get(url__regex=r"/inputs/check-[^?]+$").respond(status)
+    respx.route().pass_through()
+    lines: list[str] = []
+    assert await check_bucket(store, say=lines.append) is passes
+    failed = [line for line in lines if line.startswith("FAIL")]
+    assert len(failed) == (0 if passes else 1) and all("not a refusal" in line for line in failed)
