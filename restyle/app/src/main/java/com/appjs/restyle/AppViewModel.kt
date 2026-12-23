@@ -245,10 +245,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             playOffers.clear()
             playOffers.putAll(offers)
             plans.clear()
-            // Play's price is what the user pays here
+            // Play's price is what the user pays here. Play leaves the trial offer out for a Google account
+            // that already used it: then the plan is sold (and shown) at its full price.
             plans.addAll(
                 loaded.map { p ->
-                    offers[p.id]?.let { p.copy(price = it.price, trialPrice = it.trialPrice ?: p.trialPrice) } ?: p
+                    offers[p.id]?.let {
+                        p.copy(
+                            price = it.price,
+                            trialEnabled = p.trialEnabled && it.trialToken != null,
+                            trialPrice = it.trialPrice ?: p.trialPrice,
+                        )
+                    } ?: p
                 },
             )
         } else {
