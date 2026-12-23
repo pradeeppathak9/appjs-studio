@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.appjs.restyle.AppViewModel
 import com.appjs.restyle.data.Plan
 import com.appjs.restyle.data.StyleTemplate
@@ -82,6 +83,13 @@ fun SubscribeScreen(
         vm.clearNotice()
     }
     val canBuy = vm.paymentsEnabled && !vm.hasRenewingPlan
+    if (vm.upiDirect) {
+        LifecycleResumeEffect(Unit) {
+            vm.checkUpi()
+            onPauseOrDispose {}
+        }
+    }
+    val noUpiApp = vm.upiDirect && !vm.upiAvailable
 
     Column(
         Modifier
@@ -186,7 +194,7 @@ fun SubscribeScreen(
                     val activity = context.findActivity()
                     if (selected != null && activity != null) vm.subscribe(activity, selected, onSubscribed)
                 },
-                enabled = selected != null && vm.paymentsEnabled,
+                enabled = selected != null && vm.paymentsEnabled && !noUpiApp,
                 loading = vm.paying,
             )
             if (selected != null && vm.paymentsEnabled && vm.startsTrial(selected)) {
@@ -203,6 +211,8 @@ fun SubscribeScreen(
         Text(
             if (vm.playEnabled) {
                 "Paid through Google Play. Renews automatically; cancel anytime from your profile."
+            } else if (vm.upiDirect) {
+                "Paid by UPI Autopay through Razorpay. Renews automatically; cancel anytime from your profile."
             } else {
                 "Paid plans are coming soon to the app."
             },
@@ -260,29 +270,42 @@ private fun Benefit(text: String) {
     }
 }
 
-/** UPI Autopay or card, plus the email / mobile Razorpay needs when the account has none. */
+/** UPI Autopay or card (UPI only in a [AppViewModel.upiDirect] build), plus the email / mobile Razorpay needs when the account has none. */
 @Composable
 private fun PayDetails(vm: AppViewModel, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .background(RColors.Field, RoundedCornerShape(14.dp))
-                .padding(4.dp)
-                .selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            listOf("upi" to "UPI Autopay", "card" to "Card").forEach { (method, label) ->
-                val on = vm.payMethod == method
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (on) Color.White else Color.Transparent)
-                        .selectable(selected = on, role = Role.RadioButton, onClick = { vm.payMethod = method })
-                        .padding(vertical = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) { Text(label, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
+        if (vm.upiDirect) {
+            Text(
+                if (vm.upiAvailable) {
+                    "Pay with UPI Autopay from an app like PhonePe or Google Pay."
+                } else {
+                    "No UPI app is ready on this phone. Set up UPI in an app like PhonePe or Google Pay, then come back."
+                },
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = if (vm.upiAvailable) RColors.Ink2 else RColors.Error,
+            )
+        } else {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(RColors.Field, RoundedCornerShape(14.dp))
+                    .padding(4.dp)
+                    .selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                listOf("upi" to "UPI Autopay", "card" to "Card").forEach { (method, label) ->
+                    val on = vm.payMethod == method
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (on) Color.White else Color.Transparent)
+                            .selectable(selected = on, role = Role.RadioButton, onClick = { vm.payMethod = method })
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { Text(label, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
+                }
             }
         }
         if (vm.needEmail) {

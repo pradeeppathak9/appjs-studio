@@ -53,6 +53,10 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
+For a copy installed outside Play, `./gradlew assembleRelease -PupiDirect=true` (version suffix `-upi`) sells plans
+with UPI Autopay through Razorpay only: no card, no Play Billing, whatever Studio's `google_play` says. Never upload it
+to Play; the bundle tasks refuse the flag.
+
 To run against a real backend, start `../studio` on :8010 first.
 
 Play Billing only works in a build Play knows: the same package (`com.appjs.restyle`) uploaded to a

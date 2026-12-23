@@ -34,6 +34,11 @@ val releaseBaseUrl: String = prop("appjs.release.baseUrl").trimEnd('/')
 val releaseAppKey: String = prop("appjs.release.appKey").ifEmpty { appjsAppKey }
 val releaseStoreFile: String = prop("release.storeFile")
 
+// Copies installed outside Play only: `./gradlew assembleRelease -PupiDirect=true` sells plans with UPI
+// Autopay through Razorpay and never uses Play Billing. Play's payments policy doesn't allow that in a
+// Play app, so bundleRelease (the Play upload) refuses it.
+val upiDirect: Boolean = providers.gradleProperty("upiDirect").orNull == "true"
+
 android {
     namespace = "com.appjs.restyle"
     compileSdk = 37
@@ -44,6 +49,8 @@ android {
         targetSdk = 37
         versionCode = 5
         versionName = "0.1.4"
+        if (upiDirect) versionNameSuffix = "-upi"
+        buildConfigField("boolean", "UPI_DIRECT", "$upiDirect")
         buildConfigField("String", "APPJS_BASE_URL", "\"$appjsBaseUrl\"")
         buildConfigField("String", "APPJS_APP_KEY", "\"$appjsAppKey\"")
         buildConfigField("String", "FIREBASE_APP_ID", "\"${prop("firebase.appId")}\"")
@@ -120,4 +127,7 @@ val checkReleaseConfig = tasks.register("checkReleaseConfig") {
 }
 tasks.configureEach {
     if (name == "preReleaseBuild") dependsOn(checkReleaseConfig)
+    if (upiDirect && name.startsWith("bundle") && name.endsWith("Release")) {
+        doFirst { throw GradleException("upiDirect is for APKs installed outside Play, not the Play bundle.") }
+    }
 }

@@ -109,7 +109,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // --- Buying a plan (Google Play, or Razorpay through AppJs Studio) ---------------------
     /** Plans are sold through Google Play Billing (Razorpay only through Play's choice screen). */
-    val playEnabled get() = config?.googlePlay == true
+    val playEnabled get() = config?.googlePlay == true && !BuildConfig.UPI_DIRECT
+    /** A build made with -PupiDirect=true, never on Play: plans are bought with UPI Autopay (Razorpay) only. */
+    val upiDirect get() = BuildConfig.UPI_DIRECT && config?.paymentProvider == "razorpay"
     private val playBilling by lazy { PlayBilling(getApplication()) }
     /** Play's offer for each plan sold on Play, by plan id (loaded with the plans). */
     private val playOffers = mutableStateMapOf<String, PlayOffer>()
@@ -118,16 +120,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Play app open its own checkout, so Razorpay runs only when picked on Play's choice screen.
      * With Play off, the app shows "coming soon". The paid trial (e.g. ₹49 for 7 days) is bought the
      * same way: Play's introductory offer, or Studio's trial price on a Razorpay checkout.
+     * An [upiDirect] build isn't a Play app, so it opens Razorpay's checkout itself.
      */
-    val paymentsEnabled get() = playEnabled
+    val paymentsEnabled get() = playEnabled || upiDirect
     /** A paid plan that will renew: nothing to buy, cancel from the profile. */
     val hasRenewingPlan get() = subscriptionProvider in PAID && !cancelAtPeriodEnd
     /** Razorpay's payment details (method, email, mobile) are asked for on the Subscribe screen. */
-    val showPayDetails get() = razorpayPicked
+    val showPayDetails get() = razorpayPicked || upiDirect
     /** The user picked Razorpay on Play's choice screen but Razorpay needs details the account lacks. */
     private var razorpayPicked by mutableStateOf(false)
     /** "upi" (UPI Autopay) or "card". */
     var payMethod by mutableStateOf("upi")
+    /** An app on this phone takes UPI payments. Without one Razorpay's UPI checkout has nothing to offer. */
+    var upiAvailable by mutableStateOf(true)
+        private set
+
+    /** Look for UPI apps again: one can be set up while Restyle is in the background. */
+    fun checkUpi() { upiAvailable = RazorpayCheckout.hasUpiApp(getApplication()) }
     /** What the gateway needs that the account lacks: an email (phone sign-in), a mobile (Google). */
     val needEmail get() = user?.email.isNullOrBlank()
     val needPhone get() = user?.phone.isNullOrBlank()
@@ -200,12 +209,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             runCatching { api.config() }.onSuccess { config = it }.onFailure { messageFor(it) }
             configLoaded = true
-            if (playEnabled && config?.paymentProvider == "razorpay") {
+            if (paymentsEnabled && config?.paymentProvider == "razorpay") {
                 runCatching { RazorpayCheckout.preload(getApplication()) }
             }
             if (isLoggedIn) refresh()
             loadPlans()
-            if (isLoggedIn && playEnabled && config?.paymentProvider == "razorpay") checkPendingOrder()
+            if (isLoggedIn && paymentsEnabled && config?.paymentProvider == "razorpay") checkPendingOrder()
         }
     }
 
@@ -589,6 +598,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (paying) return
         error = null
         notice = null
+        if (upiDirect) {
+            viewModelScope.launch {
+                paying = true
+                try {
+                    payWithRazorpay(activity, p, onDone, playToken = null)
+                } finally {
+                    paying = false
+                }
+            }
+            return
+        }
         if (playEnabled) {
             val offer = playOffers[p.id]
             val accountId = user?.id

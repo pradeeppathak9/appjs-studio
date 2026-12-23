@@ -2,6 +2,8 @@ package com.appjs.restyle.data
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import com.razorpay.Checkout
@@ -32,6 +34,14 @@ object RazorpayCheckout {
 
     /** Warm up Checkout's web view so it opens faster. Safe to call more than once. */
     fun preload(context: Context) = Checkout.preload(context.applicationContext)
+
+    /**
+     * Whether an installed app answers `upi://pay`, which is how Razorpay's SDK finds UPI apps. With none,
+     * a UPI Autopay order ends in "No appropriate payment method found". (The SDK's manifest declares the
+     * package visibility this query needs.)
+     */
+    fun hasUpiApp(context: Context): Boolean =
+        context.packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse("upi://pay")), 0).isNotEmpty()
 
     /** Open Checkout over [activity] and wait until the payer finishes or closes it. */
     suspend fun open(activity: Activity, r: RazorpayOrder, description: String): CheckoutOutcome {
