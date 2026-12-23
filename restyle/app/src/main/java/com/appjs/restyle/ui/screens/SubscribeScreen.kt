@@ -176,14 +176,17 @@ fun SubscribeScreen(
         }
         if (!(vm.paymentsEnabled && vm.hasRenewingPlan)) {
             PrimaryButton(
-                text = selected?.let {
-                    if (vm.paymentsEnabled && vm.startsTrial(it)) TrialText.label(it) else "Subscribe · ${it.price}/${it.period}"
-                } ?: "Subscribe",
+                text = when {
+                    !vm.paymentsEnabled -> "Coming soon"
+                    selected == null -> "Subscribe"
+                    vm.startsTrial(selected) -> TrialText.label(selected)
+                    else -> "Subscribe · ${selected.price}/${selected.period}"
+                },
                 onClick = {
                     val activity = context.findActivity()
                     if (selected != null && activity != null) vm.subscribe(activity, selected, onSubscribed)
                 },
-                enabled = selected != null,
+                enabled = selected != null && vm.paymentsEnabled,
                 loading = vm.paying,
             )
             if (selected != null && vm.paymentsEnabled && vm.startsTrial(selected)) {
