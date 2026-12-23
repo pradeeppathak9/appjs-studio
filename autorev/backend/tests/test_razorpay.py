@@ -113,13 +113,26 @@ def test_paid_trial_cancelled_in_the_trial_is_never_charged(db, client, rzp):
     sub = db.get(RazorpaySubscription, sub_id)
     sub.state, sub.razorpay_token_id, sub.next_payment_date = "ACTIVE", "token_new", ms(TODAY + timedelta(days=7))
     db.commit()
-    rzp.routes["POST /customers/cust_1/tokens/token_new/cancel"] = {"id": "token_new", "status": "cancelled"}
+    rzp.routes["PUT /customers/cust_1/tokens/token_new/cancel"] = {"id": "token_new", "status": "cancelled"}
     assert client.post(f"{BASE}/revoke/{sub_id}", headers=AUTH).status_code == 200
     status = client.get(f"{BASE}/9876543210/status", headers=AUTH).json()
     assert status["subscription_validity_end_date"] == (TODAY + timedelta(days=7)).isoformat()
     charge_routes(rzp)
     assert billing.collect_due(db, handler(), APP_ID, now=NOW + timedelta(days=6))["collect"] == 0
     assert rzp.sent("POST", "/payments/create/recurring") == []
+
+
+def test_revoking_a_card_deletes_its_token_and_stops_charges(db, client, rzp):
+    sub_id = set_up(client, rzp, method="card", **{k: TRIAL[k] for k in ("amount", "max_amount", "first_amount", "trial_days")})
+    sub = db.get(RazorpaySubscription, sub_id)
+    sub.state, sub.razorpay_token_id, sub.next_payment_date = "ACTIVE", "token_new", ms(TODAY + timedelta(days=7))
+    db.commit()
+    rzp.routes["DELETE /customers/cust_1/tokens/token_new"] = {"deleted": True}
+    assert client.post(f"{BASE}/revoke/{sub_id}", headers=AUTH).json()["state"] == "CANCELLED"
+    assert len(rzp.sent("DELETE", "/customers/cust_1/tokens/token_new")) == 1
+    db.expire_all()
+    charge_routes(rzp)
+    assert billing.collect_due(db, handler(), APP_ID, now=NOW + timedelta(days=6))["collect"] == 0
 
 
 def test_paid_trial_setup_is_checked_before_razorpay(client, rzp):
@@ -332,7 +345,7 @@ def test_user_status_prefers_the_collecting_subscription(db, client, rzp):
 
 def test_revoke_cancels_the_token(db, client, rzp):
     sub_id = active_sub(db, client, rzp, due=date.today())
-    rzp.routes["POST /customers/cust_1/tokens/token_new/cancel"] = {"id": "token_new", "status": "cancelled"}
+    rzp.routes["PUT /customers/cust_1/tokens/token_new/cancel"] = {"id": "token_new", "status": "cancelled"}
     r = client.post(f"{BASE}/revoke/{sub_id}", headers=AUTH)
     assert r.json() == {"subscription_id": sub_id, "external_ref": None, "state": "CANCELLED"}
     assert client.post(f"{BASE}/revoke/{sub_id}", headers=AUTH).status_code == 409
