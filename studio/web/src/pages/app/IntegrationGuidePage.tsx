@@ -279,7 +279,7 @@ val job = client.newCall(Request.Builder()
         description="Users sign in per app. Call GET /v1/app on start to see which methods are on."
         actions={
           isAdmin(me) ? (
-            <Anchor component={Link} to={`/apps/${app.id}/settings`} size="sm">
+            <Anchor component={Link} to={`/apps/${app.id}/settings?tab=sign-in`} size="sm">
               Sign-in settings
             </Anchor>
           ) : undefined
