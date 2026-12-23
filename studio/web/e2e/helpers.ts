@@ -101,6 +101,7 @@ export async function createTemplate(
       provider: "fake",
       model: "fake-image-1",
       prompt: "Make this photo look like a {{style}} poster.",
+      credit_cost: 0, // runs without a signed-in app user
       inputs: [{ name: "photo", label: "Photo", required: true }],
       variables: [{ name: "style", label: "Style", default: "retro", choices: ["retro", "neon"] }],
     },

@@ -85,3 +85,42 @@ table,
 .table-card {
   overflow: hidden;
 }
+
+/* App settings: tabs beside the open tab's card, or above it on narrower screens. */
+.settings-tabs[data-orientation="vertical"] {
+  gap: var(--mantine-spacing-lg);
+  align-items: flex-start;
+}
+
+.settings-tabs[data-orientation="vertical"] [role="tablist"] {
+  width: 210px;
+  flex: none;
+  position: sticky;
+  top: 72px;
+}
+
+.settings-tabs[data-orientation="horizontal"] [role="tablist"] {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  margin-bottom: var(--mantine-spacing-md);
+}
+
+.settings-tabs [role="tab"] {
+  flex: none;
+  text-align: start;
+}
+
+.settings-tabs .mantine-Tabs-tabLabel {
+  text-align: start;
+}
+
+.settings-tabs [role="tab"][data-active] {
+  background-color: var(--mantine-primary-color-light);
+  color: var(--mantine-primary-color-light-color);
+}
+
+.settings-panels {
+  flex: 1;
+  min-width: 0;
+  max-width: 860px;
+}

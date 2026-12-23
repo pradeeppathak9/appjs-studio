@@ -258,10 +258,10 @@ contract is APPS_API.md "Buying a plan (Google Play)".
 Setup, by hand (once per app):
 1. Play Console → Monetise → Subscriptions: one product per plan family (e.g. `restyle_pro`) with a base
    plan per billing period (`monthly`, `yearly`), priced like the Studio plans. Put the ids on each plan
-   in Studio (Plans).
+   in Studio (App settings → Plans).
 2. Google Cloud: a service account with a JSON key; Play Console → Users and permissions → invite its
    email with **View financial data** and **Manage orders and subscriptions** for the app. Paste the JSON
-   in Studio → App settings → Payments → Google Play, with the package name, and **Test connection**.
+   in Studio → App settings → Google Play, with the package name, and **Test connection**.
 3. Real-time notifications: a Pub/Sub topic, `google-play-developer-notifications@system.gserviceaccount.com`
    as its publisher, the topic in Play Console → Monetisation setup, and a **push** subscription to
    `https://<STUDIO_DOMAIN>/api/v1/webhooks/google-play?token=<the app's notifications token>`.
