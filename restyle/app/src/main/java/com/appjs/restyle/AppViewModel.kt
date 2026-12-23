@@ -174,7 +174,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var catalogError by mutableStateOf<String?>(null)
         private set
 
-    val creations = mutableStateListOf<Creation>().apply { addAll(store.loadCreations()) }
+    /** The signed-in account's creations (kept on this phone, per account). */
+    val creations = mutableStateListOf<Creation>().apply { addAll(store.loadCreations(user?.id)) }
 
     // --- New-creation draft --------------------------------------------
     var templateId by mutableStateOf("")
@@ -274,6 +275,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         store.token = s.token
         promptDismissed = false
         apply(s.account)
+        creations.clear()
+        creations.addAll(store.loadCreations(s.account.user.id))
         onSignedIn()
         loadTemplates()
     }
@@ -287,6 +290,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         store.clearSession()
         firebase.signOut()
         user = null
+        creations.clear()
+        current = null
+        currentOriginal = null
+        currentResult = null
         credits = 0
         planId = null
         planName = null
@@ -458,7 +465,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             deleteError = null
             runCatching { api.deleteMe() }.onSuccess {
                 googleAuth.signOut(context)
-                store.clearCreations()
+                user?.id?.let { store.clearCreations(it) }
                 creations.clear()
                 endSession()
                 phone = ""
@@ -500,7 +507,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val generated = generator.generate(src, t, r) { left -> credits = left }
                 val result = generated.image
                 val original = ImageUtils.cropToRatio(src, r)
-                val c = store.addCreation(original, result, generated.jobId, t, r, creations.toList())
+                val c = store.addCreation(original, result, generated.jobId, t, r, user?.id)
                 creations.add(0, c)
                 current = c
                 currentOriginal = original

@@ -40,6 +40,8 @@ data class Creation(
     val createdAt: Long,
     /** The server's job id, for reporting the image (null for creations saved before it was kept). */
     val jobId: String? = null,
+    /** The account it was made with: each account sees only its own creations on a shared phone. */
+    val userId: String? = null,
 )
 
 /** A styled image and the server job that made it. */

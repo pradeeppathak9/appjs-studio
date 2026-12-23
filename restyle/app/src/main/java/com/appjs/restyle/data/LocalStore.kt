@@ -68,7 +68,21 @@ class LocalStore(private val context: Context) {
             prefs.edit().putString("device.id", it).apply()
         }
 
-    fun loadCreations(): List<Creation> {
+    /**
+     * The creations of [userId] (none when signed out). Creations saved before they were kept per account
+     * go to the first account that loads them, normally the one signed in when the app was updated.
+     */
+    fun loadCreations(userId: String?): List<Creation> {
+        if (userId == null) return emptyList()
+        val all = readCreations()
+        if (all.any { it.userId == null }) {
+            saveCreations(all.map { if (it.userId == null) it.copy(userId = userId) else it })
+        }
+        return all.filter { (it.userId ?: userId) == userId }
+    }
+
+    /** Every account's creations on this phone. */
+    private fun readCreations(): List<Creation> {
         val raw = prefs.getString("creations", null) ?: return emptyList()
         val arr = JSONArray(raw)
         return (0 until arr.length()).mapNotNull { i ->
@@ -82,6 +96,7 @@ class LocalStore(private val context: Context) {
                     resultPath = o.getString("result"),
                     createdAt = o.getLong("createdAt"),
                     jobId = o.str("jobId"),
+                    userId = o.str("userId"),
                 )
             }.getOrNull()?.takeIf { File(it.resultPath).exists() }
         }
@@ -98,7 +113,8 @@ class LocalStore(private val context: Context) {
                     .put("original", it.originalPath)
                     .put("result", it.resultPath)
                     .put("createdAt", it.createdAt)
-                    .put("jobId", it.jobId ?: JSONObject.NULL),
+                    .put("jobId", it.jobId ?: JSONObject.NULL)
+                    .put("userId", it.userId ?: JSONObject.NULL),
             )
         }
         prefs.edit().putString("creations", arr.toString()).apply()
@@ -110,22 +126,23 @@ class LocalStore(private val context: Context) {
         jobId: String?,
         template: StyleTemplate,
         ratio: OutputRatio,
-        existing: List<Creation>,
+        userId: String?,
     ): Creation = withContext(Dispatchers.IO) {
         val id = UUID.randomUUID().toString()
         val o = File(dir, "${id}_orig.jpg").also { f -> f.outputStream().use { original.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
         val r = File(dir, "${id}_result.jpg").also { f -> f.outputStream().use { result.compress(Bitmap.CompressFormat.JPEG, 92, it) } }
-        val c = Creation(id, template.id, ratio, o.absolutePath, r.absolutePath, System.currentTimeMillis(), jobId)
-        saveCreations(listOf(c) + existing)
+        val c = Creation(id, template.id, ratio, o.absolutePath, r.absolutePath, System.currentTimeMillis(), jobId, userId)
+        saveCreations(listOf(c) + readCreations())
         c
     }
 
     suspend fun loadBitmap(path: String): Bitmap? = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(path) }
 
-    /** Removes every saved creation and its files (after the account is deleted). */
-    suspend fun clearCreations() = withContext(Dispatchers.IO) {
-        dir.listFiles()?.forEach { it.delete() }
-        prefs.edit().remove("creations").apply()
+    /** Removes [userId]'s saved creations and their files (after the account is deleted). */
+    suspend fun clearCreations(userId: String) = withContext(Dispatchers.IO) {
+        val (gone, kept) = readCreations().partition { (it.userId ?: userId) == userId }
+        gone.forEach { File(it.originalPath).delete(); File(it.resultPath).delete() }
+        saveCreations(kept)
     }
 
     fun clearSession() {
