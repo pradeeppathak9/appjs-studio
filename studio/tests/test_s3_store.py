@@ -1,4 +1,4 @@
-"""S3AssetStore against moto's S3 server (a local stand-in for Google / R2 / S3; no network, no keys)."""
+"""S3AssetStore against moto's S3 server (a local stand-in for R2 / S3; no network, no keys)."""
 
 from urllib.parse import parse_qs, urlparse
 
@@ -198,3 +198,14 @@ async def test_upload_data_dir_copies_once_and_keeps_the_local_files(store, tmp_
     assert local.local_path("inputs/job-u/photo.jpg").is_file()
     again = upload_data_dir(store, root, say=quiet)
     assert (again.uploaded, again.skipped) == (0, 3)
+
+
+@respx.mock
+@pytest.mark.parametrize(("status", "passes"), [(400, True), (403, True), (200, False)])
+async def test_check_bucket_wants_unsigned_requests_refused(store, status, passes):
+    respx.get(url__regex=r"/inputs/check-[^?]+$").respond(status)
+    respx.route().pass_through()
+    lines: list[str] = []
+    assert await check_bucket(store, say=lines.append) is passes
+    failed = [line for line in lines if line.startswith("FAIL")]
+    assert len(failed) == (0 if passes else 1) and all("not a refusal" in line for line in failed)

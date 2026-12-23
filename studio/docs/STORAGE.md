@@ -10,7 +10,7 @@ Studio keeps three kinds of files, under the same keys in either store:
 | `tmp/` | downloads still in progress, a job's input copies for providers | always local, `DATA_DIR/tmp` |
 
 `ASSET_STORE=local` (the default) keeps everything under `DATA_DIR`. `ASSET_STORE=s3` puts the first
-three in a bucket (Google Cloud Storage, Cloudflare R2, AWS S3, MinIO, ...) and keeps only `tmp/` on disk.
+three in a bucket (Cloudflare R2, Backblaze B2, AWS S3, MinIO, ...) and keeps only `tmp/` on disk.
 Code: `studio/storage/` (`local.py`, `s3.py`, `make_store` in `__init__.py`; `tools.py` is the
 `studio storage` commands).
 
@@ -38,48 +38,60 @@ Clients:
   CORS preflight to the bucket for the other headers. **The bucket needs a CORS rule** (below), or the
   images fail to load in the web app. Check this on staging before switching production.
 
-## Setting up Google Cloud Storage
+## Setting up Cloudflare R2
 
-Studio talks to Google Cloud Storage through its S3-compatible XML API, signed in with an HMAC key of a
-service account. Studio never creates buckets or keys; `scripts/setup_gcs.sh` does, once. Run it in
-[Cloud Shell](https://shell.cloud.google.com) as an owner of the project:
+Done by hand in the Cloudflare dashboard (Studio never creates buckets or keys):
 
-```bash
-PROJECT=<project id> ORIGIN=https://<RESTYLE_DOMAIN> bash setup_gcs.sh
-```
+1. Storage & databases → R2 → Overview. The first time, complete the R2 checkout.
+2. Create bucket: name `appjs-studio`, location hint Asia-Pacific, default storage class Standard. Don't
+   pick a jurisdiction. Leave the public development URL and custom domains off, so the bucket stays private.
+3. Bucket → Settings → CORS policy → Add CORS policy → JSON (for restyle-web; use your real RESTYLE_DOMAIN,
+   `https://restyle.appjs.tech` in production, without a slash at the end):
 
-It makes, and can be run again to update:
-- a private bucket, `<project id>-studio`, in Mumbai (`asia-south1`, the region nearest to production's
-  droplet in Bangalore). Deleted files can be restored for 7 days (soft delete);
-- the CORS rule restyle-web needs, for `ORIGIN` only. While testing restyle-web locally against the
-  bucket, use a second bucket (`BUCKET=... ORIGIN=http://localhost:5180`);
-- the lifecycle rule below;
-- a service account, `studio-storage`, that can read and write files in this bucket only, and its key.
+   ```json
+   [
+     {
+       "AllowedOrigins": ["https://<RESTYLE_DOMAIN>"],
+       "AllowedMethods": ["GET", "HEAD"],
+       "AllowedHeaders": ["x-app-key", "x-device-id", "accept", "authorization"],
+       "MaxAgeSeconds": 3600
+     }
+   ]
+   ```
 
-It prints the settings for Studio's `.env` (on the server: `studio/deploy/.env`; never commit it):
+   Add `http://localhost:5180` while testing restyle-web locally against the bucket.
+4. Bucket → Settings → Object lifecycle rules: the rule under "Lifecycle" below.
+5. R2 → Overview → Account Details → API Tokens → Manage → Create Account API token: **Object Read &
+   Write**, applied to that bucket only. The next page shows the Access Key ID, the Secret Access Key (only
+   this once) and the S3 endpoint.
+6. In Studio's `.env` (on the server: `studio/deploy/.env`; never commit it):
 
-```bash
-ASSET_STORE=local            # s3 when you switch, see below
-S3_BUCKET=<project id>-studio
-S3_ENDPOINT_URL=https://storage.googleapis.com
-S3_REGION=auto
-S3_ACCESS_KEY_ID=GOOG1...
-S3_SECRET_ACCESS_KEY=...
-# S3_URL_EXPIRY_S=3600
-```
+   ```bash
+   ASSET_STORE=local            # s3 when you switch, see below
+   S3_BUCKET=appjs-studio
+   S3_ENDPOINT_URL=https://<account id>.r2.cloudflarestorage.com   # without the bucket name
+   S3_REGION=auto
+   S3_ACCESS_KEY_ID=...
+   S3_SECRET_ACCESS_KEY=...
+   # S3_PUBLIC_BASE_URL=https://img.<your domain>
+   # S3_URL_EXPIRY_S=3600
+   ```
 
-Both the api and the worker need these (in prod they share `.env`). Keep the `./data` volume: `tmp/`
-is still there.
+   Both the api and the worker need these (in prod they share `.env`). Keep the `./data` volume: `tmp/`
+   is still there.
+7. Optional CDN, later: bucket → Settings → Custom domains → connect e.g. `img.<your domain>`, then set
+   `S3_PUBLIC_BASE_URL=https://img.<your domain>`. **A custom domain opens the whole bucket**, input photos
+   included, to anyone who has or guesses a key (keys contain random UUIDs); see the trade-off above.
 
-Google bills by use: about $0.02 per GB stored a month, and $0.12 per GB downloaded by users in Asia
-(checked December 2026, [pricing](https://cloud.google.com/storage/pricing)). Every image a user opens is
-a download, so that is the number to watch.
+Downloads from R2 are free. Storage is $0.0185 per GB a month after the first 10 GB, and requests are free
+up to 1 million writes and 10 million reads a month (checked December 2026,
+[pricing](https://developers.cloudflare.com/r2/pricing/)).
 
 `s3.py` lists with ListObjects and deletes files one by one, instead of ListObjectsV2 and the batch call,
 because S3-compatible stores differ on those two.
 
-Other providers: Cloudflare R2 → `S3_ENDPOINT_URL=https://<account id>.r2.cloudflarestorage.com`,
-`S3_REGION=auto`; AWS S3 → leave `S3_ENDPOINT_URL` unset and set `S3_REGION=ap-south-1`; MinIO → its URL.
+Other providers: AWS S3 → leave `S3_ENDPOINT_URL` unset and set `S3_REGION=ap-south-1`; Backblaze B2 →
+`S3_ENDPOINT_URL=https://s3.<region>.backblazeb2.com`, `S3_REGION=<region>`; MinIO → its URL.
 
 ## Moving from `data/` to the bucket
 
@@ -109,26 +121,35 @@ dc run --rm --no-deps api studio storage upload
    Don't run `upload` again after step 4: it would put such files back.
 
 Database rows store keys (`assets.path`, `job_inputs.path`, `uploads.path`), not full paths, so
-nothing in Postgres changes. To go back: copy the bucket into `./data` with
-`gcloud storage rsync --recursive gs://<bucket> ./data` (files owned by 10001:10001), set
-`ASSET_STORE=local` and run `dc up -d api worker`.
+nothing in Postgres changes. To go back: copy the bucket into `./data` with [rclone](https://rclone.org)
+(a remote of type `s3`, provider `Cloudflare`, with the keys and endpoint above, then
+`rclone copy r2:appjs-studio ./data`; files owned by 10001:10001), set `ASSET_STORE=local` and run
+`dc up -d api worker`.
 
 ## Backups
 
 `fab backup` dumps the database and `./data`; once on a bucket the files are no longer in that backup.
-A file deleted by mistake can be restored for 7 days (`gcloud storage restore`). For more than that, copy
-`assets/` and `uploads/` to another bucket from time to time with `gcloud storage rsync`; leave out
-`inputs/`, or the copy keeps users' photos past the 30 days below.
+R2 stores files durably, but a delete is final. Copy `assets/` and `uploads/` somewhere else from time to
+time, e.g. with `rclone sync`; leave out `inputs/`, or the copy keeps users' photos past the 30 days below.
 
 ## Lifecycle: deleting old input photos
 
 Input photos are only needed while a job runs (and for "My creations" to show what was sent). A rule
 that deletes `inputs/` after **30 days** (decided 2026-11-26) limits how long users' faces are kept:
 
-`scripts/setup_gcs.sh` sets it: delete files under `inputs/` at 30 days, and drop unfinished multipart
-uploads after a day. Soft delete keeps a deleted file restorable for 7 more days, so a photo is gone for
-good 37 days after it was sent. To see the rules:
-`gcloud storage buckets describe gs://<bucket> --format="json(lifecycle_config,cors_config,soft_delete_policy)"`.
+R2 → bucket → Settings → Object lifecycle rules → Add rule: name `expire-inputs`, prefix `inputs/`,
+action "Delete uploaded objects after **30** days". Or with any S3 API client:
+
+```json
+{
+  "Rules": [
+    {"ID": "expire-inputs", "Status": "Enabled", "Filter": {"Prefix": "inputs/"},
+     "Expiration": {"Days": 30}},
+    {"ID": "abort-multipart", "Status": "Enabled", "Filter": {"Prefix": ""},
+     "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 1}}
+  ]
+}
+```
 
 Files copied from `./data` count as new on the day they are copied.
 

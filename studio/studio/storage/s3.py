@@ -1,4 +1,4 @@
-"""Assets in an S3-compatible bucket (Google Cloud Storage, Cloudflare R2, AWS S3, MinIO).
+"""Assets in an S3-compatible bucket (Cloudflare R2, Backblaze B2, AWS S3, MinIO).
 
 Same keys as LocalAssetStore (assets/, inputs/, uploads/). The bucket stays private: clients are
 redirected to presigned GET URLs, or to S3_PUBLIC_BASE_URL/<key> for assets and uploads when a CDN
