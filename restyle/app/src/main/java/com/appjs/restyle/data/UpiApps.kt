@@ -10,8 +10,10 @@ import com.razorpay.RzpUpiSupportedAppsCallback
 /** A UPI app on this phone. [ready]: it takes UPI Autopay requests now; otherwise it must be opened and set up first. */
 data class UpiApp(val label: String, val packageName: String, val ready: Boolean)
 
-/** The UPI apps to offer when paying, best known first. */
+/** The UPI apps to offer when paying: at most [MAX], ready ones first, then best known first. */
 object UpiApps {
+    private const val MAX = 3
+
     /**
      * Listed by package name (declared in the manifest's `<queries>`) even when not ready: an app without
      * a linked bank account doesn't answer `upi://mandate`, so Razorpay's SDK can't see it.
@@ -32,7 +34,7 @@ object UpiApps {
         }
         val others = autopay.filter { it.packageName !in names }
             .map { UpiApp(it.appName ?: it.packageName, it.packageName, ready = true) }
-        return (common + others).sortedByDescending { it.ready }
+        return (common + others).sortedByDescending { it.ready }.take(MAX)
     }
 
     /** Apps that answer `upi://mandate`, as Razorpay's SDK sees them. It calls back before returning. */

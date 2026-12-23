@@ -64,13 +64,15 @@ import com.appjs.restyle.ui.theme.RIcons
 
 /**
  * Shown when the user taps a style they can't afford (or asks for credits).
- * [forTemplate] is the style that sent them here, if any.
+ * [forTemplate] is the style that sent them here, if any. [payNow]: they already tapped Start trial or
+ * Subscribe for [planSlug], so a UPI build opens the list of UPI apps right away.
  */
 @Composable
 fun SubscribeScreen(
     vm: AppViewModel,
     forTemplate: StyleTemplate?,
     planSlug: String? = null,
+    payNow: Boolean = false,
     onClose: () -> Unit,
     onSubscribed: () -> Unit,
 ) {
@@ -78,18 +80,28 @@ fun SubscribeScreen(
     var selectedSlug by rememberSaveable { mutableStateOf(planSlug) }
     val selected: Plan? = vm.plans.firstOrNull { it.slug == selectedSlug }
         ?: vm.plans.firstOrNull { it.badge != null } ?: vm.plans.firstOrNull()
+    val canBuy = vm.paymentsEnabled && !vm.hasRenewingPlan
+    var pickingUpiApp by rememberSaveable { mutableStateOf(false) }
+    var payNowDone by rememberSaveable { mutableStateOf(false) }
+    // UPI build: pick the UPI app that takes the payment
+    fun pickUpiApp() {
+        if (vm.paying || !vm.payerDetailsReady()) return
+        vm.clearNotice()
+        vm.checkUpi()
+        pickingUpiApp = true
+    }
     LaunchedEffect(Unit) {
         vm.clearError()
         vm.clearNotice()
+        if (payNow && !payNowDone && vm.upiDirect && canBuy) pickUpiApp()
+        payNowDone = true
     }
-    val canBuy = vm.paymentsEnabled && !vm.hasRenewingPlan
     if (vm.upiDirect) {
         LifecycleResumeEffect(Unit) {
             vm.checkUpi()
             onPauseOrDispose {}
         }
     }
-    var pickingUpiApp by rememberSaveable { mutableStateOf(false) }
 
     Column(
         Modifier
@@ -194,12 +206,7 @@ fun SubscribeScreen(
                     val activity = context.findActivity()
                     when {
                         selected == null || activity == null -> Unit
-                        // UPI build: first pick the UPI app that takes the payment
-                        vm.upiDirect -> if (vm.payerDetailsReady()) {
-                            vm.clearNotice()
-                            vm.checkUpi()
-                            pickingUpiApp = true
-                        }
+                        vm.upiDirect -> pickUpiApp()
                         else -> vm.subscribe(activity, selected, onDone = onSubscribed)
                     }
                 },
