@@ -7,35 +7,54 @@ import com.razorpay.ApplicationDetails
 import com.razorpay.BaseRazorpay
 import com.razorpay.RzpUpiSupportedAppsCallback
 
-/** A UPI app on this phone. [ready]: it takes UPI Autopay requests now; otherwise it must be opened and set up first. */
-data class UpiApp(val label: String, val packageName: String, val ready: Boolean)
+/** A UPI app on this phone. */
+data class UpiApp(val label: String, val packageName: String)
 
-/** The UPI apps to offer when paying: at most [MAX], ready ones first, then best known first. */
+/** The UPI apps to offer when paying: at most [MAX], best known first. */
 object UpiApps {
     private const val MAX = 3
+    private const val MANDATE = "upi://mandate"
+
+    /** [mandateLink]: the app's own address for an autopay request, used in place of [MANDATE]. */
+    private class Known(val packageName: String, val label: String, val mandateLink: String?)
 
     /**
-     * Listed by package name (declared in the manifest's `<queries>`) even when not ready: an app without
-     * a linked bank account doesn't answer `upi://mandate`, so Razorpay's SDK can't see it.
+     * An app without a linked bank account switches off `upi://mandate` but still takes its own link and
+     * walks the payer through linking one. (The packages are declared in the manifest's `<queries>`.)
      */
     private val known = listOf(
-        "com.phonepe.app" to "PhonePe",
-        "com.google.android.apps.nbu.paisa.user" to "Google Pay",
-        "net.one97.paytm" to "Paytm",
-        "in.org.npci.upiapp" to "BHIM",
+        Known("com.phonepe.app", "PhonePe", "phonepe://mandate"),
+        Known("com.google.android.apps.nbu.paisa.user", "Google Pay", "gpay://upi/mandate"),
+        Known("net.one97.paytm", "Paytm", "paytmmp://mandate"),
+        Known("in.org.npci.upiapp", "BHIM", null),
     )
 
     fun find(context: Context): List<UpiApp> {
         val autopay = autopayApps(context)
-        val names = known.toMap()
-        val common = known.mapNotNull { (pkg, label) ->
-            val ready = autopay.any { it.packageName == pkg }
-            if (ready || context.packageManager.getLaunchIntentForPackage(pkg) != null) UpiApp(label, pkg, ready) else null
-        }
-        val others = autopay.filter { it.packageName !in names }
-            .map { UpiApp(it.appName ?: it.packageName, it.packageName, ready = true) }
-        return (common + others).sortedByDescending { it.ready }.take(MAX)
+        val common = known.filter { k ->
+            autopay.any { it.packageName == k.packageName } || k.mandateLink != null && opens(context, link(k.mandateLink, k.packageName))
+        }.map { UpiApp(it.label, it.packageName) }
+        val others = autopay.filter { a -> known.none { it.packageName == a.packageName } }
+            .map { UpiApp(it.appName ?: it.packageName, it.packageName) }
+        return (common + others).take(MAX)
     }
+
+    /**
+     * What opens [app] on the autopay request [url] from Razorpay: `upi://mandate` where the app takes it,
+     * else the same request on the app's own link. Null when [url] isn't such a request or nothing opens it.
+     */
+    fun mandateIntent(context: Context, app: UpiApp, url: String): Intent? {
+        if (!url.startsWith("$MANDATE?")) return null
+        val own = known.firstOrNull { it.packageName == app.packageName }?.mandateLink
+        return listOfNotNull(url, own?.let { it + url.removePrefix(MANDATE) })
+            .map { link(it, app.packageName) }
+            .firstOrNull { opens(context, it) }
+    }
+
+    private fun link(url: String, packageName: String) =
+        Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(packageName)
+
+    private fun opens(context: Context, intent: Intent) = intent.resolveActivity(context.packageManager) != null
 
     /** Apps that answer `upi://mandate`, as Razorpay's SDK sees them. It calls back before returning. */
     private fun autopayApps(context: Context): List<ApplicationDetails> {
@@ -51,11 +70,6 @@ object UpiApps {
             )
         }.onFailure { android.util.Log.w("Restyle", "couldn't list UPI apps", it) }
         return found
-    }
-
-    fun open(context: Context, app: UpiApp) {
-        val intent = context.packageManager.getLaunchIntentForPackage(app.packageName) ?: return
-        runCatching { context.startActivity(intent) }
     }
 
     /** For a phone with none of them: look for one on the Play Store. */

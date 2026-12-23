@@ -50,8 +50,8 @@ import com.google.android.gms.auth.api.identity.GetPhoneNumberHintIntentRequest
 import com.google.android.gms.auth.api.identity.Identity
 
 /**
- * The UPI apps on this phone, after tapping Start trial / Subscribe in an upiDirect build. A ready app
- * goes to [onPay], after asking for the email / mobile Razorpay needs if the account lacks them; one without a linked bank account is opened so the payer can set it up. [amount] is
+ * The UPI apps on this phone, after tapping Start trial / Subscribe in an upiDirect build. The one
+ * picked goes to [onPay], after asking for the email / mobile Razorpay needs if the account lacks them. [amount] is
  * what is charged now, [terms] what follows.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -79,7 +79,6 @@ fun UpiPicker(vm: AppViewModel, amount: String, terms: String, onPay: (UpiApp) -
             }
             .addOnFailureListener { android.util.Log.i("Restyle", "no phone number to suggest", it) }
     }
-    val recommended = apps.firstOrNull { it.ready }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -109,22 +108,17 @@ fun UpiPicker(vm: AppViewModel, amount: String, terms: String, onPay: (UpiApp) -
                 return@Column
             }
             Text(terms, fontSize = 14.sp, lineHeight = 20.sp, color = RColors.Muted)
-            if (recommended == null) {
+            if (apps.isEmpty()) {
                 Text(
-                    if (apps.isEmpty()) {
-                        "There's no UPI app on this phone. Install one, link your bank account, then come back."
-                    } else {
-                        "UPI isn't set up on this phone yet. Open an app, link your bank account, then come back."
-                    },
+                    "There's no UPI app on this phone. Install one, link your bank account, then come back.",
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
                     color = RColors.Error,
                 )
             }
             apps.forEach { app ->
-                AppRow(app, app == recommended) {
+                AppRow(app, recommended = app == apps.first()) {
                     when {
-                        !app.ready -> UpiApps.open(context, app)
                         vm.payerDetailsMissing -> {
                             picked = app
                             if (vm.needPhone) askNumber()
@@ -154,15 +148,8 @@ private fun AppRow(app: UpiApp, recommended: Boolean, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         icon?.let { Image(it, null, Modifier.size(36.dp).clip(RoundedCornerShape(9.dp))) }
-        Column(Modifier.weight(1f)) {
-            Text(app.label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            if (!app.ready) Text("Link a bank account first", fontSize = 13.sp, color = RColors.Muted)
-        }
-        if (recommended) {
-            Pill("Recommended", RColors.Brand, Color.White, height = 24.dp, fontSize = 11)
-        } else if (!app.ready) {
-            Text("Open", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = RColors.BrandDark)
-        }
+        Text(app.label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        if (recommended) Pill("Recommended", RColors.Brand, Color.White, height = 24.dp, fontSize = 11)
     }
 }
 

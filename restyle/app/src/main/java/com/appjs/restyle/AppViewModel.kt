@@ -136,11 +136,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var razorpayPicked by mutableStateOf(false)
     /** "upi" (UPI Autopay) or "card". */
     var payMethod by mutableStateOf("upi")
-    /** UPI apps on this phone, ready ones first: the payer picks one to pay in ([upiDirect]). */
+    /** UPI apps on this phone: the payer picks one to pay in ([upiDirect]). */
     var upiApps by mutableStateOf<List<UpiApp>>(emptyList())
         private set
 
-    /** Look for UPI apps again: one can be installed or set up while Restyle is in the background. */
+    /** Look for UPI apps again: one can be installed while Restyle is in the background. */
     fun checkUpi() {
         upiApps = UpiApps.find(getApplication())
     }
@@ -693,7 +693,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             var outcome = CheckoutOutcome.NotStarted
             if (upiApp != null) {
                 notice = "Opening ${upiApp.label}. Approve the autopay there, then come back here."
-                outcome = RazorpayCheckout.openUpiApp(activity, rzp, upiApp.packageName)
+                outcome = RazorpayCheckout.openUpiApp(activity, rzp, upiApp)
                 notice = null
             }
             if (outcome == CheckoutOutcome.NotStarted) {
@@ -717,6 +717,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 latest.status == "failed" -> error = latest.error?.replaceFirstChar { it.uppercase() }
                     ?: "The payment didn't go through."
+                upiApp != null && outcome != CheckoutOutcome.Authorised ->
+                    notice = "Autopay isn't set up yet. Tap the button to try again. " +
+                        "If you did approve it, your plan appears here in a minute."
                 outcome == CheckoutOutcome.Authorised ->
                     notice = "We're confirming your payment. Your plan and credits appear here in a minute."
                 outcome == CheckoutOutcome.Unknown ->
