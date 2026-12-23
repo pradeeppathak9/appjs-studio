@@ -10,7 +10,7 @@ Studio keeps three kinds of files, under the same keys in either store:
 | `tmp/` | downloads still in progress, a job's input copies for providers | always local, `DATA_DIR/tmp` |
 
 `ASSET_STORE=local` (the default) keeps everything under `DATA_DIR`. `ASSET_STORE=s3` puts the first
-three in a bucket (DigitalOcean Spaces, Cloudflare R2, AWS S3, MinIO, ...) and keeps only `tmp/` on disk.
+three in a bucket (Google Cloud Storage, Cloudflare R2, AWS S3, MinIO, ...) and keeps only `tmp/` on disk.
 Code: `studio/storage/` (`local.py`, `s3.py`, `make_store` in `__init__.py`; `tools.py` is the
 `studio storage` commands).
 
@@ -38,41 +38,45 @@ Clients:
   CORS preflight to the bucket for the other headers. **The bucket needs a CORS rule** (below), or the
   images fail to load in the web app. Check this on staging before switching production.
 
-## Setting up DigitalOcean Spaces
+## Setting up Google Cloud Storage
 
-Done by hand in the DigitalOcean control panel (Studio never creates buckets or keys). Production's
-droplet is in Bangalore (`blr1`), so the bucket goes there too. Spaces is $5 a month for the account,
-with 250 GiB stored and 1 TiB of transfer included (checked December 2026).
+Studio talks to Google Cloud Storage through its S3-compatible XML API, signed in with an HMAC key of a
+service account. Studio never creates buckets or keys; `scripts/setup_gcs.sh` does, once. Run it in
+[Cloud Shell](https://shell.cloud.google.com) as an owner of the project:
 
-1. Spaces Object Storage → Create bucket: datacenter **BLR1**, standard storage, a name such as
-   `appjs-studio` (no dots). Keep **File Listing** restricted and the CDN off: presigned URLs aren't
-   cached by it and would count bandwidth twice.
-2. Spaces Object Storage → Access Keys → Create Access Key → **Limited access**, only that bucket,
-   **Read/Write/Delete**. The secret is shown once.
-3. Bucket → Settings → CORS Configurations → Add, for restyle-web:
-   - Origin: `https://<RESTYLE_DOMAIN>` (production: `https://restyle.appjs.tech`)
-   - Allowed methods: `GET`, `HEAD`
-   - Allowed headers, one per entry: `x-app-key`, `x-device-id`, `accept`, `authorization`
-   - Access control max age: `3600`
+```bash
+PROJECT=<project id> ORIGIN=https://<RESTYLE_DOMAIN> bash setup_gcs.sh
+```
 
-   Add `http://localhost:5180` the same way while testing restyle-web locally against the bucket.
-4. In Studio's `.env` (on the server: `studio/deploy/.env`; never commit it):
+It makes, and can be run again to update:
+- a private bucket, `<project id>-studio`, in Mumbai (`asia-south1`, the region nearest to production's
+  droplet in Bangalore). Deleted files can be restored for 7 days (soft delete);
+- the CORS rule restyle-web needs, for `ORIGIN` only. While testing restyle-web locally against the
+  bucket, use a second bucket (`BUCKET=... ORIGIN=http://localhost:5180`);
+- the lifecycle rule below;
+- a service account, `studio-storage`, that can read and write files in this bucket only, and its key.
 
-   ```bash
-   ASSET_STORE=local            # s3 when you switch, see below
-   S3_BUCKET=appjs-studio
-   S3_ENDPOINT_URL=https://blr1.digitaloceanspaces.com   # the region's endpoint, without the bucket name
-   S3_REGION=blr1
-   S3_ACCESS_KEY_ID=...
-   S3_SECRET_ACCESS_KEY=...
-   # S3_URL_EXPIRY_S=3600
-   ```
+It prints the settings for Studio's `.env` (on the server: `studio/deploy/.env`; never commit it):
 
-   Both the api and the worker need these (in prod they share `.env`). Keep the `./data` volume: `tmp/`
-   is still there.
+```bash
+ASSET_STORE=local            # s3 when you switch, see below
+S3_BUCKET=<project id>-studio
+S3_ENDPOINT_URL=https://storage.googleapis.com
+S3_REGION=auto
+S3_ACCESS_KEY_ID=GOOG1...
+S3_SECRET_ACCESS_KEY=...
+# S3_URL_EXPIRY_S=3600
+```
 
-Two Spaces limits shaped `s3.py`: ListObjectsV2 can't paginate there, so it lists with ListObjects, and
-it deletes files one by one instead of with the batch call, whose checksum rules differ between stores.
+Both the api and the worker need these (in prod they share `.env`). Keep the `./data` volume: `tmp/`
+is still there.
+
+Google bills by use: about $0.02 per GB stored a month, and $0.12 per GB downloaded by users in Asia
+(checked December 2026, [pricing](https://cloud.google.com/storage/pricing)). Every image a user opens is
+a download, so that is the number to watch.
+
+`s3.py` lists with ListObjects and deletes files one by one, instead of ListObjectsV2 and the batch call,
+because S3-compatible stores differ on those two.
 
 Other providers: Cloudflare R2 → `S3_ENDPOINT_URL=https://<account id>.r2.cloudflarestorage.com`,
 `S3_REGION=auto`; AWS S3 → leave `S3_ENDPOINT_URL` unset and set `S3_REGION=ap-south-1`; MinIO → its URL.
@@ -106,42 +110,25 @@ dc run --rm --no-deps api studio storage upload
 
 Database rows store keys (`assets.path`, `job_inputs.path`, `uploads.path`), not full paths, so
 nothing in Postgres changes. To go back: copy the bucket into `./data` with
-[rclone](https://rclone.org) (`rclone copy spaces:appjs-studio ./data`, files owned by 10001:10001),
-set `ASSET_STORE=local` and run `dc up -d api worker`.
+`gcloud storage rsync --recursive gs://<bucket> ./data` (files owned by 10001:10001), set
+`ASSET_STORE=local` and run `dc up -d api worker`.
 
 ## Backups
 
 `fab backup` dumps the database and `./data`; once on a bucket the files are no longer in that backup.
-Spaces has no built-in backups, and deletes are final. Copy `assets/` and `uploads/` somewhere else
-from time to time, e.g. with `rclone sync`; leave out `inputs/`, or the copy keeps users' photos past
-the 30 days below.
+A file deleted by mistake can be restored for 7 days (`gcloud storage restore`). For more than that, copy
+`assets/` and `uploads/` to another bucket from time to time with `gcloud storage rsync`; leave out
+`inputs/`, or the copy keeps users' photos past the 30 days below.
 
 ## Lifecycle: deleting old input photos
 
 Input photos are only needed while a job runs (and for "My creations" to show what was sent). A rule
 that deletes `inputs/` after **30 days** (decided 2026-11-26) limits how long users' faces are kept:
 
-Spaces takes lifecycle rules through the S3 API, with a **full access** key (Studio's limited key can't
-change bucket settings). Save this as `lifecycle.json`:
-
-```json
-{
-  "Rules": [
-    {"ID": "expire-inputs", "Status": "Enabled", "Filter": {"Prefix": "inputs/"},
-     "Expiration": {"Days": 30}},
-    {"ID": "abort-multipart", "Status": "Enabled", "Filter": {"Prefix": ""},
-     "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 1}}
-  ]
-}
-```
-
-```bash
-export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...   # a full access key; delete it afterwards
-aws --endpoint-url https://blr1.digitaloceanspaces.com --region blr1 s3api \
-  put-bucket-lifecycle-configuration --bucket appjs-studio --lifecycle-configuration file://lifecycle.json
-aws --endpoint-url https://blr1.digitaloceanspaces.com --region blr1 s3api \
-  get-bucket-lifecycle-configuration --bucket appjs-studio   # check that it was saved
-```
+`scripts/setup_gcs.sh` sets it: delete files under `inputs/` at 30 days, and drop unfinished multipart
+uploads after a day. Soft delete keeps a deleted file restorable for 7 more days, so a photo is gone for
+good 37 days after it was sent. To see the rules:
+`gcloud storage buckets describe gs://<bucket> --format="json(lifecycle_config,cors_config,soft_delete_policy)"`.
 
 Files copied from `./data` count as new on the day they are copied.
 

@@ -1,4 +1,4 @@
-"""Assets in an S3-compatible bucket (DigitalOcean Spaces, Cloudflare R2, AWS S3, MinIO).
+"""Assets in an S3-compatible bucket (Google Cloud Storage, Cloudflare R2, AWS S3, MinIO).
 
 Same keys as LocalAssetStore (assets/, inputs/, uploads/). The bucket stays private: clients are
 redirected to presigned GET URLs, or to S3_PUBLIC_BASE_URL/<key> for assets and uploads when a CDN
@@ -135,7 +135,7 @@ class S3AssetStore:
             self.client.delete_object(Bucket=self.bucket, Key=key)
 
     def _delete_prefix(self, prefix: str) -> None:
-        # ListObjects, not V2: DigitalOcean Spaces doesn't support V2 pagination
+        # ListObjects, not V2: every S3-compatible store pages through it
         keys: list[str] = []
         for page in self.client.get_paginator("list_objects").paginate(Bucket=self.bucket, Prefix=prefix):
             keys += [o["Key"] for o in page.get("Contents", [])]

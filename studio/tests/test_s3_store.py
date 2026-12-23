@@ -1,4 +1,4 @@
-"""S3AssetStore against moto's S3 server (a local stand-in for Spaces / R2 / S3; no network, no keys)."""
+"""S3AssetStore against moto's S3 server (a local stand-in for Google / R2 / S3; no network, no keys)."""
 
 from urllib.parse import parse_qs, urlparse
 
@@ -124,7 +124,6 @@ def test_make_store_picks_the_configured_store(tmp_path, s3_server):
 
 
 async def test_deleting_works_past_one_page_without_v2_listing_or_batch_deletes(store):
-    # DigitalOcean Spaces doesn't paginate ListObjectsV2
     for i in range(5):
         await store.put("job-p", f"1-{i}", b"x", "png")
     calls = []
