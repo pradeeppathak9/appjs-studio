@@ -85,7 +85,8 @@ fun SubscribeScreen(
     var payNowDone by rememberSaveable { mutableStateOf(false) }
     // UPI build: pick the UPI app that takes the payment
     fun pickUpiApp() {
-        if (vm.paying || !vm.payerDetailsReady()) return
+        if (vm.paying) return
+        vm.clearError()
         vm.clearNotice()
         vm.checkUpi()
         pickingUpiApp = true
@@ -243,7 +244,7 @@ fun SubscribeScreen(
     if (pickingUpiApp && selected != null) {
         val trial = vm.startsTrial(selected)
         UpiPicker(
-            apps = vm.upiApps,
+            vm,
             amount = if (trial) selected.trialPrice else selected.price,
             terms = if (trial) TrialText.note(selected) else "Renews every ${selected.period}. Cancel anytime from your profile.",
             onPay = { app ->
@@ -300,40 +301,39 @@ private fun Benefit(text: String) {
     }
 }
 
-/** UPI Autopay or card (UPI only in a [AppViewModel.upiDirect] build), plus the email / mobile Razorpay needs when the account has none. */
+/** UPI Autopay or card, plus the email / mobile Razorpay needs when the account has none. */
 @Composable
 private fun PayDetails(vm: AppViewModel, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (vm.upiDirect) {
-            Text(
-                "Pay with UPI Autopay. You pick your UPI app next.",
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-                color = RColors.Ink2,
-            )
-        } else {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .background(RColors.Field, RoundedCornerShape(14.dp))
-                    .padding(4.dp)
-                    .selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                listOf("upi" to "UPI Autopay", "card" to "Card").forEach { (method, label) ->
-                    val on = vm.payMethod == method
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (on) Color.White else Color.Transparent)
-                            .selectable(selected = on, role = Role.RadioButton, onClick = { vm.payMethod = method })
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { Text(label, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
-                }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(RColors.Field, RoundedCornerShape(14.dp))
+                .padding(4.dp)
+                .selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            listOf("upi" to "UPI Autopay", "card" to "Card").forEach { (method, label) ->
+                val on = vm.payMethod == method
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (on) Color.White else Color.Transparent)
+                        .selectable(selected = on, role = Role.RadioButton, onClick = { vm.payMethod = method })
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(label, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
             }
         }
+        PayerFields(vm)
+    }
+}
+
+/** The email / mobile Razorpay needs when the account has none. */
+@Composable
+internal fun PayerFields(vm: AppViewModel) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (vm.needEmail) {
             PayerField(
                 value = vm.payerEmail,

@@ -127,8 +127,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val paymentsEnabled get() = playEnabled || upiDirect
     /** A paid plan that will renew: nothing to buy, cancel from the profile. */
     val hasRenewingPlan get() = subscriptionProvider in PAID && !cancelAtPeriodEnd
-    /** Razorpay's payment details (method, email, mobile) are asked for on the Subscribe screen. */
-    val showPayDetails get() = razorpayPicked || upiDirect
+    /**
+     * Razorpay's payment details (method, email, mobile) are asked for on the Subscribe screen. An
+     * [upiDirect] build asks for the email / mobile after the UPI app is picked (UpiPicker).
+     */
+    val showPayDetails get() = razorpayPicked
     /** The user picked Razorpay on Play's choice screen but Razorpay needs details the account lacks. */
     private var razorpayPicked by mutableStateOf(false)
     /** "upi" (UPI Autopay) or "card". */
@@ -650,14 +653,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Whether Razorpay has the email and mobile it needs; if not, [error] says what to enter. */
     fun payerDetailsReady(): Boolean {
+        val next = if (upiDirect) "then tap Continue." else "then tap Subscribe again."
         error = when {
-            needEmail && !EMAIL.matches(payerEmail) ->
-                "Enter your email address (Razorpay sends the receipt there), then tap Subscribe again."
-            needPhone && !MOBILE.matches(payerPhone) -> "Enter your 10-digit mobile number, then tap Subscribe again."
+            missingEmail -> "Enter your email address (Razorpay sends the receipt there), $next"
+            missingPhone -> "Enter your 10-digit mobile number, $next"
             else -> null
         }
         return error == null
     }
+    private val missingEmail get() = needEmail && !EMAIL.matches(payerEmail)
+    private val missingPhone get() = needPhone && !MOBILE.matches(payerPhone)
+    /** Something has to be typed before paying (a number typed once is remembered on this phone). */
+    val payerDetailsMissing get() = missingEmail || missingPhone
 
     /**
      * Pay for [p] through Razorpay: straight in [upiApp] when the payer picked one, otherwise (or if that

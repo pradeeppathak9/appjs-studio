@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,7 +21,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
+import com.appjs.restyle.AppViewModel
 import com.appjs.restyle.data.UpiApp
 import com.appjs.restyle.data.UpiApps
 import com.appjs.restyle.ui.components.Pill
@@ -41,13 +46,16 @@ import com.appjs.restyle.ui.theme.RColors
 
 /**
  * The UPI apps on this phone, after tapping Start trial / Subscribe in an upiDirect build. A ready app
- * goes to [onPay]; one without a linked bank account is opened so the payer can set it up. [amount] is
+ * goes to [onPay], after asking for the email / mobile Razorpay needs if the account lacks them; one without a linked bank account is opened so the payer can set it up. [amount] is
  * what is charged now, [terms] what follows.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun UpiPicker(apps: List<UpiApp>, amount: String, terms: String, onPay: (UpiApp) -> Unit, onDismiss: () -> Unit) {
+fun UpiPicker(vm: AppViewModel, amount: String, terms: String, onPay: (UpiApp) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val apps = vm.upiApps
+    // The app picked, while details are still being typed
+    var picked by remember { mutableStateOf<UpiApp?>(null) }
     val recommended = apps.firstOrNull { it.ready }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -57,6 +65,7 @@ fun UpiPicker(apps: List<UpiApp>, amount: String, terms: String, onPay: (UpiApp)
         Column(
             Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 16.dp)
@@ -64,6 +73,18 @@ fun UpiPicker(apps: List<UpiApp>, amount: String, terms: String, onPay: (UpiApp)
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Pay $amount with UPI", style = MaterialTheme.typography.headlineSmall)
+            picked?.let { app ->
+                Text(
+                    "Razorpay needs this to set up autopay in ${app.label}. We'll remember it on this phone.",
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = RColors.Muted,
+                )
+                PayerFields(vm)
+                vm.error?.let { Text(it, fontSize = 13.sp, lineHeight = 19.sp, color = RColors.Error) }
+                PrimaryButton("Continue to ${app.label}", { if (vm.payerDetailsReady()) onPay(app) })
+                return@Column
+            }
             Text(terms, fontSize = 14.sp, lineHeight = 20.sp, color = RColors.Muted)
             if (recommended == null) {
                 Text(
@@ -78,7 +99,13 @@ fun UpiPicker(apps: List<UpiApp>, amount: String, terms: String, onPay: (UpiApp)
                 )
             }
             apps.forEach { app ->
-                AppRow(app, app == recommended) { if (app.ready) onPay(app) else UpiApps.open(context, app) }
+                AppRow(app, app == recommended) {
+                    when {
+                        !app.ready -> UpiApps.open(context, app)
+                        vm.payerDetailsMissing -> picked = app
+                        else -> onPay(app)
+                    }
+                }
             }
             if (apps.isEmpty()) PrimaryButton("Find a UPI app", { UpiApps.findOne(context) })
         }
