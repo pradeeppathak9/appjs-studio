@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -65,7 +66,8 @@ import com.appjs.restyle.ui.theme.RIcons
 /**
  * Shown when the user taps a style they can't afford (or asks for credits).
  * [forTemplate] is the style that sent them here, if any. [payNow]: they already tapped Start trial or
- * Subscribe for [planSlug], so a UPI build opens the list of UPI apps right away.
+ * Subscribe for [planSlug], so a UPI build opens the list of UPI apps right away (once it has the mobile
+ * number Razorpay needs, which is typed above the button).
  */
 @Composable
 fun SubscribeScreen(
@@ -84,12 +86,21 @@ fun SubscribeScreen(
     var pickingUpiApp by rememberSaveable { mutableStateOf(false) }
     var payNowDone by rememberSaveable { mutableStateOf(false) }
     // UPI build: pick the UPI app that takes the payment
-    fun pickUpiApp() {
-        if (vm.paying) return
-        vm.clearError()
+    fun showUpiApps() {
         vm.clearNotice()
         vm.checkUpi()
         pickingUpiApp = true
+    }
+    val suggestNumber = rememberNumberHint { number ->
+        vm.onPayerPhoneChange(number)
+        if (vm.payerDetailsReady()) showUpiApps()
+    }
+    fun pickUpiApp() {
+        when {
+            vm.paying -> Unit
+            vm.payerDetailsReady() -> showUpiApps()
+            vm.needPhone && vm.payerPhone.isEmpty() -> suggestNumber()
+        }
     }
     LaunchedEffect(Unit) {
         vm.clearError()
@@ -195,6 +206,10 @@ fun SubscribeScreen(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             )
         }
+        if (canBuy && selected != null && vm.upiDirect && (vm.needEmail || vm.needPhone)) {
+            PayerFields(vm)
+            Spacer(Modifier.height(12.dp))
+        }
         if (!(vm.paymentsEnabled && vm.hasRenewingPlan)) {
             PrimaryButton(
                 text = when {
@@ -244,7 +259,7 @@ fun SubscribeScreen(
     if (pickingUpiApp && selected != null) {
         val trial = vm.startsTrial(selected)
         UpiPicker(
-            vm,
+            apps = vm.upiApps,
             amount = if (trial) selected.trialPrice else selected.price,
             terms = if (trial) TrialText.note(selected) else "Renews every ${selected.period}. Cancel anytime from your profile.",
             onPay = { app ->
@@ -332,7 +347,7 @@ private fun PayDetails(vm: AppViewModel, modifier: Modifier = Modifier) {
 
 /** The email / mobile Razorpay needs when the account has none. */
 @Composable
-internal fun PayerFields(vm: AppViewModel) {
+private fun PayerFields(vm: AppViewModel) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (vm.needEmail) {
             PayerField(

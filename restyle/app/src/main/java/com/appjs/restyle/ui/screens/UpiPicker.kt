@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,10 +23,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,7 +36,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
-import com.appjs.restyle.AppViewModel
 import com.appjs.restyle.data.UpiApp
 import com.appjs.restyle.data.UpiApps
 import com.appjs.restyle.ui.components.Pill
@@ -51,34 +46,12 @@ import com.google.android.gms.auth.api.identity.Identity
 
 /**
  * The UPI apps on this phone, after tapping Start trial / Subscribe in an upiDirect build. The one
- * picked goes to [onPay], after asking for the email / mobile Razorpay needs if the account lacks them. [amount] is
- * what is charged now, [terms] what follows.
+ * picked goes to [onPay]. [amount] is what is charged now, [terms] what follows.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun UpiPicker(vm: AppViewModel, amount: String, terms: String, onPay: (UpiApp) -> Unit, onDismiss: () -> Unit) {
+fun UpiPicker(apps: List<UpiApp>, amount: String, terms: String, onPay: (UpiApp) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val apps = vm.upiApps
-    // The app picked, while details are still being typed
-    var picked by remember { mutableStateOf<UpiApp?>(null) }
-    // Android's own list of this phone's numbers, so the mobile needn't be typed
-    val numberHint = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        val number = runCatching { Identity.getSignInClient(context).getPhoneNumberFromIntent(result.data) }.getOrNull()
-        val app = picked
-        if (number != null && app != null) {
-            vm.onPayerPhoneChange(number.filter { it.isDigit() }.takeLast(10))
-            if (!vm.payerDetailsMissing) onPay(app)
-        }
-    }
-    fun askNumber() {
-        // With no number to offer (no SIM, no Play services) the field stays there to type in.
-        Identity.getSignInClient(context)
-            .getPhoneNumberHintIntent(GetPhoneNumberHintIntentRequest.builder().build())
-            .addOnSuccessListener { intent ->
-                runCatching { numberHint.launch(IntentSenderRequest.Builder(intent.intentSender).build()) }
-            }
-            .addOnFailureListener { android.util.Log.i("Restyle", "no phone number to suggest", it) }
-    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -87,7 +60,6 @@ fun UpiPicker(vm: AppViewModel, amount: String, terms: String, onPay: (UpiApp) -
         Column(
             Modifier
                 .fillMaxWidth()
-                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 16.dp)
@@ -95,18 +67,6 @@ fun UpiPicker(vm: AppViewModel, amount: String, terms: String, onPay: (UpiApp) -
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Pay $amount with UPI", style = MaterialTheme.typography.headlineSmall)
-            picked?.let { app ->
-                Text(
-                    "Razorpay needs this to set up autopay in ${app.label}. We'll remember it on this phone.",
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    color = RColors.Muted,
-                )
-                PayerFields(vm)
-                vm.error?.let { Text(it, fontSize = 13.sp, lineHeight = 19.sp, color = RColors.Error) }
-                PrimaryButton("Continue to ${app.label}", { if (vm.payerDetailsReady()) onPay(app) })
-                return@Column
-            }
             Text(terms, fontSize = 14.sp, lineHeight = 20.sp, color = RColors.Muted)
             if (apps.isEmpty()) {
                 Text(
@@ -117,15 +77,7 @@ fun UpiPicker(vm: AppViewModel, amount: String, terms: String, onPay: (UpiApp) -
                 )
             }
             apps.forEach { app ->
-                AppRow(app, recommended = app == apps.first()) {
-                    when {
-                        vm.payerDetailsMissing -> {
-                            picked = app
-                            if (vm.needPhone) askNumber()
-                        }
-                        else -> onPay(app)
-                    }
-                }
+                AppRow(app, recommended = app == apps.first()) { onPay(app) }
             }
             if (apps.isEmpty()) PrimaryButton("Find a UPI app", { UpiApps.findOne(context) })
         }
@@ -155,3 +107,24 @@ private fun AppRow(app: UpiApp, recommended: Boolean, onClick: () -> Unit) {
 
 private fun appIcon(context: Context, packageName: String): ImageBitmap? =
     runCatching { context.packageManager.getApplicationIcon(packageName).toBitmap(144, 144).asImageBitmap() }.getOrNull()
+
+/**
+ * Android's own list of this phone's numbers, so the mobile needn't be typed: call the result to show it,
+ * [onNumber] gets the 10 digits. Nothing happens when there is no number to offer (no SIM, no Play services).
+ */
+@Composable
+fun rememberNumberHint(onNumber: (String) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val hint = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        runCatching { Identity.getSignInClient(context).getPhoneNumberFromIntent(result.data) }.getOrNull()
+            ?.let { number -> onNumber(number.filter { it.isDigit() }.takeLast(10)) }
+    }
+    return {
+        Identity.getSignInClient(context)
+            .getPhoneNumberHintIntent(GetPhoneNumberHintIntentRequest.builder().build())
+            .addOnSuccessListener { intent ->
+                runCatching { hint.launch(IntentSenderRequest.Builder(intent.intentSender).build()) }
+            }
+            .addOnFailureListener { android.util.Log.i("Restyle", "no phone number to suggest", it) }
+    }
+}
