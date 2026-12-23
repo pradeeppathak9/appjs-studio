@@ -267,24 +267,25 @@ function PlanForm({ app, plan, onDone }: { app: AppDetail; plan: PlanAdmin | nul
             />
           </Group>
         )}
-        {app.google_play_enabled && (
-          <>
-            <Divider />
-            <Group grow align="flex-start">
-              <TextInput
-                label="Google Play product id"
-                description="Play Console → Monetise → Subscriptions"
-                placeholder="restyle_pro"
-                {...form.getInputProps("google_play_product_id")}
-              />
-              <TextInput
-                label="Base plan id"
-                description="The base plan for this billing period"
-                placeholder="monthly"
-                {...form.getInputProps("google_play_base_plan_id")}
-              />
-            </Group>
-          </>
+        <Divider label="Google Play" labelPosition="left" />
+        <Group grow align="flex-start">
+          <TextInput
+            label="Google Play product id"
+            description="Play Console → Monetise → Subscriptions"
+            placeholder="restyle_pro"
+            {...form.getInputProps("google_play_product_id")}
+          />
+          <TextInput
+            label="Base plan id"
+            description="The base plan for this billing period"
+            placeholder="monthly"
+            {...form.getInputProps("google_play_base_plan_id")}
+          />
+        </Group>
+        {!app.google_play_enabled && (
+          <Text size="xs" c="dimmed">
+            Optional. Used once Google Play billing is turned on in the Google Play tab.
+          </Text>
         )}
         <Button type="submit" loading={save.isPending}>
           {plan ? "Save plan" : "Create plan"}
