@@ -127,7 +127,8 @@ val checkReleaseConfig = tasks.register("checkReleaseConfig") {
 }
 tasks.configureEach {
     if (name == "preReleaseBuild") dependsOn(checkReleaseConfig)
-    if (upiDirect && name.startsWith("bundle") && name.endsWith("Release")) {
+    // packageReleaseBundle writes the .aab, so stop before it, not only at bundleRelease
+    if (upiDirect && (name == "packageReleaseBundle" || name == "bundleRelease")) {
         doFirst { throw GradleException("upiDirect is for APKs installed outside Play, not the Play bundle.") }
     }
 }
