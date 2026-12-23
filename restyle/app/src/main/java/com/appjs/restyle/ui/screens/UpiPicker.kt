@@ -1,6 +1,9 @@
 package com.appjs.restyle.ui.screens
 
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,6 +46,8 @@ import com.appjs.restyle.data.UpiApps
 import com.appjs.restyle.ui.components.Pill
 import com.appjs.restyle.ui.components.PrimaryButton
 import com.appjs.restyle.ui.theme.RColors
+import com.google.android.gms.auth.api.identity.GetPhoneNumberHintIntentRequest
+import com.google.android.gms.auth.api.identity.Identity
 
 /**
  * The UPI apps on this phone, after tapping Start trial / Subscribe in an upiDirect build. A ready app
@@ -56,6 +61,24 @@ fun UpiPicker(vm: AppViewModel, amount: String, terms: String, onPay: (UpiApp) -
     val apps = vm.upiApps
     // The app picked, while details are still being typed
     var picked by remember { mutableStateOf<UpiApp?>(null) }
+    // Android's own list of this phone's numbers, so the mobile needn't be typed
+    val numberHint = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        val number = runCatching { Identity.getSignInClient(context).getPhoneNumberFromIntent(result.data) }.getOrNull()
+        val app = picked
+        if (number != null && app != null) {
+            vm.onPayerPhoneChange(number.filter { it.isDigit() }.takeLast(10))
+            if (!vm.payerDetailsMissing) onPay(app)
+        }
+    }
+    fun askNumber() {
+        // With no number to offer (no SIM, no Play services) the field stays there to type in.
+        Identity.getSignInClient(context)
+            .getPhoneNumberHintIntent(GetPhoneNumberHintIntentRequest.builder().build())
+            .addOnSuccessListener { intent ->
+                runCatching { numberHint.launch(IntentSenderRequest.Builder(intent.intentSender).build()) }
+            }
+            .addOnFailureListener { android.util.Log.i("Restyle", "no phone number to suggest", it) }
+    }
     val recommended = apps.firstOrNull { it.ready }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -102,7 +125,10 @@ fun UpiPicker(vm: AppViewModel, amount: String, terms: String, onPay: (UpiApp) -
                 AppRow(app, app == recommended) {
                     when {
                         !app.ready -> UpiApps.open(context, app)
-                        vm.payerDetailsMissing -> picked = app
+                        vm.payerDetailsMissing -> {
+                            picked = app
+                            if (vm.needPhone) askNumber()
+                        }
                         else -> onPay(app)
                     }
                 }

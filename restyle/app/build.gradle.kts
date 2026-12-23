@@ -101,6 +101,7 @@ dependencies {
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services)
     implementation(libs.googleid)
+    implementation(libs.play.services.auth)
     implementation(libs.okhttp)
     implementation(libs.razorpay.checkout)
     implementation(libs.razorpay.customui)
