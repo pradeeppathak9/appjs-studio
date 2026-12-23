@@ -61,8 +61,13 @@ class RazorpayAPIHandler:
     def list_tokens(self, customer_id: str) -> dict:
         return self._request("GET", f"/customers/{customer_id}/tokens")
 
-    def cancel_token(self, customer_id: str, token_id: str) -> dict:
-        return self._request("POST", f"/customers/{customer_id}/tokens/{token_id}/cancel")
+    def cancel_token(self, customer_id: str, token_id: str, method: str) -> dict:
+        """End the mandate behind a token. Razorpay's cancel API covers bank mandates (UPI Autopay,
+        e-mandate). A card token has no cancel call: deleting it is what stops further charges."""
+        path = f"/customers/{customer_id}/tokens/{token_id}"
+        if method == "card":
+            return self._request("DELETE", path)
+        return self._request("PUT", f"{path}/cancel")
 
     # ── Orders / authorization ────────────────────────────────────────────────
 
