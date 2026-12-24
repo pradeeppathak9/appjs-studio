@@ -77,9 +77,11 @@ import com.appjs.restyle.ui.components.CreditsChip
 import com.appjs.restyle.ui.components.HillsArt
 import com.appjs.restyle.ui.components.Pill
 import com.appjs.restyle.ui.components.RoundButton
+import com.appjs.restyle.ui.components.PhotoShade
 import com.appjs.restyle.ui.components.SampleBeforeAfter
 import com.appjs.restyle.ui.components.SecondaryButton
 import com.appjs.restyle.ui.components.StyleCover
+import com.appjs.restyle.ui.components.StyleSplit
 import com.appjs.restyle.ui.theme.Display
 import com.appjs.restyle.ui.theme.RColors
 import com.appjs.restyle.ui.theme.RIcons
@@ -300,9 +302,6 @@ private fun Modifier.layoutBleed(bleed: androidx.compose.ui.unit.Dp) = layout { 
     layout(constraints.maxWidth, placeable.height) { placeable.place(-extra / 2, 0) }
 }
 
-/** Dark at the bottom of a picture, so white text on it stays readable, even over lettering in the picture. */
-private val PhotoShade = Brush.verticalGradient(0f to Color.Transparent, 0.5f to Color(0xD90A0A0C), 1f to Color(0xF50A0A0C))
-
 /** What one image in a style costs, on its picture; the same bolt as the balance. */
 @Composable
 private fun CreditCost(credits: Int, modifier: Modifier = Modifier) {
@@ -330,12 +329,14 @@ private fun TrendingCard(t: StyleTemplate, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth().height(330.dp),
     ) {
         Box {
-            // The before and after that ship with the app were made with this style
-            if (t.id == "ghibli-style") {
-                SampleBeforeAfter(Modifier.fillMaxSize())
-            } else {
-                if (t.coverUrl == null) HillsArt(Modifier.fillMaxSize(), sunRadiusFraction = 0.075f)
-                StyleCover(t, Modifier.fillMaxSize())
+            StyleSplit(t, Modifier.fillMaxSize()) {
+                // The before and after that ship with the app were made with this style
+                if (t.id == "ghibli-style") {
+                    SampleBeforeAfter(Modifier.fillMaxSize())
+                } else {
+                    if (t.coverUrl == null) HillsArt(Modifier.fillMaxSize(), sunRadiusFraction = 0.075f)
+                    StyleCover(t, Modifier.fillMaxSize())
+                }
             }
             CreditCost(t.credits, Modifier.align(Alignment.TopEnd).padding(16.dp))
             Row(
@@ -368,7 +369,7 @@ private fun TemplateTile(t: StyleTemplate, aspect: Float, onClick: () -> Unit) {
     ) {
         Box {
             Icon(RIcons.ImageThin, null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.align(Alignment.Center).size(48.dp))
-            StyleCover(t, Modifier.fillMaxSize())
+            StyleSplit(t, Modifier.fillMaxSize())
             if (t.isNew) {
                 Pill("New", RColors.Red, RColors.OnBrand, Modifier.align(Alignment.TopStart).padding(12.dp), height = 24.dp)
             }

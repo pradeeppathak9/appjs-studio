@@ -22,6 +22,8 @@ data class StyleTemplate(
     val subtitle: String = "",
     /** The style's cover picture (a path under the API base url), or null if it has none. */
     val coverUrl: String? = null,
+    /** The photo the cover was made from, framed the same way, for a before/after split; often null. */
+    val beforeUrl: String? = null,
 )
 
 enum class OutputRatio(val label: String, val hint: String, val w: Int, val h: Int) {
@@ -76,6 +78,19 @@ object Templates {
         "pixel-art" to Hint("Retro", "Retro · 16-bit", Color(0xFF24364F)),
         "90s-film" to Hint("Retro", "Retro · Grainy", Color(0xFF5A4632), isNew = true),
         "cyber-neon" to Hint("3D", "3D · Night city", Color(0xFF2B1640)),
+        "new-year-2027" to Hint("Festive", "Festive · Fireworks", Color(0xFF3A2A12)),
+        "lohri-bonfire" to Hint("Festive", "Festive · Bonfire", Color(0xFF5A2A14)),
+        "sankranti-kites" to Hint("Festive", "Festive · Kites", Color(0xFF1F4A6B)),
+        "bollywood-80s-studio" to Hint("Bollywood", "Bollywood · 80s studio", Color(0xFF5C1F22)),
+        "bollywood-poster" to Hint("Bollywood", "Bollywood · Film poster", Color(0xFF1C3A40)),
+        "black-saree" to Hint("Bollywood", "Bollywood · Portrait", Color(0xFF2A2420)),
+        "wedding-guest-look" to Hint("Wedding", "Wedding · Guest look", Color(0xFF5A3320)),
+        "pre-wedding-film" to Hint("Wedding", "Wedding · Film still", Color(0xFF4A4A2E)),
+        "y2k-digicam" to Hint("Retro", "Retro · Flash photo", Color(0xFF4A3B2E)),
+        "decade-portrait" to Hint("Retro", "Retro · 90s college", Color(0xFF5A3A28)),
+        "neon-city-poster" to Hint("Retro", "Retro · Poster", Color(0xFF5C1F4A)),
+        "chibi-box" to Hint("3D", "3D · Boxed toy", Color(0xFF1F4A7A)),
+        "funny-caricature" to Hint("Cartoon", "Cartoon · Caricature", Color(0xFF4A4030)),
     )
 
     private val palette = listOf(
@@ -98,6 +113,7 @@ object Templates {
             trending = first,
             subtitle = description,
             coverUrl = o.str("cover_url"),
+            beforeUrl = o.str("before_url"),
         )
     }
 }

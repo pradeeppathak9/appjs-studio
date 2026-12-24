@@ -326,6 +326,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/apps/{app_id}/templates/{ref}/before": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Template Before
+         * @description The photo the cover was made from.
+         */
+        get: operations["template_before_v1_apps__app_id__templates__ref__before_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/apps/{app_id}/templates/{ref}/generations": {
         parameters: {
             query?: never;
@@ -1274,6 +1294,26 @@ export interface paths {
         };
         /** App Template Cover */
         get: operations["app_template_cover_v1_app_templates__ref__cover_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/app/templates/{ref}/before": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * App Template Before
+         * @description The photo the cover was made from, for a before/after view.
+         */
+        get: operations["app_template_before_v1_app_templates__ref__before_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3818,6 +3858,8 @@ export interface components {
             reference_uploads?: string[];
             /** Cover Upload */
             cover_upload?: string | null;
+            /** Before Upload */
+            before_upload?: string | null;
             /** Note */
             note?: string | null;
             /** Slug */
@@ -3856,6 +3898,8 @@ export interface components {
             credit_cost: number;
             /** Cover Url */
             cover_url?: string | null;
+            /** Before Url */
+            before_url?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -3922,6 +3966,11 @@ export interface components {
             /** Cover Url */
             cover_url?: string | null;
             /**
+             * Before Url
+             * @description the photo the cover was made from, for a before/after view
+             */
+            before_url?: string | null;
+            /**
              * Credit Cost
              * @description credits a signed-in user pays per run
              */
@@ -3974,6 +4023,8 @@ export interface components {
             reference_uploads?: string[];
             /** Cover Upload */
             cover_upload?: string | null;
+            /** Before Upload */
+            before_upload?: string | null;
             /** Note */
             note?: string | null;
             /** Base Version */
@@ -4010,6 +4061,8 @@ export interface components {
             reference_uploads: string[];
             /** Cover Upload */
             cover_upload?: string | null;
+            /** Before Upload */
+            before_upload?: string | null;
             /** Note */
             note: string | null;
             created_by: components["schemas"]["UserRef"];
@@ -4787,6 +4840,36 @@ export interface operations {
         };
     };
     template_cover_v1_apps__app_id__templates__ref__cover_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+                app_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    template_before_v1_apps__app_id__templates__ref__before_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -6872,6 +6955,35 @@ export interface operations {
         };
     };
     app_template_cover_v1_app_templates__ref__cover_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    app_template_before_v1_app_templates__ref__before_get: {
         parameters: {
             query?: never;
             header?: never;

@@ -201,7 +201,22 @@ function VariablesEditor({ form }: { form: Form }) {
   );
 }
 
-function CoverPicker({ form }: { form: Form }) {
+const PICTURES = {
+  cover_upload: {
+    name: "cover",
+    title: "Cover image",
+    hint: "Shown on template cards in the console and in apps. Not sent to the provider.",
+  },
+  before_upload: {
+    name: "before photo",
+    title: "Before photo",
+    hint: "The photo the cover was made from, cropped the same way. With a cover, apps can show the two as a before/after split.",
+  },
+} as const;
+
+function PicturePicker({ form, field }: { form: Form; field: keyof typeof PICTURES }) {
+  const { name, title, hint } = PICTURES[field];
+  const testId = name.split(" ")[0];
   const app = useCurrentApp();
   const upload = useMutation({
     mutationFn: (f: File) => {
@@ -209,22 +224,22 @@ function CoverPicker({ form }: { form: Form }) {
       fd.append("file", f, f.name);
       return postForm<UploadOut>(`/v1/apps/${app.id}/uploads`, fd);
     },
-    onSuccess: (u) => form.setFieldValue("cover_upload", u.id),
+    onSuccess: (u) => form.setFieldValue(field, u.id),
   });
-  const cover = form.values.cover_upload;
+  const picture = form.values[field];
   return (
-    <Stack gap="xs" data-testid="cover-picker">
+    <Stack gap="xs" data-testid={`${testId}-picker`}>
       <Text fw={500} size="sm">
-        Cover image
+        {title}
       </Text>
       <Text size="xs" c="dimmed">
-        Shown on template cards in the console and in apps. Not sent to the provider.
+        {hint}
       </Text>
-      {cover ? (
+      {picture ? (
         <Group align="flex-start">
-          <Image src={`/v1/apps/${app.id}/uploads/${cover}`} alt="cover" h={120} w="auto" fit="contain" radius="sm" data-testid="cover-preview" />
-          <Button size="compact-xs" variant="light" color="red" onClick={() => form.setFieldValue("cover_upload", null)}>
-            Remove cover
+          <Image src={`/v1/apps/${app.id}/uploads/${picture}`} alt={name} h={120} w="auto" fit="contain" radius="sm" data-testid={`${testId}-preview`} />
+          <Button size="compact-xs" variant="light" color="red" onClick={() => form.setFieldValue(field, null)}>
+            Remove {name}
           </Button>
         </Group>
       ) : (
@@ -238,13 +253,13 @@ function CoverPicker({ form }: { form: Form }) {
           p="xs"
         >
           <Text size="xs" c="dimmed" ta="center">
-            Drop a cover image or click to choose
+            Drop a {name === "cover" ? "cover image" : name} or click to choose
           </Text>
         </Dropzone>
       )}
-      {typeof form.errors.cover_upload === "string" && (
+      {typeof form.errors[field] === "string" && (
         <Text size="xs" c="red">
-          {form.errors.cover_upload}
+          {form.errors[field]}
         </Text>
       )}
     </Stack>
@@ -458,6 +473,7 @@ function EditorForm({
     allowed_models: v.allowed_models,
     has_reference_images: v.reference_uploads.length > 0,
     cover_url: v.cover_upload ? `/v1/apps/${app.id}/uploads/${v.cover_upload}` : null,
+    before_url: v.cover_upload && v.before_upload ? `/v1/apps/${app.id}/uploads/${v.before_upload}` : null,
     credit_cost: Number(v.credit_cost) || 0,
   };
 
@@ -637,7 +653,8 @@ function EditorForm({
 
             <Section title="Images" icon={<IconPhoto size={18} />} description="Cover for the catalog, and reference images for the provider.">
               <Stack gap="lg">
-                <CoverPicker form={form} />
+                <PicturePicker form={form} field="cover_upload" />
+                <PicturePicker form={form} field="before_upload" />
                 <ReferenceImages form={form} />
               </Stack>
             </Section>

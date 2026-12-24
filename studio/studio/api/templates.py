@@ -110,6 +110,13 @@ def cover_url(view: TemplateView, url_base: str) -> str | None:
     return f"{url_base}/templates/{t.slug}/cover?v={v.version}" if v.cover_upload else None
 
 
+def before_url(view: TemplateView, url_base: str) -> str | None:
+    """Only with a cover: a before photo means nothing without its after."""
+    t, v = view.template, view.version
+    has_pair = v.before_upload and v.cover_upload
+    return f"{url_base}/templates/{t.slug}/before?v={v.version}" if has_pair else None
+
+
 def public_of(view: TemplateView, url_base: str) -> TemplatePublic:
     t, v = view.template, view.version
     return TemplatePublic(
@@ -125,6 +132,7 @@ def public_of(view: TemplateView, url_base: str) -> TemplatePublic:
         allowed_models=v.allowed_models,
         has_reference_images=bool(v.reference_uploads),
         cover_url=cover_url(view, url_base),
+        before_url=before_url(view, url_base),
         credit_cost=t.credit_cost,
     )
 
@@ -145,6 +153,7 @@ def version_of(v, user) -> TemplateVersionOut:
         variables=v.variables,
         reference_uploads=v.reference_uploads,
         cover_upload=v.cover_upload,
+        before_upload=v.before_upload,
         note=v.note,
         created_by=UserRef(id=user.id, name=user.name),
         created_at=v.created_at,
@@ -167,6 +176,7 @@ async def full_of(state: AppState, view: TemplateView, with_versions: bool = Fal
         current_version=t.current_version,
         credit_cost=t.credit_cost,
         cover_url=cover_url(view, f"/v1/apps/{t.app_id}"),
+        before_url=before_url(view, f"/v1/apps/{t.app_id}"),
         created_at=t.created_at,
         updated_at=t.updated_at,
         current=version_of(view.version, view.editor),
@@ -174,13 +184,21 @@ async def full_of(state: AppState, view: TemplateView, with_versions: bool = Fal
     )
 
 
-async def serve_cover(state: AppState, view: TemplateView):
-    if not view.version.cover_upload:
-        raise NotFoundError("this template has no cover image")
-    row = await state.templates.get_upload(view.version.cover_upload)
+async def _serve_picture(state: AppState, upload: UUID | None, what: str, name: str):
+    if not upload:
+        raise NotFoundError(f"this template has no {what} image")
+    row = await state.templates.get_upload(upload)
     if row is None:
-        raise NotFoundError("cover image is gone")
-    return serve_file(state, row.path, row.mime_type, f"{view.template.slug}.{row.path.rsplit('.', 1)[-1]}")
+        raise NotFoundError(f"{what} image is gone")
+    return serve_file(state, row.path, row.mime_type, f"{name}.{row.path.rsplit('.', 1)[-1]}")
+
+
+async def serve_cover(state: AppState, view: TemplateView):
+    return await _serve_picture(state, view.version.cover_upload, "cover", view.template.slug)
+
+
+async def serve_before(state: AppState, view: TemplateView):
+    return await _serve_picture(state, view.version.before_upload, "before", f"{view.template.slug}-before")
 
 
 # ---- my apps -----------------------------------------------------------------------------------
@@ -223,6 +241,12 @@ async def get_template(ref: str, ctx: AppContext = Depends(tester), state: AppSt
 @router.get("/templates/{ref}/cover", response_class=FileResponse)
 async def template_cover(ref: str, ctx: AppContext = Depends(tester), state: AppState = Depends(get_state)):
     return await serve_cover(state, await state.templates.get(ctx.app.id, ref, active_only=not ctx.can_edit))
+
+
+@router.get("/templates/{ref}/before", response_class=FileResponse)
+async def template_before(ref: str, ctx: AppContext = Depends(tester), state: AppState = Depends(get_state)):
+    """The photo the cover was made from."""
+    return await serve_before(state, await state.templates.get(ctx.app.id, ref, active_only=not ctx.can_edit))
 
 
 @router.post(

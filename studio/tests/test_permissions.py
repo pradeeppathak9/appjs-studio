@@ -123,6 +123,7 @@ EXPECTED = {
     ("POST", "/v1/app/auth/otp/verify"): "app-key",
     ("GET", "/v1/app/plans"): "app-key",
     ("GET", "/v1/app/templates/{ref}/cover"): "app-key",
+    ("GET", "/v1/app/templates/{ref}/before"): "app-key",
     ("POST", "/v1/app/auth/logout"): "app-user",
     ("GET", "/v1/app/me"): "app-user",
     ("PATCH", "/v1/app/me"): "app-user",

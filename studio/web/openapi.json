@@ -743,6 +743,52 @@
     }
    }
   },
+  "/v1/apps/{app_id}/templates/{ref}/before": {
+   "get": {
+    "tags": [
+     "app dashboard"
+    ],
+    "summary": "Template Before",
+    "description": "The photo the cover was made from.",
+    "operationId": "template_before_v1_apps__app_id__templates__ref__before_get",
+    "parameters": [
+     {
+      "name": "ref",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Ref"
+      }
+     },
+     {
+      "name": "app_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "App Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/v1/apps/{app_id}/templates/{ref}/generations": {
    "post": {
     "tags": [
@@ -3996,6 +4042,42 @@
     ],
     "summary": "App Template Cover",
     "operationId": "app_template_cover_v1_app_templates__ref__cover_get",
+    "parameters": [
+     {
+      "name": "ref",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Ref"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/app/templates/{ref}/before": {
+   "get": {
+    "tags": [
+     "app clients"
+    ],
+    "summary": "App Template Before",
+    "description": "The photo the cover was made from, for a before/after view.",
+    "operationId": "app_template_before_v1_app_templates__ref__before_get",
     "parameters": [
      {
       "name": "ref",
@@ -9909,6 +9991,17 @@
       ],
       "title": "Cover Upload"
      },
+     "before_upload": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Before Upload"
+     },
      "note": {
       "anyOf": [
        {
@@ -10003,6 +10096,17 @@
        }
       ],
       "title": "Cover Url"
+     },
+     "before_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Before Url"
      },
      "created_at": {
       "type": "string",
@@ -10174,6 +10278,18 @@
       ],
       "title": "Cover Url"
      },
+     "before_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Before Url",
+      "description": "the photo the cover was made from, for a before/after view"
+     },
      "credit_cost": {
       "type": "integer",
       "title": "Credit Cost",
@@ -10329,6 +10445,17 @@
       ],
       "title": "Cover Upload"
      },
+     "before_upload": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Before Upload"
+     },
      "note": {
       "anyOf": [
        {
@@ -10453,6 +10580,18 @@
        }
       ],
       "title": "Cover Upload"
+     },
+     "before_upload": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "uuid"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Before Upload"
      },
      "note": {
       "anyOf": [

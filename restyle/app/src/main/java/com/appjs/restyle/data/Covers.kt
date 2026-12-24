@@ -8,14 +8,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Style cover pictures (`cover_url` from GET /v1/app/templates), kept in memory once loaded. The
+ * Style cover pictures and before photos (`cover_url` and `before_url` from GET /v1/app/templates), kept in memory once loaded. The
  * view model sets [fetch] to the API client's download, which sends the app key the cover route needs.
  * The `?v=` in each url changes when the cover does, so a cached picture never goes stale.
  */
 object Covers {
     var fetch: (suspend (String) -> ByteArray)? = null
 
-    private val cache = LruCache<String, ImageBitmap>(48)
+    private val cache = LruCache<String, ImageBitmap>(64)
 
     fun cached(url: String): ImageBitmap? = cache.get(url)
 

@@ -39,9 +39,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -60,6 +63,9 @@ import com.appjs.restyle.ui.theme.RColors
 import com.appjs.restyle.ui.theme.RIcons
 
 private val ButtonShape = RoundedCornerShape(50)
+
+/** Dark at the bottom of a picture, so white text on it stays readable, even over lettering in the picture. */
+val PhotoShade = Brush.verticalGradient(0f to Color.Transparent, 0.5f to Color(0xD90A0A0C), 1f to Color(0xF50A0A0C))
 
 @Composable
 fun PrimaryButton(
@@ -270,8 +276,40 @@ fun HillsArt(modifier: Modifier = Modifier, sunRadiusFraction: Float = 0.12f) {
  */
 @Composable
 fun StyleCover(t: StyleTemplate, modifier: Modifier = Modifier) {
-    val url = t.coverUrl ?: return
-    var image by remember(url) { mutableStateOf(Covers.cached(url)) }
-    LaunchedEffect(url) { if (image == null) image = Covers.load(url) }
-    image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier) }
+    rememberCover(t.coverUrl)?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier) }
+}
+
+/** The picture at [url] (a cover or a before photo), or null while it loads or if there is none. */
+@Composable
+private fun rememberCover(url: String?): ImageBitmap? {
+    var image by remember(url) { mutableStateOf(url?.let(Covers::cached)) }
+    LaunchedEffect(url) { if (image == null && url != null) image = Covers.load(url) }
+    return image
+}
+
+/**
+ * The style's before photo and cover as a split, with [over] on top. A style without a before photo
+ * shows [otherwise], and so does any style until both pictures have loaded.
+ */
+@Composable
+fun StyleSplit(
+    t: StyleTemplate,
+    modifier: Modifier = Modifier,
+    over: @Composable () -> Unit = {},
+    otherwise: @Composable () -> Unit = { StyleCover(t, modifier) },
+) {
+    val before = if (t.coverUrl == null) null else rememberCover(t.beforeUrl)
+    val after = if (t.beforeUrl == null) null else rememberCover(t.coverUrl)
+    if (before == null || after == null) {
+        otherwise()
+    } else {
+        BeforeAfter(
+            remember(before) { BitmapPainter(before) },
+            remember(after) { BitmapPainter(after) },
+            split = 0.5f,
+            modifier = modifier,
+            description = "A photo, half of it in ${t.name}",
+        )
+        over()
+    }
 }

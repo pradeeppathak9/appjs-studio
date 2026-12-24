@@ -22,6 +22,7 @@ export type EditorValues = {
   variables: VarForm[];
   reference_uploads: string[];
   cover_upload: string | null;
+  before_upload: string | null;
   note: string;
   /** credits a signed-in app user pays per run (template pricing, not versioned) */
   credit_cost: number | string;
@@ -45,6 +46,7 @@ export const EMPTY_TEMPLATE: EditorValues = {
   variables: [],
   reference_uploads: [],
   cover_upload: null,
+  before_upload: null,
   note: "",
   credit_cost: 1,
 };
@@ -78,6 +80,7 @@ export function fromVersion(v: TemplateVersion, slug: string, creditCost: number
     })),
     reference_uploads: v.reference_uploads,
     cover_upload: v.cover_upload ?? null,
+    before_upload: v.before_upload ?? null,
     note: "",
     credit_cost: creditCost,
   };
@@ -109,6 +112,7 @@ export function toBody(v: EditorValues): Omit<TemplateCreate, "slug"> {
     })),
     reference_uploads: v.reference_uploads,
     cover_upload: v.cover_upload,
+    before_upload: v.before_upload,
     note: v.note || null,
     credit_cost: v.credit_cost === "" ? null : Number(v.credit_cost),
   };

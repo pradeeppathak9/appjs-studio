@@ -1,6 +1,8 @@
 """Apps as workspaces: members see their apps; editors manage the app's templates; testers run
 them; admins manage apps, members and keys; the app's clients use an app key."""
 
+import uuid
+
 from sqlalchemy import update
 
 from studio.db.tables import AppMember
@@ -308,19 +310,47 @@ async def test_template_cover_image(app, admin, creator, tester, ws):
     assert (await creator.post(creator.ws + "/manage/templates", json=body)).status_code == 422
 
 
+async def test_template_before_image(app, admin, creator, tester, ws):
+    async def upload(fmt):
+        up = await creator.post(
+            creator.ws + "/uploads", files={"file": ("x", image_bytes(fmt=fmt), f"image/{fmt.lower()}")}
+        )
+        return up.json()["id"]
+
+    cover, before = await upload("PNG"), await upload("JPEG")
+    await create_template(creator, {**GHIBLI, "cover_upload": cover, "before_upload": before})
+    await create_template(creator, {**GHIBLI, "slug": "cover-only", "cover_upload": cover})
+    await create_template(creator, {**GHIBLI, "slug": "before-only", "before_upload": before})
+    android = await key_client(app, admin, ws.id)
+    urls = {t["slug"]: t["before_url"] for t in (await android.get("/v1/app/templates")).json()["templates"]}
+    assert urls["ghibli-fake"].startswith("/v1/app/templates/ghibli-fake/before?v=")
+    assert urls["cover-only"] is None and urls["before-only"] is None
+    assert (await android.get(urls["ghibli-fake"])).headers["content-type"] == "image/jpeg"
+    assert (await android.get("/v1/app/templates/cover-only/before")).status_code == 404
+    public = (await tester.get(tester.ws + "/templates/ghibli-fake")).json()["before_url"]
+    assert public.startswith(tester.ws) and (await tester.get(public)).status_code == 200
+    body = {**GHIBLI, "slug": "x-before", "before_upload": str(uuid.uuid4())}
+    r = await creator.post(creator.ws + "/manage/templates", json=body)
+    assert r.status_code == 422 and "before_upload" in r.text
+
+
 async def test_copy_carries_cover_and_reference_images(app, state, creator):
     other = await make_app(state, slug="other-app", name="Other")
     await join(state, other.id, creator.user, "editor")
     png = {"file": ("x.png", image_bytes(fmt="PNG"), "image/png")}
     cover = (await creator.post(creator.ws + "/uploads", files=png)).json()["id"]
+    before = (await creator.post(creator.ws + "/uploads", files=png)).json()["id"]
     ref = (await creator.post(creator.ws + "/uploads", files=png)).json()["id"]
-    t = await create_template(creator, {**GHIBLI, "cover_upload": cover, "reference_uploads": [ref]})
+    t = await create_template(
+        creator, {**GHIBLI, "cover_upload": cover, "before_upload": before, "reference_uploads": [ref]}
+    )
     r = await creator.post(
         f"{creator.ws}/manage/templates/{t['id']}/copy", json={"target_app_id": str(other.id)}
     )
     assert r.status_code == 201, r.text
     copy = r.json()["template"]
     assert copy["current"]["cover_upload"] not in (None, cover)
+    assert copy["current"]["before_upload"] not in (None, before, copy["current"]["cover_upload"])
     assert len(copy["current"]["reference_uploads"]) == 1 and copy["current"]["reference_uploads"][0] != ref
     other_base = f"/v1/apps/{other.id}"
     got = await creator.get(f"{other_base}/uploads/{copy['current']['cover_upload']}")

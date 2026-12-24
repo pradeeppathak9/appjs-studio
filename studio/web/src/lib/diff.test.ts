@@ -5,7 +5,7 @@ import { diffVersions } from "./diff";
 const v1 = {
   version: 1, title: "T", description: "", media_type: "image", provider: "fake", model: "m", allowed_models: [],
   prompt: "p", negative_prompt: null, params: { aspect_ratio: "auto", n: 1 }, inputs: [], variables: [],
-  reference_uploads: [], cover_upload: null, note: null, created_by: { id: "u", name: "U" }, created_at: "",
+  reference_uploads: [], cover_upload: null, before_upload: null, note: null, created_by: { id: "u", name: "U" }, created_at: "",
 } as TemplateVersion;
 
 describe("diffVersions", () => {

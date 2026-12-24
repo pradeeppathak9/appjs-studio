@@ -84,10 +84,12 @@ import com.appjs.restyle.data.OutputRatio
 import com.appjs.restyle.data.Templates
 import com.appjs.restyle.data.creditsLabel
 import com.appjs.restyle.ui.components.BeforeAfter
+import com.appjs.restyle.ui.components.PhotoShade
 import com.appjs.restyle.ui.components.PrimaryButton
 import com.appjs.restyle.ui.components.RoundButton
 import com.appjs.restyle.ui.components.SecondaryButton
 import com.appjs.restyle.ui.components.StyleCover
+import com.appjs.restyle.ui.components.StyleSplit
 import com.appjs.restyle.ui.theme.RColors
 import com.appjs.restyle.ui.theme.RIcons
 import kotlin.math.roundToInt
@@ -128,7 +130,24 @@ fun UploadScreen(
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 val photo = vm.photo
                 if (photo == null) {
-                    AddPhoto(openCamera, openGallery, Modifier.fillMaxSize().statusBarsPadding().padding(top = 60.dp, start = 20.dp, end = 20.dp, bottom = 4.dp))
+                    val sheetShape = RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
+                    StyleSplit(
+                        t,
+                        Modifier.fillMaxSize().clip(sheetShape),
+                        over = {
+                            AddPhoto(
+                                openCamera,
+                                openGallery,
+                                Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(sheetShape).background(PhotoShade).padding(top = 64.dp, start = 20.dp, end = 20.dp, bottom = 20.dp),
+                            )
+                        },
+                    ) {
+                        AddPhoto(
+                            openCamera,
+                            openGallery,
+                            Modifier.fillMaxSize().statusBarsPadding().padding(top = 60.dp, start = 20.dp, end = 20.dp, bottom = 4.dp).dashedBorder().padding(20.dp),
+                        )
+                    }
                 } else {
                     Image(
                         remember(photo) { photo.asImageBitmap() },
@@ -142,7 +161,7 @@ fun UploadScreen(
                     Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    RoundButton(RIcons.ArrowBack, "Back to styles", onBack, onPhoto = photo != null)
+                    RoundButton(RIcons.ArrowBack, "Back to styles", onBack, onPhoto = photo != null || t.beforeUrl != null)
                     if (photo != null) {
                         Surface(
                             onClick = vm::clearPhoto,
@@ -213,15 +232,7 @@ fun UploadScreen(
 @Composable
 private fun AddPhoto(onCamera: () -> Unit, onGallery: () -> Unit, modifier: Modifier = Modifier) {
     Column(
-        modifier
-            .drawBehind {
-                drawRoundRect(
-                    color = RColors.BorderStrong,
-                    cornerRadius = CornerRadius(28.dp.toPx()),
-                    style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 6.dp.toPx()))),
-                )
-            }
-            .padding(20.dp),
+        modifier,
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -238,6 +249,14 @@ private fun AddPhoto(onCamera: () -> Unit, onGallery: () -> Unit, modifier: Modi
             SecondaryButton("Gallery", onGallery, icon = RIcons.Image, height = 48.dp)
         }
     }
+}
+
+private fun Modifier.dashedBorder() = drawBehind {
+    drawRoundRect(
+        color = RColors.BorderStrong,
+        cornerRadius = CornerRadius(28.dp.toPx()),
+        style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 6.dp.toPx()))),
+    )
 }
 
 /** Every style as a small picture; the chosen one is ringed. */
