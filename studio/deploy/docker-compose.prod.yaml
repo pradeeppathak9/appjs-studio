@@ -1,9 +1,8 @@
-# AppJs Studio and the Restyle web app on a server, from published images (no source checkout needed).
+# AppJs Studio and the Restyle web app on a server, from images built there (`fab studio`, or see README.md).
 # Postgres and Caddy (HTTPS) come from ../../infra, which runs first on the same server:
 #
 #   (infra)  docker compose --profile edge up -d
 #   (here)   cp env.example .env           # fill it in
-#            docker compose -f docker-compose.prod.yaml pull
 #            docker compose -f docker-compose.prod.yaml up -d
 #
 # Studio connects as role `studio` to database `appjs` (schema `studio`). Caddy serves STUDIO_DOMAIN
@@ -14,6 +13,7 @@ name: studio
 
 x-app: &app
   image: ${STUDIO_IMAGE:?set STUDIO_IMAGE in .env}:${TAG:-latest}
+  pull_policy: never # built on this server; without this, Compose looks for the name on Docker Hub
   env_file: .env
   environment:
     DATABASE_URL: postgresql://studio:${STUDIO_DB_PASSWORD:?set STUDIO_DB_PASSWORD (same as infra)}@postgres:5432/appjs
@@ -66,6 +66,7 @@ services:
 
   web:
     image: ${STUDIO_WEB_IMAGE:?set STUDIO_WEB_IMAGE in .env}:${TAG:-latest}
+    pull_policy: never
     ports:
       - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:80"
     depends_on:
@@ -78,7 +79,8 @@ services:
   # The Restyle web app (../../restyle-web). APP_KEY is the Studio app key of restyle-ai (it ships in
   # the page, like in the APK).
   restyle-web:
-    image: ${RESTYLE_WEB_IMAGE:-ghcr.io/pradeeppathak9/restyle-web}:${RESTYLE_TAG:-latest}
+    image: ${RESTYLE_WEB_IMAGE:-restyle-web}:${RESTYLE_TAG:-latest}
+    pull_policy: never
     ports:
       - "${RESTYLE_BIND:-127.0.0.1}:${RESTYLE_PORT:-8081}:80"
     environment:

@@ -1,6 +1,6 @@
 # Deploying AppJs Studio
 
-Three images, built on your machine and pushed to a registry; the server only pulls and runs them.
+Three images, built on the server from the repo checkout and run there.
 
 | Image | From | Runs |
 |---|---|---|
@@ -13,38 +13,26 @@ HTTPS on `STUDIO_DOMAIN` and `RESTYLE_DOMAIN`), then [`docker-compose.prod.yaml`
 (Studio's api, worker and console, and the Restyle web app), which joins infra's `appjs` network. Only
 ports 80 and 443 are open.
 
-## 1. Build and publish (your machine)
+## 1. Build (the server)
 
-Uses GitHub Container Registry (`ghcr.io`). Log in once with a GitHub token that has `write:packages`
-(github.com → Settings → Developer settings → Personal access tokens):
-
-```bash
-echo "$GHCR_TOKEN" | docker login ghcr.io -u pradeeppathak9 --password-stdin
-```
-
-Build for the server's CPU (`linux/amd64` for most VPSes; `linux/arm64` for ARM ones) and push. On an
-Apple-silicon Mac the platform flag matters: without it the image is arm64 and won't start on an
-x86 server.
+The images have plain local names and never go to a registry, so they must be built on the server that
+runs them. `fab studio` does this step and the restart. By hand:
 
 ```bash
-cd ~/Work/appjs/studio
+cd ~/appjs
 TAG=$(date +%Y-%m-%d)-$(git rev-parse --short HEAD)
-REG=ghcr.io/pradeeppathak9
 
-docker buildx build --platform linux/amd64 -t $REG/appjs-studio-api:$TAG -t $REG/appjs-studio-api:latest --push .
-docker buildx build --platform linux/amd64 -t $REG/appjs-studio-web:$TAG -t $REG/appjs-studio-web:latest --push web
-docker buildx build --platform linux/amd64 -t $REG/restyle-web:$TAG -t $REG/restyle-web:latest --push ../restyle-web
+docker build -t appjs-studio-api:$TAG -t appjs-studio-api:latest studio
+docker build -t appjs-studio-web:$TAG -t appjs-studio-web:latest studio/web
+docker build -t restyle-web:$TAG -t restyle-web:latest restyle-web
 ```
-
-New packages on ghcr.io are private: the server logs in to pull them (step 2), or make them public
-under github.com → your profile → Packages → the package → Settings.
 
 ## 2. First start (the server)
 
 Needs Docker with the compose plugin, and DNS A records for both domains pointing at the server.
 
 ```bash
-git clone git@github.com:pradeeppathak9/appjs-studio.git ~/appjs   # or copy infra/ and studio/deploy/
+git clone git@github.com:pradeeppathak9/appjs-studio.git ~/appjs
 
 # 1. infra: Postgres (role + schema per app), Redis, Caddy
 cd ~/appjs/infra
@@ -58,8 +46,7 @@ cp env.example .env && chmod 600 .env
 nano .env           # STUDIO_DB_PASSWORD (= infra's), SECRETS_KEY, OTP_SECRET, SETUP_TOKEN, keys
 mkdir -p data && sudo chown 10001:10001 data      # the image's app user writes uploads and results here
 
-echo "$GHCR_TOKEN" | docker login ghcr.io -u pradeeppathak9 --password-stdin   # token with read:packages
-docker compose -f docker-compose.prod.yaml pull
+# build the images (step 1), then:
 docker compose -f docker-compose.prod.yaml up -d
 docker compose -f docker-compose.prod.yaml ps
 ```
@@ -76,16 +63,15 @@ client's **Authorized JavaScript origins** (Google Cloud → Credentials).
 
 ## 3. Deploy a new version
 
-On your machine: step 1 again (a new `TAG`). On the server:
+On the server: `git pull`, step 1 again (a new `TAG`), then:
 
 ```bash
 cd ~/appjs/studio/deploy
-docker compose -f docker-compose.prod.yaml pull
 docker compose -f docker-compose.prod.yaml up -d      # migrate runs before api and worker start
 ```
 
-Pin a version by setting `TAG=` in `.env` instead of `latest`; set it back to roll back. Migrations
-only go forward, so rolling back across a migration needs a database restore.
+`fab studio` does all of this. Pin a version by setting `TAG=` in `.env` instead of `latest`; set it
+back to roll back (that tag must still be on the server). Migrations only go forward, so rolling back across a migration needs a database restore.
 
 ## Operate
 
