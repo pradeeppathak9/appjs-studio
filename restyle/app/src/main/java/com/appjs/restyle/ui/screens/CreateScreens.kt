@@ -154,12 +154,7 @@ fun UploadScreen(
                         modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)),
                     )
                 }
-                if (photo != null || t.coverUrl != null) {
-                    // The clock and status icons are white, and sit on the picture
-                    Box(
-                        Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(RColors.Scrim, Color.Transparent))).statusBarsPadding().height(24.dp),
-                    )
-                }
+                if (photo != null || t.coverUrl != null) StatusBarShade()
                 Row(
                     Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -252,6 +247,12 @@ private fun AddPhoto(onCamera: () -> Unit, onGallery: () -> Unit, modifier: Modi
             SecondaryButton("Gallery", onGallery, icon = RIcons.Image, height = 48.dp)
         }
     }
+}
+
+/** Keeps the white clock and status icons readable over a picture at the top of the screen. */
+@Composable
+private fun StatusBarShade() {
+    Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(RColors.Scrim, Color.Transparent))).statusBarsPadding().height(24.dp))
 }
 
 private fun Modifier.dashedBorder() = drawBehind {
@@ -397,6 +398,7 @@ fun ResultScreen(
                     CircularProgressIndicator(color = RColors.Brand, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
                 }
             }
+            StatusBarShade()
             Row(
                 Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,

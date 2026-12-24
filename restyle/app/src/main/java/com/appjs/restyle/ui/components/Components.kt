@@ -237,14 +237,14 @@ fun BeforeAfter(before: Painter, after: Painter, split: Float, modifier: Modifie
 /** Keeps faces in view when the box is wider than the picture. */
 private val SplitAlignment = BiasAlignment(0f, -0.4f)
 
-/** The example photo that ships with the app and what the Ghibli style made of it. */
+/** The example photo that ships with the app and what the Anime Film style made of it. */
 @Composable
 fun SampleBeforeAfter(modifier: Modifier = Modifier) = BeforeAfter(
     painterResource(R.drawable.sample_before),
     painterResource(R.drawable.sample_after),
     split = 0.5f,
     modifier = modifier,
-    description = "A portrait photo, half of it in Ghibli Style",
+    description = "A portrait photo, half of it in Anime Film",
 )
 
 /** The sun-and-hills illustration used on the Anime Watercolor cards. */

@@ -106,7 +106,7 @@ fun LoginScreen(vm: AppViewModel, onSignedIn: () -> Unit, onOtpSent: () -> Unit)
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 SampleBeforeAfter(Modifier.fillMaxSize())
                 PhotoLabel("Photo", Modifier.align(Alignment.BottomStart))
-                PhotoLabel("Ghibli Style", Modifier.align(Alignment.BottomEnd))
+                PhotoLabel("Anime Film", Modifier.align(Alignment.BottomEnd))
             }
         }
         Column(
