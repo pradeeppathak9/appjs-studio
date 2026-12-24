@@ -303,6 +303,23 @@ private fun Modifier.layoutBleed(bleed: androidx.compose.ui.unit.Dp) = layout { 
 /** Dark at the bottom of a picture, so white text on it stays readable. */
 private val PhotoShade = Brush.verticalGradient(listOf(Color.Transparent, Color(0xE00A0A0C)))
 
+/** What one image in a style costs, on its picture; the same bolt as the balance. */
+@Composable
+private fun CreditCost(credits: Int, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .height(28.dp)
+            .background(RColors.Scrim, RoundedCornerShape(50))
+            .padding(horizontal = 10.dp)
+            .semantics(mergeDescendants = true) { contentDescription = creditsLabel(credits) },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(RIcons.Bolt, null, tint = RColors.Brand, modifier = Modifier.size(14.dp))
+        Text("$credits", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+    }
+}
+
 @Composable
 private fun TrendingCard(t: StyleTemplate, onClick: () -> Unit) {
     Surface(
@@ -320,6 +337,7 @@ private fun TrendingCard(t: StyleTemplate, onClick: () -> Unit) {
                 if (t.coverUrl == null) HillsArt(Modifier.fillMaxSize(), sunRadiusFraction = 0.075f)
                 StyleCover(t, Modifier.fillMaxSize())
             }
+            CreditCost(t.credits, Modifier.align(Alignment.TopEnd).padding(16.dp))
             Row(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth().background(PhotoShade).padding(start = 18.dp, end = 18.dp, top = 72.dp, bottom = 18.dp),
                 verticalAlignment = Alignment.Bottom,
@@ -354,6 +372,7 @@ private fun TemplateTile(t: StyleTemplate, aspect: Float, onClick: () -> Unit) {
             if (t.isNew) {
                 Pill("New", RColors.Red, RColors.OnBrand, Modifier.align(Alignment.TopStart).padding(12.dp), height = 24.dp)
             }
+            CreditCost(t.credits, Modifier.align(Alignment.TopEnd).padding(12.dp))
             Text(
                 t.name,
                 fontSize = 15.sp,
