@@ -24,6 +24,7 @@ from studio.media.images import ImageTooLarge, InvalidImage, normalize_image, re
 from studio.providers.base import GenerationRequest, InputImage, MediaType, UnsupportedRequestError
 from studio.providers.registry import ProviderRegistry
 from studio.storage.base import AssetStore
+from studio.templates.features import check_features, required_features
 from studio.templates.models import TemplateCreate, TemplateFields, TemplateUpdate, Variable
 from studio.templates.render import placeholders, render, resolve_values
 
@@ -505,16 +506,20 @@ class TemplateService:
         version: int | None,
         device_id: str | None = None,
         app_user: AppUser | None = None,
+        features: frozenset[str] | None = None,
     ) -> Job:
         """A template call becomes an ordinary job of the app. `actor` is None for calls made with
         an app key. Only editors may run drafts or a specific version. A signed-in `app_user` pays
         the template's credit cost (checked here, charged atomically with the job's insert). An
         app-key call without a user may only run free templates, even when the app doesn't require
-        sign-in: the key ships inside the app and can be extracted. Console runs are never charged."""
+        sign-in: the key ships inside the app and can be extracted. Console runs are never charged.
+        `features` is what the calling app version can do; None (the console) can do everything."""
         if version is not None and not can_edit:
             raise ForbiddenError("only editors can run a specific version")
         view = await self.get(app_id, ref, version, active_only=not can_edit)
         t, v = view.template, view.version
+        if features is not None:
+            check_features(required_features(v.media_type, v.inputs), features)
         if actor is None and app_user is None and t.credit_cost > 0:
             raise SignInRequired(f"sign in to use this template (it costs {t.credit_cost} credits)")
         cost = t.credit_cost if app_user else 0
@@ -546,7 +551,8 @@ class TemplateService:
         if provider is None:
             raise UnavailableError(f"provider {v.provider} is not configured on this server")
 
-        cleaned = {name: await self._clean(f, name) for name, f in files.items()}
+        # in the order of the template's slots, not of the upload: prompts say "the first photo"
+        cleaned = {name: await self._clean(files[name], name) for name in slots if name in files}
         refs: list[Upload] = []
         if v.reference_uploads:
             async with self.db() as s:
@@ -634,6 +640,8 @@ class TemplateService:
                 app_user_id=app_user.id if app_user else None,
                 credits_charged=cost,
             )
+            for i, item in enumerate(inputs):
+                item.position = i
             await self.jobs.create(job, inputs)
         except Exception:
             await self.store.delete_inputs(str(job_id))

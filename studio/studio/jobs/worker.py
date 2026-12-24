@@ -220,7 +220,7 @@ class Worker:
         local = self.store.fetch_local
         images = [
             InputImage(await local(i.path, str(job.id)), i.mime_type, i.width, i.height, i.role)
-            for i in sorted(inputs, key=lambda i: (i.role != "input", i.created_at))
+            for i in sorted(inputs, key=lambda i: (i.role != "input", i.position, i.created_at))
         ]
         return GenerationRequest(
             job_id=str(job.id),

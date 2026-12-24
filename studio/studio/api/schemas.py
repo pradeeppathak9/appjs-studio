@@ -267,6 +267,9 @@ class TemplatePublic(BaseModel):
         None, description="the photo the cover was made from, for a before/after view"
     )
     credit_cost: int = Field(description="credits a signed-in user pays per run")
+    requires: list[str] = Field(
+        description="app features it needs beyond one photo in and an image out: `inputs`, `video_output`"
+    )
 
 
 class TemplateVersionOut(BaseModel):
@@ -302,6 +305,9 @@ class TemplateFull(BaseModel):
     credit_cost: int
     cover_url: str | None = None
     before_url: str | None = None
+    requires: list[str] = Field(
+        description="app features it needs beyond one photo in and an image out: `inputs`, `video_output`"
+    )
     created_at: datetime
     updated_at: datetime
     current: TemplateVersionOut
