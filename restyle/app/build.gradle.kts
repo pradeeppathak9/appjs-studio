@@ -32,6 +32,14 @@ val appjsAppKey: String = prop("appjs.appKey")
 //   firebase.apiKey=AIza...
 val releaseBaseUrl: String = prop("appjs.release.baseUrl").trimEnd('/')
 val releaseAppKey: String = prop("appjs.release.appKey").ifEmpty { appjsAppKey }
+// Meta (Facebook) app events, for ads that bring in installs and trials (data/MetaEvents.kt). Release builds only;
+// blank = the SDK stays off. Both are in the Meta app's settings (developers.facebook.com → Basic / Advanced):
+//   meta.appId=1234567890
+//   meta.clientToken=...
+val metaAppId: String = prop("meta.appId")
+val metaClientToken: String = prop("meta.clientToken")
+val metaEvents: Boolean = metaAppId.isNotEmpty() && metaClientToken.isNotEmpty()
+
 val releaseStoreFile: String = prop("release.storeFile")
 
 // Copies installed outside Play only: `./gradlew assembleRelease -PupiDirect=true` sells plans with UPI
@@ -57,6 +65,9 @@ android {
         buildConfigField("String", "APPJS_APP_KEY", "\"$appjsAppKey\"")
         buildConfigField("String", "FIREBASE_APP_ID", "\"${prop("firebase.appId")}\"")
         buildConfigField("String", "FIREBASE_API_KEY", "\"${prop("firebase.apiKey")}\"")
+        buildConfigField("boolean", "META_EVENTS", "false")
+        manifestPlaceholders["metaAppId"] = ""
+        manifestPlaceholders["metaClientToken"] = ""
     }
 
     signingConfigs {
@@ -78,6 +89,11 @@ android {
             signingConfigs.findByName("release")?.let { signingConfig = it }
             buildConfigField("String", "APPJS_BASE_URL", "\"$releaseBaseUrl\"")
             buildConfigField("String", "APPJS_APP_KEY", "\"$releaseAppKey\"")
+            if (metaEvents) {
+                buildConfigField("boolean", "META_EVENTS", "true")
+                manifestPlaceholders["metaAppId"] = metaAppId
+                manifestPlaceholders["metaClientToken"] = metaClientToken
+            }
         }
     }
     compileOptions {
@@ -110,6 +126,7 @@ dependencies {
     implementation(libs.play.billing)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
+    implementation(libs.facebook.core)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
 
@@ -118,7 +135,9 @@ val checkReleaseConfig = tasks.register("checkReleaseConfig") {
     val baseUrl = releaseBaseUrl
     val appKey = releaseAppKey
     val storeFile = releaseStoreFile
+    val meta = metaEvents
     doLast {
+        if (!meta) logger.warn("Release build without meta.appId / meta.clientToken: Meta ads can't see its installs or trials.")
         val missing = buildList {
             if (!baseUrl.startsWith("https://")) add("appjs.release.baseUrl (an https:// URL)")
             if (appKey.isEmpty()) add("appjs.release.appKey or appjs.appKey")

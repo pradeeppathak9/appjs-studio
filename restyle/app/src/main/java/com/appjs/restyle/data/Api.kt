@@ -282,6 +282,11 @@ data class PaymentOrder(
     val planName: String?,
     val error: String?,
     val razorpay: RazorpayOrder?,
+    /** What this checkout charges now (the trial price for a trial), in paise. */
+    val amountMinor: Int = 0,
+    val currency: String = "INR",
+    /** Set when this checkout starts the paid trial. */
+    val trialDays: Int? = null,
 ) {
     companion object {
         fun fromApi(o: JSONObject) = PaymentOrder(
@@ -302,6 +307,9 @@ data class PaymentOrder(
                     method = r.str("method"),
                 )
             },
+            amountMinor = o.optInt("amount_minor"),
+            currency = o.optString("currency", "INR"),
+            trialDays = o.optInt("trial_days").takeIf { it > 0 },
         )
     }
 }

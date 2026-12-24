@@ -148,8 +148,13 @@ class LocalStore(private val context: Context) {
     fun clearSession() {
         user = null
         token = null
-        prefs.edit().remove("payer.email").remove("payer.phone").apply()
+        prefs.edit().remove("payer.email").remove("payer.phone").remove("meta.order").apply()
     }
+
+    /** The checkout whose outcome Meta hasn't been told yet (see [MetaEvents]), or null. */
+    var unreportedOrder: String?
+        get() = prefs.getString("meta.order", null)
+        set(v) = prefs.edit().putString("meta.order", v).apply()
 
     /** The email / mobile typed for an earlier checkout (when the account has none), to fill in again. */
     var payerEmail: String

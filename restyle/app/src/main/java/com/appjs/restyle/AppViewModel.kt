@@ -27,6 +27,7 @@ import com.appjs.restyle.data.GoogleSignInResult
 import com.appjs.restyle.data.ImageGenerator
 import com.appjs.restyle.data.ImageUtils
 import com.appjs.restyle.data.LocalStore
+import com.appjs.restyle.data.MetaEvents
 import com.appjs.restyle.data.OutputRatio
 import com.appjs.restyle.data.PaymentOrder
 import com.appjs.restyle.data.Plan
@@ -55,6 +56,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val store = LocalStore(app)
     private val api = ApiClient(BuildConfig.APPJS_BASE_URL, BuildConfig.APPJS_APP_KEY, store.deviceId) { store.token }
     private val googleAuth = GoogleAuth()
+    private val meta = MetaEvents(app, store)
     private val firebase = FirebasePhoneAuth(app, BuildConfig.FIREBASE_API_KEY, BuildConfig.FIREBASE_APP_ID)
     private val generator: ImageGenerator = ApiImageGenerator(api)
 
@@ -234,6 +236,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!isLoggedIn) return
         viewModelScope.launch {
             if (playEnabled) syncPlayPurchases()
+            if (!paying) reportOrder()
             runCatching { api.me() }.onSuccess(::apply).onFailure(::handleBackground)
             loadTemplates()
         }
@@ -296,6 +299,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun signedIn(s: SignedIn, onSignedIn: () -> Unit) {
         store.token = s.token
+        if (s.isNew) meta.signedUp()
         promptDismissed = false
         apply(s.account)
         creations.clear()
@@ -687,6 +691,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 playExternalTransactionToken = playToken,
             )
             val rzp = order.razorpay ?: throw IllegalStateException("no Razorpay details on order ${order.id}")
+            meta.checkoutStarted(order)
             var outcome = CheckoutOutcome.NotStarted
             if (upiApp != null) {
                 notice = "Opening ${upiApp.label}. Approve the autopay there, then come back here."
@@ -705,6 +710,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     else -> 0L
                 },
             )
+            meta.settled(latest)
             when {
                 latest.status == "active" -> {
                     razorpayPicked = false
@@ -783,6 +789,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val pending = runCatching { api.orders() }.getOrNull()?.firstOrNull()?.takeIf { it.status == "pending" } ?: return
         val latest = runCatching { api.order(pending.id) }.getOrNull() ?: return
         if (latest.status == "active") runCatching { api.me() }.onSuccess(::apply)
+    }
+
+    /** A checkout can go through after the app stopped watching it (closed, or confirmed late): tell Meta then. */
+    private suspend fun reportOrder() {
+        val id = store.unreportedOrder ?: return
+        runCatching { api.order(id) }.onSuccess(meta::settled)
     }
 
     /** Stop a paid plan renewing; it stays until the end of the paid period. */
