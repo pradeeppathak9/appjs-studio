@@ -1,5 +1,6 @@
 package com.appjs.restyle
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -55,6 +56,14 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
         RazorpayCheckout.onHostResumed()
     }
 
+    /** A UPI app opened by Razorpay's SDK returned (the SDK uses startActivityForResult itself). */
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        RazorpayCheckout.onActivityResult(requestCode, resultCode, data)
+    }
+
     override fun onPaymentSuccess(paymentId: String?, data: PaymentData?) =
         RazorpayCheckout.deliver(com.appjs.restyle.data.CheckoutOutcome.Authorised)
 
@@ -68,9 +77,10 @@ private object Routes {
     const val Home = "home"
     const val Upload = "upload"
     const val Result = "result"
-    const val Subscribe = "subscribe?for={for}&plan={plan}"
-    fun subscribe(forTemplateId: String? = null, planSlug: String? = null) =
-        "subscribe" + listOfNotNull(forTemplateId?.let { "for=$it" }, planSlug?.let { "plan=$it" })
+    const val Subscribe = "subscribe?for={for}&plan={plan}&pay={pay}"
+    /** [pay]: the user already tapped Start trial / Subscribe on that plan. */
+    fun subscribe(forTemplateId: String? = null, planSlug: String? = null, pay: Boolean = false) =
+        "subscribe" + listOfNotNull(forTemplateId?.let { "for=$it" }, planSlug?.let { "plan=$it" }, if (pay) "pay=true" else null)
             .joinToString("&").let { if (it.isEmpty()) "" else "?$it" }
 }
 
@@ -102,7 +112,7 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
     if (route == Routes.Home && vm.showSubscriptionPrompt) {
         SubscriptionPrompt(vm, onSubscribe = { p ->
             vm.dismissSubscriptionPrompt()
-            nav.navigate(Routes.subscribe(planSlug = p.slug))
+            nav.navigate(Routes.subscribe(planSlug = p.slug, pay = true))
         })
     }
 
@@ -153,6 +163,7 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
             arguments = listOf(
                 navArgument("for") { type = NavType.StringType; nullable = true; defaultValue = null },
                 navArgument("plan") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("pay") { type = NavType.BoolType; defaultValue = false },
             ),
         ) { entry ->
             val forTemplate = Templates.byId(entry.arguments?.getString("for"))
@@ -160,6 +171,7 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
                 vm,
                 forTemplate = forTemplate,
                 planSlug = entry.arguments?.getString("plan"),
+                payNow = entry.arguments?.getBoolean("pay") == true,
                 onClose = { nav.popBackStack() },
                 onSubscribed = {
                     if (forTemplate != null && vm.credits >= forTemplate.credits) {
