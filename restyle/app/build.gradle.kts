@@ -34,6 +34,13 @@ val releaseBaseUrl: String = prop("appjs.release.baseUrl").trimEnd('/')
 val releaseAppKey: String = prop("appjs.release.appKey").ifEmpty { appjsAppKey }
 val releaseStoreFile: String = prop("release.storeFile")
 
+// Copies installed outside Play only: `./gradlew assembleRelease -PupiDirect=true` sells plans with UPI
+// Autopay through Razorpay and never uses Play Billing. Play's payments policy doesn't allow that in a
+// Play app, so bundleRelease (the Play upload) refuses it unless `-PupiDirectBundle=true` says the owner
+// accepts that risk.
+val upiDirect: Boolean = providers.gradleProperty("upiDirect").orNull == "true"
+val upiDirectBundle: Boolean = providers.gradleProperty("upiDirectBundle").orNull == "true"
+
 android {
     namespace = "com.appjs.restyle"
     compileSdk = 37
@@ -42,8 +49,10 @@ android {
         applicationId = "com.appjs.restyle"
         minSdk = 29
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.1.2"
+        versionCode = 6
+        versionName = "0.1.5"
+        if (upiDirect && !upiDirectBundle) versionNameSuffix = "-upi"
+        buildConfigField("boolean", "UPI_DIRECT", "$upiDirect")
         buildConfigField("String", "APPJS_BASE_URL", "\"$appjsBaseUrl\"")
         buildConfigField("String", "APPJS_APP_KEY", "\"$appjsAppKey\"")
         buildConfigField("String", "FIREBASE_APP_ID", "\"${prop("firebase.appId")}\"")
@@ -94,8 +103,10 @@ dependencies {
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services)
     implementation(libs.googleid)
+    implementation(libs.play.services.auth)
     implementation(libs.okhttp)
     implementation(libs.razorpay.checkout)
+    implementation(libs.razorpay.customui)
     implementation(libs.play.billing)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
@@ -120,4 +131,8 @@ val checkReleaseConfig = tasks.register("checkReleaseConfig") {
 }
 tasks.configureEach {
     if (name == "preReleaseBuild") dependsOn(checkReleaseConfig)
+    // packageReleaseBundle writes the .aab, so stop before it, not only at bundleRelease
+    if (upiDirect && !upiDirectBundle && (name == "packageReleaseBundle" || name == "bundleRelease")) {
+        doFirst { throw GradleException("upiDirect breaks Play's payments policy. To build the bundle anyway, add -PupiDirectBundle=true.") }
+    }
 }

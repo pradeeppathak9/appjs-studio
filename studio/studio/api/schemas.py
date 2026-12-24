@@ -263,6 +263,9 @@ class TemplatePublic(BaseModel):
     allowed_models: list[str]
     has_reference_images: bool
     cover_url: str | None = None
+    before_url: str | None = Field(
+        None, description="the photo the cover was made from, for a before/after view"
+    )
     credit_cost: int = Field(description="credits a signed-in user pays per run")
 
 
@@ -281,6 +284,7 @@ class TemplateVersionOut(BaseModel):
     variables: list[Variable]
     reference_uploads: list[UUID]
     cover_upload: UUID | None = None
+    before_upload: UUID | None = None
     note: str | None
     created_by: UserRef
     created_at: datetime
@@ -297,6 +301,7 @@ class TemplateFull(BaseModel):
     current_version: int
     credit_cost: int
     cover_url: str | None = None
+    before_url: str | None = None
     created_at: datetime
     updated_at: datetime
     current: TemplateVersionOut

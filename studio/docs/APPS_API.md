@@ -272,6 +272,7 @@ deleted templates are never returned.
       "model": "gemini-nano-banana-2.1", "allowed_models": [],
       "has_reference_images": false,
       "cover_url": "/v1/app/templates/ghibli-gemini/cover?v=3",
+      "before_url": "/v1/app/templates/ghibli-gemini/before?v=3",
       "credit_cost": 2
     }
   ]
@@ -281,6 +282,8 @@ deleted templates are never returned.
 How to build the screen from it:
 - One card per template: `title`, `description`, cover image from `cover_url` (send the same headers;
   it changes when the template changes, so it is safe to cache by URL), or a placeholder when `null`.
+- `before_url`: the photo the cover was made from, framed like the cover, for a before/after split. It is
+  `null` for most templates: show the cover alone then. Load it the same way as `cover_url`.
 - `inputs`: one image picker per entry; `label` is the text to show; `name` is the form field name.
 - `variables`: a text field per entry (max `max_length`), or a dropdown when `choices` is set;
   prefill with `default`. Users may leave them unchanged.
@@ -320,7 +323,7 @@ usually take 5–30 s; video can take minutes.
 ```
 
 - `assets[].url`: download with the same headers. Use `mime_type` to choose image vs. video view.
-  File URLs (`assets[].url`, `inputs[].url`, `cover_url`) may answer `307` to a short-lived URL on
+  File URLs (`assets[].url`, `inputs[].url`, `cover_url`, `before_url`) may answer `307` to a short-lived URL on
   the storage bucket or CDN: follow redirects (OkHttp and `fetch()` do by default) and don't store the
   redirect target, only the `/v1/app/...` URL. An input photo can be gone (`404`) after the server's
   retention period; show a placeholder.
@@ -403,7 +406,7 @@ val job = client.newCall(Request.Builder()
 // then load assets[0].url (prefix with $base) through the same client.
 ```
 
-With Glide/Coil, load `cover_url` and asset URLs through the same OkHttp client so the headers are sent.
+With Glide/Coil, load `cover_url`, `before_url` and asset URLs through the same OkHttp client so the headers are sent.
 
 ## Try it with curl
 

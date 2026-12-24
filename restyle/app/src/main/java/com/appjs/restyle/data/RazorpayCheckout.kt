@@ -2,9 +2,17 @@ package com.appjs.restyle.data
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
 import com.razorpay.Checkout
+import com.razorpay.PaymentData
+import com.razorpay.PaymentResultWithDataListener
+import com.razorpay.Razorpay
 import kotlinx.coroutines.CompletableDeferred
 import org.json.JSONObject
 
@@ -17,6 +25,8 @@ enum class CheckoutOutcome {
     Failed,
     /** We came back from Checkout without hearing from it (e.g. the activity was recreated). */
     Unknown,
+    /** The chosen UPI app never opened, so nothing can have been approved: safe to try another way. */
+    NotStarted,
 }
 
 /**
@@ -29,6 +39,13 @@ object RazorpayCheckout {
     private val main = Handler(Looper.getMainLooper())
     private var waiting: CompletableDeferred<CheckoutOutcome>? = null
     private var leftForCheckout = false
+    /** Set while paying straight in a UPI app ([openUpiApp]). */
+    private var upi: Razorpay? = null
+    private var upiPage: WebView? = null
+    private var hostPaused = false
+    /** Razorpay reported an error while the payer was still in the UPI app. */
+    private var errorWhileAway = false
+    private const val UPI_REQUEST_CODE = 99
 
     /** Warm up Checkout's web view so it opens faster. Safe to call more than once. */
     fun preload(context: Context) = Checkout.preload(context.applicationContext)
@@ -68,6 +85,123 @@ object RazorpayCheckout {
         return result.await()
     }
 
+    /**
+     * Send the order's UPI Autopay request straight to the UPI app [app], with no Razorpay screen,
+     * and wait until the payer comes back. Razorpay's custom UI SDK works through a web page, which stays
+     * behind the app's own screen. The Activity must pass [onActivityResult] on.
+     */
+    suspend fun openUpiApp(activity: Activity, r: RazorpayOrder, app: UpiApp): CheckoutOutcome {
+        waiting?.complete(CheckoutOutcome.Unknown)
+        closeUpi()
+        errorWhileAway = false
+        val result = CompletableDeferred<CheckoutOutcome>()
+        waiting = result
+        leftForCheckout = false
+        val payload = JSONObject()
+            .put("order_id", r.orderId)
+            .put("customer_id", r.customerId)
+            .put("recurring", "1")
+            .put("amount", r.amount)
+            .put("currency", r.currency)
+            .put("method", "upi")
+            .put("_[flow]", "intent")
+            .put("upi_app_package_name", app.packageName)
+            .apply {
+                r.email?.let { put("email", it) }
+                r.phone?.let { put("contact", it) }
+            }
+        val listener = object : PaymentResultWithDataListener {
+            override fun onPaymentSuccess(paymentId: String?, data: PaymentData?) = finish(CheckoutOutcome.Authorised)
+
+            override fun onPaymentError(code: Int, response: String?, data: PaymentData?) {
+                android.util.Log.w("Restyle", "UPI app payment ended with code $code")
+                // While the payer is still in the UPI app this can't be final: wait until they're back.
+                if (leftForCheckout && hostPaused) {
+                    errorWhileAway = true
+                    return
+                }
+                finish(if (leftForCheckout) errorOutcome(code) else CheckoutOutcome.NotStarted)
+            }
+
+            private fun finish(outcome: CheckoutOutcome) {
+                if (waiting === result) deliver(outcome)
+            }
+        }
+        try {
+            val page = WebView(activity).apply {
+                isFocusable = false
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            }
+            activity.findViewById<ViewGroup>(android.R.id.content).addView(page, 0)
+            upiPage = page
+            upi = Razorpay(activity, r.keyId).apply {
+                setWebView(page)
+                // Takes the place of the SDK's own bridge, added by setWebView
+                page.addJavascriptInterface(UpiBridge(activity, this, app) { waiting === result }, "CheckoutBridge")
+                submit(payload, listener)
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("Restyle", "Razorpay couldn't start the UPI payment", e)
+            deliver(CheckoutOutcome.NotStarted)
+        }
+        main.postDelayed({
+            if (waiting === result && !leftForCheckout) deliver(CheckoutOutcome.NotStarted)
+        }, 30_000)
+        return try {
+            result.await()
+        } finally {
+            closeUpi()
+        }
+    }
+
+    /**
+     * What Razorpay's payment page calls. Everything goes on to the SDK except opening the UPI app: the SDK
+     * knows only `upi://mandate`, which an app with no linked bank account doesn't take ([UpiApps.mandateIntent]).
+     */
+    internal class UpiBridge(
+        private val activity: Activity,
+        private val sdk: Razorpay,
+        private val app: UpiApp,
+        private val current: () -> Boolean,
+    ) {
+        @JavascriptInterface
+        fun setPaymentID(id: String?) = sdk.setPaymentID(id)
+
+        @JavascriptInterface
+        fun oncomplete(result: String?) = sdk.oncomplete(result)
+
+        @JavascriptInterface
+        fun callNativeIntent(url: String?) {
+            activity.runOnUiThread {
+                if (!current()) return@runOnUiThread
+                val intent = url?.let { UpiApps.mandateIntent(activity, app, it) }
+                try {
+                    if (intent == null) throw IllegalStateException("no link opens ${app.packageName}")
+                    @Suppress("DEPRECATION")
+                    activity.startActivityForResult(intent, UPI_REQUEST_CODE)
+                } catch (e: Exception) {
+                    android.util.Log.w("Restyle", "couldn't open ${app.packageName}: ${e.javaClass.simpleName}")
+                    deliver(CheckoutOutcome.NotStarted)
+                }
+            }
+        }
+    }
+
+    /** From the Activity's onActivityResult: the UPI app returned. The SDK then asks Razorpay how it went. */
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == UPI_REQUEST_CODE) upi?.onActivityResult(requestCode, resultCode, data)
+    }
+
+    private fun closeUpi() {
+        upi = null
+        upiPage?.let { page ->
+            page.stopLoading()
+            (page.parent as? ViewGroup)?.removeView(page)
+            page.destroy()
+        }
+        upiPage = null
+    }
+
     /** From the Activity's `onPaymentSuccess` / `onPaymentError`. */
     fun deliver(outcome: CheckoutOutcome) {
         waiting?.complete(outcome)
@@ -80,18 +214,21 @@ object RazorpayCheckout {
 
     /** From the Activity's onPause: Checkout's own screen is now on top. */
     fun onHostPaused() {
+        hostPaused = true
         if (waiting != null) leftForCheckout = true
     }
 
     /**
      * From the Activity's onResume. Razorpay calls back before this; if it hasn't shortly after, the
-     * result was lost, so stop waiting and let the caller ask Studio how the order went.
+     * result was lost, so stop waiting and let the caller ask Studio how the order went. After a UPI app
+     * the SDK first has to ask Razorpay, which takes longer.
      */
     fun onHostResumed() {
+        hostPaused = false
         val pending = waiting ?: return
         if (!leftForCheckout) return
         main.postDelayed({
             if (waiting === pending) deliver(CheckoutOutcome.Unknown)
-        }, 1_500)
+        }, if (upi != null && !errorWhileAway) 12_000 else 1_500)
     }
 }

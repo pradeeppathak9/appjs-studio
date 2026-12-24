@@ -1,30 +1,38 @@
 package com.appjs.restyle.ui.screens
 
+import android.graphics.Bitmap
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -33,46 +41,58 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.appjs.restyle.AppViewModel
 import com.appjs.restyle.data.OutputRatio
 import com.appjs.restyle.data.Templates
 import com.appjs.restyle.data.creditsLabel
-import com.appjs.restyle.ui.components.HillsArt
-import com.appjs.restyle.ui.components.NavIconButton
+import com.appjs.restyle.ui.components.BeforeAfter
+import com.appjs.restyle.ui.components.PhotoShade
 import com.appjs.restyle.ui.components.PrimaryButton
+import com.appjs.restyle.ui.components.RoundButton
 import com.appjs.restyle.ui.components.SecondaryButton
 import com.appjs.restyle.ui.components.StyleCover
+import com.appjs.restyle.ui.components.StyleSplit
 import com.appjs.restyle.ui.theme.RColors
 import com.appjs.restyle.ui.theme.RIcons
+import kotlin.math.roundToInt
 
 // ---------------------------------------------------------------- 04 Add photo
 
@@ -80,7 +100,6 @@ import com.appjs.restyle.ui.theme.RIcons
 fun UploadScreen(
     vm: AppViewModel,
     onBack: () -> Unit,
-    onChangeStyle: () -> Unit,
     onGetCredits: () -> Unit,
     onGenerated: () -> Unit,
 ) {
@@ -98,164 +117,111 @@ fun UploadScreen(
 
     BackHandler(enabled = vm.generating) { /* wait for generation to finish */ }
 
-    Box(Modifier.fillMaxSize().background(Color.White)) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp)) {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.offset(x = (-12).dp)) {
-                    NavIconButton(RIcons.ArrowBack, "Back to templates", onBack)
-                    Text("New creation", style = MaterialTheme.typography.titleMedium)
-                }
+    val openGallery = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    val openCamera = {
+        val uri = vm.newCameraUri()
+        pendingCameraUri = uri.toString()
+        camera.launch(uri)
+    }
 
-                // Selected style
-                Row(
-                    Modifier.padding(top = 12.dp).fillMaxWidth().background(RColors.Surface, RoundedCornerShape(18.dp)).padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Box(Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)).background(t.color)) {
-                        if (t.trending && t.coverUrl == null) HillsArt(Modifier.fillMaxSize(), sunRadiusFraction = 0f)
-                        StyleCover(t, Modifier.fillMaxSize())
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("STYLE", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = RColors.Muted)
-                        Text(t.name, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                        Text("${creditsLabel(t.credits)} per image", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = RColors.BrandDark)
-                    }
-                    OutlinedButton(
-                        onClick = onChangeStyle,
-                        border = BorderStroke(1.dp, RColors.Border),
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier.height(36.dp),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp),
-                    ) { Text("Change", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = RColors.Ink) }
-                }
-
-                Text("Add your photo", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 24.dp))
-                Text(
-                    "A clear, well-lit photo of a face or scene works best.",
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    color = RColors.Muted,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-
+    Box(Modifier.fillMaxSize().background(RColors.Background)) {
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            // ---- the photo, or where to get one
+            Box(Modifier.fillMaxWidth().weight(1f)) {
                 val photo = vm.photo
                 if (photo == null) {
-                    Column(
-                        Modifier
-                            .padding(top = 16.dp)
-                            .fillMaxWidth()
-                            .height(300.dp)
-                            .background(Color(0xFFFAFAFB), RoundedCornerShape(22.dp))
-                            .drawBehind {
-                                drawRoundRect(
-                                    color = RColors.Dashed,
-                                    cornerRadius = CornerRadius(22.dp.toPx()),
-                                    style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))),
-                                )
-                            }
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                    val sheetShape = RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
+                    StyleSplit(
+                        t,
+                        Modifier.fillMaxSize().clip(sheetShape),
+                        over = {
+                            AddPhoto(
+                                openCamera,
+                                openGallery,
+                                Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(sheetShape).background(PhotoShade).padding(top = 64.dp, start = 20.dp, end = 20.dp, bottom = 20.dp),
+                            )
+                        },
                     ) {
-                        Box(Modifier.size(56.dp).background(RColors.BrandSoft, CircleShape), contentAlignment = Alignment.Center) {
-                            Icon(RIcons.Upload, null, tint = RColors.Brand, modifier = Modifier.size(26.dp))
-                        }
-                        Text("Upload a photo", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            SecondaryButton("Camera", onClick = {
-                                val uri = vm.newCameraUri()
-                                pendingCameraUri = uri.toString()
-                                camera.launch(uri)
-                            }, icon = RIcons.Camera, height = 44.dp)
-                            SecondaryButton("Gallery", onClick = {
-                                gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                            }, icon = RIcons.Image, height = 44.dp)
-                        }
-                        Text("JPG or PNG, up to 10 MB", fontSize = 12.sp, color = RColors.Muted)
+                        AddPhoto(
+                            openCamera,
+                            openGallery,
+                            Modifier.fillMaxSize().statusBarsPadding().padding(top = 60.dp, start = 20.dp, end = 20.dp, bottom = 4.dp).dashedBorder().padding(20.dp),
+                        )
                     }
                 } else {
-                    Box(
-                        Modifier.padding(top = 16.dp).fillMaxWidth().height(300.dp).clip(RoundedCornerShape(22.dp)).background(RColors.Placeholder),
-                    ) {
-                        Image(
-                            photo.asImageBitmap(),
-                            contentDescription = "Your selected photo",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        IconButton(
+                    Image(
+                        remember(photo) { photo.asImageBitmap() },
+                        contentDescription = "Your photo",
+                        contentScale = ContentScale.Crop,
+                        alignment = BiasAlignment(0f, -0.4f),
+                        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)),
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    RoundButton(RIcons.ArrowBack, "Back to styles", onBack, onPhoto = photo != null || t.beforeUrl != null)
+                    if (photo != null) {
+                        Surface(
                             onClick = vm::clearPhoto,
                             enabled = !vm.generating,
-                            modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).size(44.dp).background(RColors.Ink, CircleShape),
-                        ) { Icon(RIcons.Close, "Remove photo", tint = Color.White, modifier = Modifier.size(18.dp)) }
-                    }
-                }
-
-                vm.error?.let {
-                    Text(it, fontSize = 13.sp, color = Color(0xFFB3261E), modifier = Modifier.padding(top = 8.dp))
-                }
-
-                Text(
-                    "Output size",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = RColors.Ink2,
-                    modifier = Modifier.padding(top = 20.dp),
-                )
-                Row(
-                    Modifier.padding(top = 8.dp, bottom = 16.dp).fillMaxWidth().selectableGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutputRatio.entries.forEach { r ->
-                        val on = vm.ratio == r
-                        Column(
-                            Modifier
-                                .weight(1f)
-                                .height(56.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (on) RColors.BrandTint else Color.White)
-                                .border(if (on) 2.dp else 1.dp, if (on) RColors.Brand else RColors.Border, RoundedCornerShape(12.dp))
-                                .selectable(selected = on, role = Role.RadioButton, onClick = { vm.ratio = r }),
-                            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                            shape = RoundedCornerShape(50),
+                            color = RColors.Scrim,
+                            contentColor = RColors.Ink,
+                            modifier = Modifier.height(44.dp),
                         ) {
-                            val c = if (on) RColors.BrandDark else RColors.Ink
-                            Text(r.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c)
-                            Text(r.hint, fontSize = 11.sp, color = c.copy(alpha = 0.8f))
+                            Row(
+                                Modifier.padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(RIcons.Camera, null, modifier = Modifier.size(18.dp))
+                                Text("Change photo", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }
             }
 
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = 12.dp).heightIn(min = 20.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+            // ---- style, size and the button
+            Column(
+                Modifier
+                    .widthIn(max = 600.dp)
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(top = 20.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                Text("Balance: ${creditsLabel(vm.credits)}", fontSize = 13.sp, color = RColors.Muted)
-                if (vm.canAfford) {
-                    Text(
-                        "After this: ${creditsLabel(vm.credits - t.credits)}",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = RColors.Ink2,
-                    )
-                } else {
-                    TextButton(onClick = onGetCredits, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) {
-                        Text("Get credits", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = RColors.BrandDark)
-                    }
+                Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(t.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).alignByBaseline())
+                    Text(t.category, fontSize = 14.sp, color = RColors.Muted, modifier = Modifier.alignByBaseline())
                 }
-            }
-            if (vm.canAfford) {
-                PrimaryButton(
-                    text = "Generate · ${creditsLabel(t.credits)}",
-                    onClick = { vm.generate(onGenerated) },
-                    enabled = vm.photo != null,
-                    icon = RIcons.Sparkle,
-                )
-            } else {
-                PrimaryButton(text = "Subscribe to generate", onClick = onGetCredits, icon = RIcons.Sparkle)
+                StyleStrip(selectedId = t.id, onPick = vm::selectTemplate)
+                RatioPicker(vm.ratio, { vm.ratio = it }, Modifier.padding(horizontal = 20.dp))
+                Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    vm.error?.let { Text(it, fontSize = 13.sp, lineHeight = 18.sp, color = RColors.Error) }
+                    if (vm.canAfford) {
+                        PrimaryButton(
+                            text = "Restyle · ${creditsLabel(t.credits)}",
+                            onClick = { vm.generate(onGenerated) },
+                            enabled = vm.photo != null,
+                        )
+                    } else {
+                        PrimaryButton(text = "Subscribe to restyle", onClick = onGetCredits)
+                    }
+                    Text(
+                        if (vm.canAfford) {
+                            "You have ${creditsLabel(vm.credits)}"
+                        } else {
+                            "This style takes ${creditsLabel(t.credits)}. You have ${vm.credits}."
+                        },
+                        fontSize = 13.sp,
+                        color = RColors.Muted,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
 
@@ -264,18 +230,119 @@ fun UploadScreen(
 }
 
 @Composable
+private fun AddPhoto(onCamera: () -> Unit, onGallery: () -> Unit, modifier: Modifier = Modifier) {
+    Column(
+        modifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("Add your photo", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "A clear, well-lit photo of a face or scene works best.",
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            color = RColors.Muted,
+            textAlign = TextAlign.Center,
+        )
+        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SecondaryButton("Camera", onCamera, icon = RIcons.Camera, height = 48.dp)
+            SecondaryButton("Gallery", onGallery, icon = RIcons.Image, height = 48.dp)
+        }
+    }
+}
+
+private fun Modifier.dashedBorder() = drawBehind {
+    drawRoundRect(
+        color = RColors.BorderStrong,
+        cornerRadius = CornerRadius(28.dp.toPx()),
+        style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 6.dp.toPx()))),
+    )
+}
+
+/** Every style as a small picture; the chosen one is ringed. */
+@Composable
+private fun StyleStrip(selectedId: String, onPick: (String) -> Unit) {
+    val state = rememberLazyListState(Templates.all.indexOfFirst { it.id == selectedId }.coerceAtLeast(0))
+    LazyRow(
+        state = state,
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = Modifier.selectableGroup(),
+    ) {
+        items(Templates.all, key = { it.id }) { t ->
+            val on = t.id == selectedId
+            Column(
+                // wider than the picture, so a long word such as "Pre-Wedding" fits on one line
+                Modifier.width(90.dp).selectable(selected = on, role = Role.RadioButton, onClick = { onPick(t.id) }),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(74.dp)
+                        .border(3.dp, if (on) RColors.Brand else Color.Transparent, RoundedCornerShape(22.dp))
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(t.color),
+                ) { StyleCover(t, Modifier.fillMaxSize()) }
+                Text(
+                    t.name,
+                    fontSize = 12.sp,
+                    lineHeight = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (on) RColors.Ink else RColors.Muted,
+                    textAlign = TextAlign.Center,
+                    minLines = 2,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RatioPicker(ratio: OutputRatio, onPick: (OutputRatio) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().background(RColors.Surface, RoundedCornerShape(20.dp)).padding(4.dp).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        OutputRatio.entries.forEach { r ->
+            val on = ratio == r
+            val c = if (on) RColors.Ink else RColors.Muted
+            Row(
+                Modifier
+                    .weight(1f)
+                    .height(50.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(if (on) RColors.Selected else Color.Transparent)
+                    .selectable(selected = on, role = Role.RadioButton, onClick = { onPick(r) })
+                    .semantics { contentDescription = "${r.hint}, ${r.label}" },
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // the shape itself, 18dp tall at most
+                val h = if (r.h > r.w) 18f else 14f
+                Box(Modifier.size((h * r.w / r.h).dp, h.dp).border(2.dp, c, RoundedCornerShape(3.dp)))
+                Text(r.hint, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c)
+            }
+        }
+    }
+}
+
+@Composable
 private fun GeneratingOverlay(styleName: String) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(0xE614151A))
+            .background(RColors.Background.copy(alpha = 0.92f))
             .then(Modifier.clickableNoRipple()),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp, modifier = Modifier.size(48.dp))
-            Text("Applying $styleName…", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-            Text("This usually takes a few seconds.", fontSize = 13.sp, color = Color.White.copy(alpha = 0.75f))
+            CircularProgressIndicator(color = RColors.Brand, strokeWidth = 3.dp, modifier = Modifier.size(48.dp))
+            Text("Applying $styleName…", style = MaterialTheme.typography.titleLarge)
+            Text("This usually takes a few seconds.", fontSize = 14.sp, color = RColors.Muted)
         }
     }
 }
@@ -295,7 +362,6 @@ fun ResultScreen(
     onClose: () -> Unit,
     onRegenerate: () -> Unit,
     onTryStyle: (String) -> Unit,
-    onSeeAll: () -> Unit,
 ) {
     val context = LocalContext.current
     val c = vm.current
@@ -304,131 +370,88 @@ fun ResultScreen(
         return
     }
     val t = Templates.byId(c.templateId) ?: Templates.trending
-    var showAfter by rememberSaveable { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var reporting by remember { mutableStateOf(false) }
-    val others = Templates.all.filter { it.id != t.id }.take(4)
+    val others = Templates.all.filter { it.id != t.id }
 
     Column(
-        Modifier.fillMaxSize().background(Color.White).safeDrawingPadding().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
+        Modifier.fillMaxSize().background(RColors.Background),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Row(
-            Modifier.fillMaxWidth().offset(x = 0.dp).padding(horizontal = 0.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            NavIconButton(RIcons.Close, "Close", onClose, Modifier.offset(x = (-12).dp))
-            Text(
-                "Your creation",
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f),
-            )
-            NavIconButton(RIcons.Refresh, "Regenerate", onRegenerate, Modifier.offset(x = 12.dp))
-        }
-
-        // Before / After toggle
-        Row(
-            Modifier
-                .padding(top = 8.dp)
-                .align(Alignment.CenterHorizontally)
-                .width(220.dp)
-                .background(RColors.Field, RoundedCornerShape(22.dp))
-                .padding(4.dp)
-                .selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            listOf("Before" to false, "After" to true).forEach { (label, after) ->
-                val on = showAfter == after
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = if (on) Color.White else Color.Transparent,
-                    shadowElevation = if (on) 1.dp else 0.dp,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(36.dp)
-                        .selectable(selected = on, role = Role.Tab, onClick = { showAfter = after }),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (on) RColors.Ink else RColors.Muted)
-                    }
-                }
-            }
-        }
-
-        // Image
-        Box(
-            Modifier.padding(top = 16.dp).fillMaxWidth().weight(1f).heightIn(min = 240.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            val bmp = if (showAfter) vm.currentResult else vm.currentOriginal
+        Box(Modifier.fillMaxWidth().weight(1f)) {
             Box(
                 Modifier
-                    .aspectRatio(c.ratio.w.toFloat() / c.ratio.h, matchHeightConstraintsFirst = true)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(if (showAfter) t.color else RColors.Placeholder),
+                    .align(Alignment.TopCenter)
+                    .aspectRatio(c.ratio.w.toFloat() / c.ratio.h, matchHeightConstraintsFirst = c.ratio == OutputRatio.Story)
+                    .clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))
+                    .background(t.color),
                 contentAlignment = Alignment.Center,
             ) {
-                if (bmp != null) {
-                    Image(
-                        bmp.asImageBitmap(),
-                        contentDescription = if (showAfter) "${t.name} result" else "Your original photo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                val after = vm.currentResult
+                if (after != null) {
+                    CompareSlider(vm.currentOriginal, after, "Your photo in ${t.name}", Modifier.fillMaxSize())
                 } else {
-                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+                    CircularProgressIndicator(color = RColors.Brand, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
                 }
-                if (showAfter) {
-                    Surface(
-                        color = RColors.Ink,
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier.align(Alignment.BottomStart).padding(14.dp).height(28.dp),
-                    ) {
-                        Box(Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
-                            Text("${t.name} · ${c.ratio.label}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            }
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                RoundButton(RIcons.Close, "Close", onClose, onPhoto = true)
+                if (c.jobId != null) RoundButton(RIcons.Flag, "Report this image", { reporting = true }, onPhoto = true)
+            }
+        }
+
+        Column(
+            Modifier.widthIn(max = 600.dp).navigationBarsPadding().padding(top = 18.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(t.name, style = MaterialTheme.typography.titleLarge)
+                Text("${creditsLabel(vm.credits)} left", fontSize = 14.sp, color = RColors.Muted)
+            }
+            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PrimaryButton(
+                    "Share",
+                    onClick = { vm.shareIntent()?.let(context::startActivity) },
+                    icon = RIcons.Share,
+                    modifier = Modifier.weight(1f),
+                )
+                RoundButton(
+                    RIcons.Download,
+                    if (saving) "Saving" else "Save to phone",
+                    onClick = {
+                        saving = true
+                        vm.saveCurrent { ok ->
+                            saving = false
+                            Toast.makeText(
+                                context,
+                                if (ok) "Saved to Pictures/Restyle" else "Couldn't save the image",
+                                Toast.LENGTH_SHORT,
+                            ).show()
                         }
+                    },
+                    size = 56.dp,
+                    enabled = !saving,
+                )
+                RoundButton(RIcons.Refresh, "Make another version", onRegenerate, size = 56.dp)
+            }
+            if (others.isNotEmpty()) {
+                Text("Same photo, new style", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp))
+                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(others, key = { it.id }) { o ->
+                        Surface(
+                            onClick = { onTryStyle(o.id) },
+                            shape = RoundedCornerShape(20.dp),
+                            color = o.color,
+                            modifier = Modifier.size(76.dp).semantics { contentDescription = "Try ${o.name}" },
+                        ) { StyleCover(o, Modifier.fillMaxSize()) }
                     }
                 }
             }
         }
 
-        Text(
-            "${creditsLabel(t.credits)} used · ${creditsLabel(vm.credits)} left",
-            fontSize = 13.sp,
-            color = RColors.Muted,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-        )
-        Row(Modifier.padding(top = 14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SecondaryButton(
-                if (saving) "Saving…" else "Save",
-                onClick = {
-                    if (saving) return@SecondaryButton
-                    saving = true
-                    vm.saveCurrent { ok ->
-                        saving = false
-                        Toast.makeText(
-                            context,
-                            if (ok) "Saved to Pictures/Restyle" else "Couldn't save the image",
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    }
-                },
-                icon = RIcons.Download,
-                modifier = Modifier.weight(1f),
-            )
-            PrimaryButton(
-                "Share",
-                onClick = { vm.shareIntent()?.let(context::startActivity) },
-                icon = RIcons.Share,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        if (c.jobId != null) {
-            TextButton(onClick = { reporting = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                Text("Report this image", fontSize = 13.sp, color = RColors.Muted)
-            }
-        }
         if (reporting) {
             ReportDialog(
                 onDismiss = { reporting = false },
@@ -444,35 +467,61 @@ fun ResultScreen(
                 },
             )
         }
-
-        Row(Modifier.padding(top = 20.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Try another style", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            TextButton(onClick = onSeeAll) {
-                Text("See all", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = RColors.BrandDark)
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            others.forEach { o ->
-                Surface(
-                    onClick = { onTryStyle(o.id) },
-                    shape = RoundedCornerShape(14.dp),
-                    color = o.color,
-                    modifier = Modifier.weight(1f).aspectRatio(1f),
-                ) {
-                    StyleCover(o, Modifier.fillMaxSize())
-                    Box(
-                        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)))).padding(6.dp),
-                        contentAlignment = Alignment.BottomStart,
-                    ) {
-                        Text(o.name, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(4.dp))
     }
 }
 
+/**
+ * The result over the original photo, with a line to drag between them. It opens on the photo and wipes
+ * to the result. Until the original has loaded (or if it's gone) it's just the result.
+ */
+@Composable
+private fun CompareSlider(before: Bitmap?, after: Bitmap, description: String, modifier: Modifier = Modifier) {
+    val afterPainter = remember(after) { BitmapPainter(after.asImageBitmap()) }
+    if (before == null) {
+        Image(afterPainter, description, modifier, contentScale = ContentScale.Crop)
+        return
+    }
+    val beforePainter = remember(before) { BitmapPainter(before.asImageBitmap()) }
+    var split by rememberSaveable { mutableFloatStateOf(1f) }
+    var opened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!opened) {
+            animate(1f, SPLIT_MIN, animationSpec = tween(900, delayMillis = 350)) { v, _ -> if (!opened) split = v }
+            opened = true
+        }
+    }
+    fun moveTo(v: Float) {
+        opened = true
+        split = v.coerceIn(SPLIT_MIN, 1f - SPLIT_MIN)
+    }
+    BoxWithConstraints(
+        modifier
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { change, dx ->
+                    change.consume()
+                    moveTo(split + dx / size.width)
+                }
+            }
+            .semantics {
+                contentDescription = "$description. Slide to compare with your photo"
+                progressBarRangeInfo = ProgressBarRangeInfo(split, 0f..1f)
+                setProgress { moveTo(it); true }
+            },
+    ) {
+        BeforeAfter(beforePainter, afterPainter, split, Modifier.fillMaxSize())
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .offset { IntOffset((maxWidth.toPx() * split - 24.dp.toPx()).roundToInt(), (maxHeight.toPx() * 0.22f).roundToInt()) }
+                .size(48.dp)
+                .background(RColors.Brand, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { Icon(RIcons.Compare, null, tint = RColors.OnBrand, modifier = Modifier.size(24.dp)) }
+    }
+}
+
+/** How close to an edge the line stops, so its handle stays in reach. */
+private const val SPLIT_MIN = 0.08f
 
 private val REPORT_REASONS = listOf(
     "sexual" to "Sexual or nude",
@@ -523,6 +572,6 @@ private fun ReportDialog(onDismiss: () -> Unit, onSend: (reason: String, note: S
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel", color = RColors.Brand) }
         },
-        containerColor = Color.White,
+        containerColor = RColors.Raised,
     )
 }

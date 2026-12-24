@@ -3,7 +3,7 @@ package com.appjs.restyle.ui.theme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
@@ -14,24 +14,32 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.appjs.restyle.R
 
-/** Colour tokens taken from the Restyle design. */
+/** Colour tokens: near-black screens, so the photos stand out, with the app icon's yellow as the accent. */
 object RColors {
-    val Brand = Color(0xFF4F46E5)
-    val BrandDark = Color(0xFF3730A3)
-    val BrandTint = Color(0xFFF3F2FE)
-    val BrandSoft = Color(0xFFE8E7FB)
-    val Ink = Color(0xFF14151A)
-    val Ink2 = Color(0xFF3A3D48)
-    val Muted = Color(0xFF5B5E6B)
-    val Border = Color(0xFFDCDDE2)
-    val BorderStrong = Color(0xFFD5D6DC)
-    val Divider = Color(0xFFECECF0)
-    val Surface = Color(0xFFF6F6F8)
-    val Field = Color(0xFFF4F4F6)
-    val Disabled = Color(0xFFE4E4EA)
-    val Placeholder = Color(0xFFC9CCD6)
-    val Dashed = Color(0xFFB9BAC4)
-    val Error = Color(0xFFB3261E)
+    /** The accent: main buttons, the selected tab, links. Text and icons on it are [OnBrand]. */
+    val Brand = Color(0xFFFFD02E)
+    val OnBrand = Color(0xFF10131F)
+    /** A selected card or a notice: the background with a little of the accent in it. */
+    val BrandTint = Color(0xFF2A271A)
+    /** The icon's red and blue. */
+    val Red = Color(0xFFF0401F)
+    val Blue = Color(0xFF1F3BFF)
+
+    val Background = Color(0xFF111114)
+    val Surface = Color(0xFF1D1D22)
+    /** Round buttons, dialogs and sheets, over [Background] or [Surface]. */
+    val Raised = Color(0xFF2A2A31)
+    /** The chosen part of a segmented control. */
+    val Selected = Color(0xFF3A3A43)
+
+    val Ink = Color(0xFFF5F4F1)
+    val Ink2 = Color(0xFFDAD9DF)
+    val Muted = Color(0xFFA9A8B1)
+    val Border = Color(0xFF34343C)
+    val BorderStrong = Color(0xFF6B6A75)
+    val Error = Color(0xFFFF8A7A)
+    /** Behind white text or icons placed on a photo. */
+    val Scrim = Color(0xB8111114)
     val White = Color.White
 }
 
@@ -42,13 +50,17 @@ val Inter = FontFamily(
     Font(R.font.inter_bold, FontWeight.Bold),
 )
 
-// No colour here: text inherits LocalContentColor (white in buttons, ink elsewhere).
+/** Titles, prices and the credit balance. */
+val Display = FontFamily(Font(R.font.bricolage_bold, FontWeight.Bold))
+
+// No colour here: text inherits LocalContentColor (dark on yellow buttons, ink elsewhere).
 private val base = TextStyle(fontFamily = Inter)
+private val display = TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold)
 
 private val RestyleTypography = Typography(
-    displaySmall = base.copy(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
-    headlineSmall = base.copy(fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
-    titleLarge = base.copy(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
+    displaySmall = display.copy(fontSize = 36.sp, lineHeight = 39.sp, letterSpacing = (-0.7).sp),
+    headlineSmall = display.copy(fontSize = 30.sp, lineHeight = 34.sp, letterSpacing = (-0.6).sp),
+    titleLarge = display.copy(fontSize = 26.sp, lineHeight = 30.sp, letterSpacing = (-0.5).sp),
     titleMedium = base.copy(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
     titleSmall = base.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
     bodyLarge = base.copy(fontSize = 15.sp, lineHeight = 22.sp),
@@ -62,17 +74,18 @@ private val RestyleTypography = Typography(
 @Composable
 fun RestyleTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = lightColorScheme(
+        colorScheme = darkColorScheme(
             primary = RColors.Brand,
-            onPrimary = RColors.White,
-            primaryContainer = RColors.BrandSoft,
-            onPrimaryContainer = RColors.BrandDark,
-            background = RColors.White,
+            onPrimary = RColors.OnBrand,
+            primaryContainer = RColors.Raised,
+            onPrimaryContainer = RColors.Ink,
+            background = RColors.Background,
             onBackground = RColors.Ink,
-            surface = RColors.White,
+            surface = RColors.Surface,
             onSurface = RColors.Ink,
             onSurfaceVariant = RColors.Muted,
-            outline = RColors.Border,
+            outline = RColors.BorderStrong,
+            error = RColors.Error,
         ),
         typography = RestyleTypography,
     ) {

@@ -2,38 +2,40 @@ package com.appjs.restyle.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.addPathNodes
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,30 +53,36 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.appjs.restyle.AppViewModel
+import com.appjs.restyle.ui.components.AppMark
 import com.appjs.restyle.ui.components.NavIconButton
 import com.appjs.restyle.ui.components.PrimaryButton
+import com.appjs.restyle.ui.components.SampleBeforeAfter
 import com.appjs.restyle.ui.theme.RColors
 import com.appjs.restyle.ui.theme.RIcons
 import kotlinx.coroutines.delay
 
 // ---------------------------------------------------------------- 01 Login
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LoginScreen(vm: AppViewModel, onSignedIn: () -> Unit, onOtpSent: () -> Unit) {
     val context = LocalContext.current
@@ -84,50 +92,48 @@ fun LoginScreen(vm: AppViewModel, onSignedIn: () -> Unit, onOtpSent: () -> Unit)
     val usePhone = vm.configLoaded && ((choosePhone && vm.phoneEnabled) || !vm.googleEnabled)
     LaunchedEffect(usePhone) { vm.clearError() }
 
+    // The keyboard leaves no room for the picture
+    val showPicture = !(usePhone && WindowInsets.isImeVisible)
     Column(
         Modifier
             .fillMaxSize()
-            .background(Color.White)
-            .safeDrawingPadding()
-            .imePadding()
-            .padding(horizontal = 24.dp),
+            .background(RColors.Background)
+            .navigationBarsPadding()
+            .imePadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        if (showPicture) {
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                SampleBeforeAfter(Modifier.fillMaxSize())
+                PhotoLabel("Photo", Modifier.align(Alignment.BottomStart))
+                PhotoLabel("Ghibli Style", Modifier.align(Alignment.BottomEnd))
+            }
+        }
         Column(
             Modifier
-                .weight(1f)
+                .then(if (showPicture) Modifier else Modifier.weight(1f).statusBarsPadding())
+                .widthIn(max = 560.dp)
                 .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
                 .padding(top = 24.dp),
         ) {
-            StyleMosaic()
-
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 36.dp)) {
-                Box(
-                    Modifier.size(36.dp).background(RColors.Brand, RoundedCornerShape(10.dp)),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(RIcons.Sparkles, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
-                Spacer(Modifier.width(10.dp))
-                Text("Restyle AI", fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AppMark(44.dp)
+                Text("Restyle AI", fontSize = 18.sp, fontWeight = FontWeight.Bold)
             }
 
             Text(
                 "Turn any photo into a styled post",
                 style = MaterialTheme.typography.displaySmall,
-                modifier = Modifier.padding(top = 20.dp),
+                modifier = Modifier.padding(top = 18.dp),
             )
-            Text(
-                if (usePhone) "Log in with your mobile number." else "Sign in to keep your credits and creations.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = RColors.Muted,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-
             if (usePhone) {
                 Text(
                     "Mobile number",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = RColors.Ink2,
-                    modifier = Modifier.padding(top = 28.dp),
+                    modifier = Modifier.padding(top = 20.dp),
                 )
                 PhoneField(
                     countryCode = vm.countryCode,
@@ -140,57 +146,61 @@ fun LoginScreen(vm: AppViewModel, onSignedIn: () -> Unit, onOtpSent: () -> Unit)
                     "We'll send a 6-digit code by SMS.",
                     fontSize = 12.sp,
                     color = RColors.Muted,
-                    modifier = Modifier.padding(top = 8.dp, bottom = 24.dp),
+                    modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
                 )
             } else {
                 vm.error?.let {
                     Text(it, fontSize = 13.sp, color = RColors.Error, modifier = Modifier.padding(top = 20.dp))
                 }
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(18.dp))
             }
         }
-
-        if (usePhone) {
-            // above the button, so it stays visible while the keyboard is open
-            vm.error?.let {
-                Text(it, fontSize = 13.sp, color = RColors.Error, modifier = Modifier.padding(bottom = 10.dp))
+        Column(
+            Modifier.widthIn(max = 560.dp).padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (usePhone) {
+                // above the button, so it stays visible while the keyboard is open
+                vm.error?.let {
+                    Text(it, fontSize = 13.sp, color = RColors.Error, modifier = Modifier.padding(bottom = 10.dp))
+                }
+                PrimaryButton(
+                    text = "Get OTP",
+                    onClick = { vm.sendOtp(context, onOtpSent, onSignedIn) },
+                    enabled = vm.phone.length == 10,
+                    loading = vm.busy,
+                )
+                if (vm.googleEnabled) TextButton(
+                    onClick = { choosePhone = false },
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(48.dp),
+                ) { Text("Continue with Google instead", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = RColors.Ink) }
+            } else {
+                GoogleButton(
+                    loading = vm.busy || !vm.configLoaded,
+                    onClick = { vm.signInWithGoogle(context, onSignedIn) },
+                )
+                if (vm.phoneEnabled) TextButton(
+                    onClick = { choosePhone = true },
+                    enabled = !vm.busy,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(48.dp),
+                ) { Text("Use phone number instead", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = RColors.Ink) }
             }
-            PrimaryButton(
-                text = "Get OTP",
-                onClick = { vm.sendOtp(context, onOtpSent, onSignedIn) },
-                enabled = vm.phone.length == 10,
-                loading = vm.busy,
+            Text(
+                buildAnnotatedString {
+                    append("By continuing you agree to our ")
+                    val link = TextLinkStyles(SpanStyle(color = RColors.Ink, textDecoration = TextDecoration.Underline))
+                    withLink(LinkAnnotation.Url("https://appjs.tech/terms", link)) { append("Terms") }
+                    append(" and ")
+                    withLink(LinkAnnotation.Url("https://appjs.tech/privacy", link)) { append("Privacy Policy") }
+                    append(".")
+                },
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                color = RColors.Muted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 16.dp),
             )
-            if (vm.googleEnabled) TextButton(
-                onClick = { choosePhone = false },
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(48.dp),
-            ) { Text("Continue with Google instead", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = RColors.BrandDark) }
-        } else {
-            GoogleButton(
-                loading = vm.busy || !vm.configLoaded,
-                onClick = { vm.signInWithGoogle(context, onSignedIn) },
-            )
-            if (vm.phoneEnabled) TextButton(
-                onClick = { choosePhone = true },
-                enabled = !vm.busy,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(48.dp),
-            ) { Text("Use phone number instead", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = RColors.BrandDark) }
         }
-        Text(
-            buildAnnotatedString {
-                append("By continuing you agree to our ")
-                val link = TextLinkStyles(SpanStyle(color = RColors.BrandDark, textDecoration = TextDecoration.Underline))
-                withLink(LinkAnnotation.Url("https://appjs.tech/terms", link)) { append("Terms") }
-                append(" and ")
-                withLink(LinkAnnotation.Url("https://appjs.tech/privacy", link)) { append("Privacy Policy") }
-                append(".")
-            },
-            fontSize = 12.sp,
-            lineHeight = 18.sp,
-            color = RColors.Muted,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp),
-        )
     }
 }
 
@@ -199,17 +209,21 @@ private fun GoogleButton(loading: Boolean, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
         enabled = !loading,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.5.dp, RColors.Border),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White, contentColor = RColors.Ink),
+        shape = RoundedCornerShape(50),
+        border = null,
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = Color.White,
+            contentColor = RColors.OnBrand,
+            disabledContainerColor = Color.White,
+        ),
         modifier = Modifier.fillMaxWidth().height(56.dp),
     ) {
         if (loading) {
-            CircularProgressIndicator(color = RColors.Brand, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+            CircularProgressIndicator(color = RColors.OnBrand, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
         } else {
             Image(rememberVectorPainter(GoogleLogo), contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(12.dp))
-            Text("Continue with Google", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = RColors.Ink)
+            Text("Continue with Google", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = RColors.OnBrand)
         }
     }
 }
@@ -226,23 +240,12 @@ private val GoogleLogo: ImageVector by lazy {
         .build()
 }
 
+/** What a half of the example picture shows. */
 @Composable
-private fun StyleMosaic() {
-    @Composable
-    fun Tile(label: String, color: Color, modifier: Modifier) {
-        Box(
-            modifier.background(color, RoundedCornerShape(20.dp)).padding(12.dp),
-            contentAlignment = Alignment.BottomStart,
-        ) { Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
-    }
-    Row(Modifier.fillMaxWidth().height(220.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Tile("Anime Watercolor", Color(0xFF2F4B3A), Modifier.weight(1f).fillMaxHeight())
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Tile("80s Retro", Color(0xFF3B1F5C), Modifier.fillMaxWidth().weight(1f))
-            Tile("Oil Portrait", Color(0xFF7A3B1D), Modifier.fillMaxWidth().weight(1f))
-        }
-        Tile("Comic Pop", Color(0xFF1E3A5F), Modifier.weight(1f).fillMaxHeight())
-    }
+private fun PhotoLabel(text: String, modifier: Modifier) {
+    Box(
+        modifier.padding(16.dp).background(RColors.Scrim, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 6.dp),
+    ) { Text(text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
 }
 
 @Composable
@@ -258,14 +261,14 @@ private fun PhoneField(
         modifier
             .fillMaxWidth()
             .height(56.dp)
-            .border(1.5.dp, RColors.Brand, RoundedCornerShape(14.dp))
+            .border(1.5.dp, RColors.Brand, RoundedCornerShape(18.dp))
             .padding(1.5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
             Modifier
                 .fillMaxHeight()
-                .background(RColors.Surface, RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp))
+                .background(RColors.Surface, RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp))
                 .padding(start = 16.dp, end = 12.dp)
                 .semantics { contentDescription = "Country code, India $countryCode" },
             verticalAlignment = Alignment.CenterVertically,
@@ -274,12 +277,12 @@ private fun PhoneField(
             Text(countryCode, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Icon(RIcons.ChevronDown, null, tint = RColors.Muted, modifier = Modifier.size(16.dp))
         }
-        Box(Modifier.width(1.dp).fillMaxHeight().background(RColors.Divider))
+        Box(Modifier.width(1.dp).fillMaxHeight().background(RColors.Border))
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
-            textStyle = androidx.compose.material3.MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, letterSpacing = 0.5.sp),
+            textStyle = androidx.compose.material3.MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, letterSpacing = 0.5.sp, color = RColors.Ink),
             cursorBrush = SolidColor(RColors.Brand),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { onDone() }),
@@ -325,7 +328,7 @@ fun OtpScreen(vm: AppViewModel, onBack: () -> Unit, onVerified: () -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(RColors.Background)
             .safeDrawingPadding()
             .imePadding()
             .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp),
@@ -345,7 +348,7 @@ fun OtpScreen(vm: AppViewModel, onBack: () -> Unit, onVerified: () -> Unit) {
                     color = RColors.Muted,
                 )
                 TextButton(onClick = onBack, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) {
-                    Text("Change", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = RColors.BrandDark)
+                    Text("Change", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = RColors.Ink)
                 }
             }
 
@@ -384,7 +387,7 @@ fun OtpScreen(vm: AppViewModel, onBack: () -> Unit, onVerified: () -> Unit) {
                         code = ""
                         secondsLeft = RESEND_SECONDS
                         resendKey++
-                    }) { Text("Resend code", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = RColors.BrandDark) }
+                    }) { Text("Resend code", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = RColors.Ink) }
                 }
             }
 
@@ -443,8 +446,8 @@ private fun OtpBoxes(
                         else -> RColors.BorderStrong
                     }
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (active && !isError) RColors.BrandTint else Color.White,
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (active && !isError) RColors.BrandTint else RColors.Surface,
                         border = BorderStroke(if (active) 2.dp else 1.5.dp, borderColor),
                         modifier = Modifier.weight(1f).height(56.dp),
                     ) {

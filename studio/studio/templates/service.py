@@ -41,6 +41,7 @@ VERSION_FIELDS = (
     "variables",
     "reference_uploads",
     "cover_upload",
+    "before_upload",
     "note",
 )
 
@@ -69,6 +70,7 @@ def _version_row(template_id: UUID, version: int, f: TemplateFields, actor: User
         variables=[v.model_dump() for v in f.variables],
         reference_uploads=[UUID(u) for u in f.reference_uploads],
         cover_upload=UUID(f.cover_upload) if f.cover_upload else None,
+        before_upload=UUID(f.before_upload) if f.before_upload else None,
         note=f.note,
         created_by=actor.id,
     )
@@ -131,6 +133,8 @@ class TemplateService:
         wanted = {("reference_uploads", u) for u in f.reference_uploads}
         if f.cover_upload:
             wanted.add(("cover_upload", f.cover_upload))
+        if f.before_upload:
+            wanted.add(("before_upload", f.before_upload))
         if wanted:
             try:
                 ids = {UUID(u) for _, u in wanted}
@@ -346,10 +350,11 @@ class TemplateService:
             **{
                 k: getattr(v, k)
                 for k in VERSION_FIELDS
-                if k not in ("reference_uploads", "cover_upload", "note")
+                if k not in ("reference_uploads", "cover_upload", "before_upload", "note")
             },
             reference_uploads=[str(u) for u in v.reference_uploads],
             cover_upload=str(v.cover_upload) if v.cover_upload else None,
+            before_upload=str(v.before_upload) if v.before_upload else None,
             note=note,
         )
 
@@ -411,13 +416,13 @@ class TemplateService:
     async def copy(
         self, actor: User, app_id: UUID, template_id: UUID, target_app_id: UUID, slug: str | None
     ) -> tuple[TemplateView, list[str]]:
-        """Copy the current version into another app as a new draft (version 1). Its cover and
-        reference images get upload rows in the target app that point at the same (immutable)
+        """Copy the current version into another app as a new draft (version 1). Its cover,
+        before photo and reference images get upload rows in the target app that point at the same (immutable)
         files, so nothing is duplicated on disk."""
         src = await self.get(app_id, str(template_id))
         fields = self._fields_of(src.version, f"copied from {src.template.slug} v{src.version.version}")
         mapping: dict[str, str] = {}
-        wanted = [u for u in [fields.cover_upload, *fields.reference_uploads] if u]
+        wanted = [u for u in [fields.cover_upload, fields.before_upload, *fields.reference_uploads] if u]
         if wanted:
             async with self.db.begin() as s:
                 rows = await s.scalars(select(Upload).where(Upload.id.in_([UUID(u) for u in wanted])))
@@ -438,8 +443,9 @@ class TemplateService:
                     )
                     mapping[str(row.id)] = str(new_id)
         body = TemplateCreate(
-            **fields.model_dump(exclude={"cover_upload", "reference_uploads"}),
+            **fields.model_dump(exclude={"cover_upload", "before_upload", "reference_uploads"}),
             cover_upload=mapping.get(fields.cover_upload) if fields.cover_upload else None,
+            before_upload=mapping.get(fields.before_upload) if fields.before_upload else None,
             reference_uploads=[mapping[u] for u in fields.reference_uploads if u in mapping],
             slug=slug or src.template.slug,
             credit_cost=src.template.credit_cost,

@@ -57,6 +57,7 @@ class TemplateFields(BaseModel):
     variables: list[Variable] = Field(default_factory=list, max_length=20)
     reference_uploads: list[str] = Field(default_factory=list, max_length=8)
     cover_upload: str | None = None  # an upload shown as the template's picture in apps and the console
+    before_upload: str | None = None  # an upload shown next to the cover as the photo it was made from
     note: str | None = Field(None, max_length=500)
 
 

@@ -18,7 +18,14 @@ from studio.api.schemas import (
     JobResponse,
     TemplatePublic,
 )
-from studio.api.templates import TEMPLATE_FORM_SCHEMA, catalog, parse_template_form, public_of, serve_cover
+from studio.api.templates import (
+    TEMPLATE_FORM_SCHEMA,
+    catalog,
+    parse_template_form,
+    public_of,
+    serve_before,
+    serve_cover,
+)
 from studio.apps.service import AppPrincipal
 from studio.deps import AppState, app_key, app_user_if_required, get_state
 from studio.errors import NotFoundError
@@ -49,6 +56,14 @@ async def app_template_cover(
     ref: str, a: AppPrincipal = Depends(app_key), state: AppState = Depends(get_state)
 ):
     return await serve_cover(state, await state.templates.get(a.app.id, ref, active_only=True))
+
+
+@router.get("/templates/{ref}/before", response_class=FileResponse)
+async def app_template_before(
+    ref: str, a: AppPrincipal = Depends(app_key), state: AppState = Depends(get_state)
+):
+    """The photo the cover was made from, for a before/after view."""
+    return await serve_before(state, await state.templates.get(a.app.id, ref, active_only=True))
 
 
 @router.post(

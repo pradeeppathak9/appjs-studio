@@ -14,6 +14,7 @@ const FIELDS: (keyof TemplateVersion)[] = [
   "variables",
   "reference_uploads",
   "cover_upload",
+  "before_upload",
 ];
 
 export type FieldChange = { field: string; before: string; after: string };
