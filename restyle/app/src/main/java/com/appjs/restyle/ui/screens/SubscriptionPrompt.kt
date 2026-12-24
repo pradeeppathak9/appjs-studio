@@ -47,6 +47,7 @@ import com.appjs.restyle.ui.theme.RIcons
 private object PromptText {
     const val TITLE = "Set up your subscription"
     const val TRIAL_LEAD = "Start with a trial. Pick monthly or yearly."
+    const val TRIAL_LEAD_ONE_PERIOD = "Start with a trial."
     const val PAID_LEAD = "Subscribe to get fresh credits every month."
     const val LATER = "Maybe later"
     const val CLOSE = "Close"
@@ -107,7 +108,11 @@ fun SubscriptionPrompt(vm: AppViewModel, onSubscribe: (Plan) -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(PromptText.TITLE, style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    if (trial) PromptText.TRIAL_LEAD else PromptText.PAID_LEAD,
+                    when {
+                        !trial -> PromptText.PAID_LEAD
+                        options.size > 1 -> PromptText.TRIAL_LEAD
+                        else -> PromptText.TRIAL_LEAD_ONE_PERIOD
+                    },
                     style = MaterialTheme.typography.bodyLarge,
                     color = RColors.Muted,
                 )
