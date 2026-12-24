@@ -300,8 +300,8 @@ private fun Modifier.layoutBleed(bleed: androidx.compose.ui.unit.Dp) = layout { 
     layout(constraints.maxWidth, placeable.height) { placeable.place(-extra / 2, 0) }
 }
 
-/** Dark at the bottom of a picture, so white text on it stays readable. */
-private val PhotoShade = Brush.verticalGradient(listOf(Color.Transparent, Color(0xE00A0A0C)))
+/** Dark at the bottom of a picture, so white text on it stays readable, even over lettering in the picture. */
+private val PhotoShade = Brush.verticalGradient(0f to Color.Transparent, 0.5f to Color(0xD90A0A0C), 1f to Color(0xF50A0A0C))
 
 /** What one image in a style costs, on its picture; the same bolt as the balance. */
 @Composable

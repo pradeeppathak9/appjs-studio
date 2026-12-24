@@ -246,14 +246,15 @@ private fun StyleStrip(selectedId: String, onPick: (String) -> Unit) {
     val state = rememberLazyListState(Templates.all.indexOfFirst { it.id == selectedId }.coerceAtLeast(0))
     LazyRow(
         state = state,
-        contentPadding = PaddingValues(horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
         modifier = Modifier.selectableGroup(),
     ) {
         items(Templates.all, key = { it.id }) { t ->
             val on = t.id == selectedId
             Column(
-                Modifier.width(74.dp).selectable(selected = on, role = Role.RadioButton, onClick = { onPick(t.id) }),
+                // wider than the picture, so a long word such as "Pre-Wedding" fits on one line
+                Modifier.width(90.dp).selectable(selected = on, role = Role.RadioButton, onClick = { onPick(t.id) }),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
