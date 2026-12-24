@@ -62,6 +62,7 @@ import com.appjs.restyle.data.StyleTemplate
 import com.appjs.restyle.data.creditsLabel
 import com.appjs.restyle.ui.theme.RColors
 import com.appjs.restyle.ui.theme.RIcons
+import kotlinx.coroutines.async
 
 private val ButtonShape = RoundedCornerShape(50)
 
@@ -277,26 +278,38 @@ fun HillsArt(modifier: Modifier = Modifier, sunRadiusFraction: Float = 0.12f) {
  */
 @Composable
 fun StyleCover(t: StyleTemplate, modifier: Modifier = Modifier) {
-    rememberCover(t.coverUrl)?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier) }
+    val url = t.coverUrl ?: return
+    var image by remember(url) { mutableStateOf(Covers.cached(url)) }
+    LaunchedEffect(url) { if (image == null) image = Covers.load(url) }
+    image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier) }
 }
 
-/** The picture at [url] (a cover or a before photo), or null while it loads or if there is none. */
-@Composable
-private fun rememberCover(url: String?): ImageBitmap? {
-    var image by remember(url) { mutableStateOf(url?.let(Covers::cached)) }
-    LaunchedEffect(url) { if (image == null && url != null) image = Covers.load(url) }
-    return image
-}
+/** A style's before photo (null if it has none) and cover. */
+private class Pictures(val before: ImageBitmap?, val after: ImageBitmap?)
 
 /**
  * What the style does to a photo: its before photo and cover as a split, or the cover alone for a style
- * without a before photo and until both pictures have loaded.
+ * without a before photo. Both halves appear together; until then only the style's colour shows.
  */
 @Composable
 fun StylePreview(t: StyleTemplate, modifier: Modifier = Modifier) {
-    val before = rememberCover(t.beforeUrl)
-    val after = rememberCover(t.coverUrl)
+    val beforeUrl = t.beforeUrl
+    val coverUrl = t.coverUrl
+    var pictures by remember(beforeUrl, coverUrl) {
+        val before = beforeUrl?.let(Covers::cached)
+        val after = coverUrl?.let(Covers::cached)
+        mutableStateOf(if (after == null || (beforeUrl != null && before == null)) null else Pictures(before, after))
+    }
+    LaunchedEffect(beforeUrl, coverUrl) {
+        if (pictures == null) {
+            val before = async { beforeUrl?.let { Covers.load(it) } }
+            val after = async { coverUrl?.let { Covers.load(it) } }
+            pictures = Pictures(before.await(), after.await())
+        }
+    }
     Box(modifier.background(t.color)) {
+        val before = pictures?.before
+        val after = pictures?.after
         when {
             after == null -> Unit
             before == null -> Image(after, t.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = SplitAlignment)
