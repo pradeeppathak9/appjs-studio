@@ -236,6 +236,9 @@ fun BeforeAfter(before: Painter, after: Painter, split: Float, modifier: Modifie
 /** Keeps faces in view when the box is wider than the picture. */
 private val SplitAlignment = BiasAlignment(0f, -0.4f)
 
+/** The drawings have the traveller at the foot and open sky at the top, so a crop takes more of the sky. */
+private val ArtAlignment = BiasAlignment(0f, 0.7f)
+
 /**
  * The style's cover picture, cropped to fill [modifier]. Draws nothing until it has loaded, so put it over the card's colour, which then stays as the placeholder. A template that has no cover in
  * Studio yet shows the drawing that ships with the app.
@@ -244,7 +247,7 @@ private val SplitAlignment = BiasAlignment(0f, -0.4f)
 fun StyleCover(t: StyleTemplate, modifier: Modifier = Modifier) {
     val url = t.coverUrl
     if (url == null) {
-        t.art?.let { Image(painterResource(it), contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier) }
+        t.art?.let { Image(painterResource(it), contentDescription = null, contentScale = ContentScale.Crop, alignment = ArtAlignment, modifier = modifier) }
         return
     }
     var image by remember(url) { mutableStateOf(Covers.cached(url)) }

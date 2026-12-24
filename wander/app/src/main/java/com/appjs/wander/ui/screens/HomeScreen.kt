@@ -245,7 +245,7 @@ private fun TemplatesTab(vm: AppViewModel, onPick: (StyleTemplate) -> Unit, onGe
 
         // tall and short tiles alternate, so neighbours never line up
         itemsIndexed(tiles, key = { _, t -> t.id }) { i, t ->
-            TemplateTile(t, aspect = if (i % 4 == 0 || i % 4 == 3) 0.88f else 1.05f, onClick = { onPick(t) })
+            TemplateTile(t, aspect = if (i % 4 == 0 || i % 4 == 3) 0.76f else 0.88f, onClick = { onPick(t) })
         }
     }
 }
@@ -315,7 +315,7 @@ private fun stripe(category: String): Color = when (category) {
 private fun TrendingCard(t: StyleTemplate, onClick: () -> Unit) {
     Surface(onClick = onClick, shape = StoneShape, color = WColors.Brand, contentColor = WColors.OnBrand, modifier = Modifier.fillMaxWidth()) {
         Column {
-            StyleCover(t, Modifier.fillMaxWidth().height(230.dp).background(t.color))
+            StyleCover(t, Modifier.fillMaxWidth().height(300.dp).background(t.color))
             Row(
                 Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,

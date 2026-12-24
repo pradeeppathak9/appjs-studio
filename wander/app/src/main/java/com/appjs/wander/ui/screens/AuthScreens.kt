@@ -48,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -251,13 +252,14 @@ private fun Milestones(modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         listOf(
-            R.drawable.art_kashmir_snow to 0.72f,
-            R.drawable.art_ladakh_bike_trip to 0.94f,
-            R.drawable.art_paris_evening to 0.6f,
-        ).forEach { (art, height) ->
+            // the drawing, its height, and where to crop it so the traveller stays in the picture
+            Triple(R.drawable.art_kashmir_snow, 0.72f, 0f),
+            Triple(R.drawable.art_ladakh_bike_trip, 0.94f, 0.7f),
+            Triple(R.drawable.art_paris_evening, 0.6f, 0f),
+        ).forEach { (art, height, crop) ->
             Box(
                 Modifier.weight(1f).fillMaxHeight(height).background(Color.White, StoneTop).padding(start = 5.dp, end = 5.dp, top = 5.dp).clip(StoneTop),
-            ) { Image(painterResource(art), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            ) { Image(painterResource(art), null, Modifier.fillMaxSize(), alignment = BiasAlignment(crop, 0f), contentScale = ContentScale.Crop) }
         }
     }
 }
