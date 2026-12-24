@@ -36,8 +36,10 @@ val releaseStoreFile: String = prop("release.storeFile")
 
 // Copies installed outside Play only: `./gradlew assembleRelease -PupiDirect=true` sells plans with UPI
 // Autopay through Razorpay and never uses Play Billing. Play's payments policy doesn't allow that in a
-// Play app, so bundleRelease (the Play upload) refuses it.
+// Play app, so bundleRelease (the Play upload) refuses it unless `-PupiDirectBundle=true` says the owner
+// accepts that risk.
 val upiDirect: Boolean = providers.gradleProperty("upiDirect").orNull == "true"
+val upiDirectBundle: Boolean = providers.gradleProperty("upiDirectBundle").orNull == "true"
 
 android {
     namespace = "com.appjs.restyle"
@@ -47,9 +49,9 @@ android {
         applicationId = "com.appjs.restyle"
         minSdk = 29
         targetSdk = 37
-        versionCode = 5
-        versionName = "0.1.4"
-        if (upiDirect) versionNameSuffix = "-upi"
+        versionCode = 6
+        versionName = "0.1.5"
+        if (upiDirect && !upiDirectBundle) versionNameSuffix = "-upi"
         buildConfigField("boolean", "UPI_DIRECT", "$upiDirect")
         buildConfigField("String", "APPJS_BASE_URL", "\"$appjsBaseUrl\"")
         buildConfigField("String", "APPJS_APP_KEY", "\"$appjsAppKey\"")
@@ -130,7 +132,7 @@ val checkReleaseConfig = tasks.register("checkReleaseConfig") {
 tasks.configureEach {
     if (name == "preReleaseBuild") dependsOn(checkReleaseConfig)
     // packageReleaseBundle writes the .aab, so stop before it, not only at bundleRelease
-    if (upiDirect && (name == "packageReleaseBundle" || name == "bundleRelease")) {
-        doFirst { throw GradleException("upiDirect is for APKs installed outside Play, not the Play bundle.") }
+    if (upiDirect && !upiDirectBundle && (name == "packageReleaseBundle" || name == "bundleRelease")) {
+        doFirst { throw GradleException("upiDirect breaks Play's payments policy. To build the bundle anyway, add -PupiDirectBundle=true.") }
     }
 }
