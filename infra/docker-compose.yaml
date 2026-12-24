@@ -70,7 +70,7 @@ services:
       - ../website:/srv/website:ro
       - caddy_data:/data # certificates: keep this volume
       - caddy_config:/config
-    # marktmakrs-edge: MarktMakrs's public services (web, api, agent) and nothing else. It isn't
+    # marktmakrs-edge: MarktMakrs's public services (web, api, trade) and nothing else. It isn't
     # on `appjs` because Docker DNS would mix its `redis`/`backend` with ours (see
     # marktmakrs/deploy/docker-compose.edge.yml). Created here, so infra must start first.
     networks: [appjs, marktmakrs-edge]
