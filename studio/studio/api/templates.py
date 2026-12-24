@@ -30,6 +30,7 @@ from studio.auth.service import AppRole, Principal
 from studio.deps import AppContext, AppState, Forbidden, editor, get_state, signed_in, tester
 from studio.errors import NotFoundError, ValidationFailed
 from studio.jobs.repository import JobFilter
+from studio.templates.features import required_features
 from studio.templates.models import TemplateCreate, TemplateUpdate
 from studio.templates.service import TemplateView
 
@@ -134,6 +135,7 @@ def public_of(view: TemplateView, url_base: str) -> TemplatePublic:
         cover_url=cover_url(view, url_base),
         before_url=before_url(view, url_base),
         credit_cost=t.credit_cost,
+        requires=required_features(v.media_type, v.inputs),
     )
 
 
@@ -177,6 +179,7 @@ async def full_of(state: AppState, view: TemplateView, with_versions: bool = Fal
         credit_cost=t.credit_cost,
         cover_url=cover_url(view, f"/v1/apps/{t.app_id}"),
         before_url=before_url(view, f"/v1/apps/{t.app_id}"),
+        requires=required_features(view.version.media_type, view.version.inputs),
         created_at=t.created_at,
         updated_at=t.updated_at,
         current=version_of(view.version, view.editor),
@@ -308,14 +311,18 @@ async def create_generation(
 
 @router.get("/catalog", response_model=AppCatalog)
 async def preview_catalog(ctx: AppContext = Depends(editor), state: AppState = Depends(get_state)):
-    """Exactly what the app's clients receive from GET /v1/app/templates."""
+    """What an app that supports every kind of template receives from GET /v1/app/templates."""
     return await catalog(state, ctx.app)
 
 
-async def catalog(state: AppState, app) -> AppCatalog:
+async def catalog(state: AppState, app, features: frozenset[str] | None = None) -> AppCatalog:
+    """`features`: what the asking app version can do; None = list every active template."""
+    templates = [public_of(v, "/v1/app") for v in await state.templates.list(app.id, active_only=True)]
+    if features is not None:
+        templates = [t for t in templates if features.issuperset(t.requires)]
     return AppCatalog(
         app=AppInfo(slug=app.slug, name=app.name, description=app.description, platform=app.platform),
-        templates=[public_of(v, "/v1/app") for v in await state.templates.list(app.id, active_only=True)],
+        templates=templates,
     )
 
 

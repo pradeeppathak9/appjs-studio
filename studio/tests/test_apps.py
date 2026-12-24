@@ -8,14 +8,18 @@ from sqlalchemy import update
 from studio.db.tables import AppMember
 from tests.conftest import (
     ASSET_STORE,
+    CREATOR,
     GHIBLI,
     TESTER,
+    app_client,
     client,
     create_template,
     image_bytes,
     join,
     make_app,
+    member,
     run_worker_once,
+    sign_in_phone,
     signed_in,
 )
 
@@ -362,3 +366,98 @@ async def test_copy_carries_cover_and_reference_images(app, state, creator):
     await run_worker_once(state)
     job = (await creator.get(f"/v1/generations/{run.json()['id']}")).json()
     assert job["status"] == "succeeded" and sorted(i["role"] for i in job["inputs"]) == ["input", "reference"]
+
+
+# ---- app versions that can't run every kind of template ----------------------------------------------
+
+COUPLE = {
+    **GHIBLI,
+    "slug": "couple",
+    "title": "Couple",
+    "inputs": [
+        {"name": "photo", "label": "Your photo", "required": True},
+        {"name": "partner", "label": "Partner's photo", "required": True},
+    ],
+}
+VIDEO = {
+    **GHIBLI,
+    "slug": "clip",
+    "title": "Clip",
+    "media_type": "video",
+    "model": "fake-video-1",
+    "allowed_models": [],
+}
+
+
+async def test_an_app_gets_only_the_templates_it_can_run(app, admin, creator, ws):
+    optional = [COUPLE["inputs"][0], {**COUPLE["inputs"][1], "required": False}]
+    selfie = [{"name": "selfie", "label": "Selfie", "required": True}]
+    for body in (
+        GHIBLI,
+        COUPLE,
+        VIDEO,
+        {**COUPLE, "slug": "maybe-couple", "inputs": optional},
+        {**GHIBLI, "slug": "selfie", "inputs": selfie},
+        {**GHIBLI, "slug": "text-only", "inputs": []},
+    ):
+        await create_template(creator, body)
+    android = await key_client(app, admin, ws.id)
+
+    async def listed(features=None):
+        headers = {} if features is None else {"X-App-Features": features}
+        return [
+            t["slug"] for t in (await android.get("/v1/app/templates", headers=headers)).json()["templates"]
+        ]
+
+    everything = ["ghibli-fake", "couple", "clip", "maybe-couple", "selfie", "text-only"]
+    assert await listed() == await listed("teleport") == ["ghibli-fake", "maybe-couple"]
+    assert await listed("inputs") == [s for s in everything if s != "clip"]
+    assert await listed("video_output") == ["ghibli-fake", "clip", "maybe-couple"]
+    assert await listed(" Inputs,video_output, teleport") == everything
+    preview = (await creator.get(creator.ws + "/catalog")).json()["templates"]
+    assert [t["slug"] for t in preview] == everything
+    assert {t["slug"]: t["requires"] for t in preview}["clip"] == ["video_output"]
+
+
+async def test_a_run_the_app_cannot_handle_is_refused_without_a_charge(app, state):
+    android = await app_client(app, state)
+    editor = await member(app, state, android.app_row, "editor", CREATOR)
+    await create_template(editor, {**VIDEO, "credit_cost": 2})
+    await sign_in_phone(android, state)
+    account = await state.endusers.get(android.app_row.id, uuid.UUID(android.user_id))
+    await state.billing.adjust(editor.user, account, 5, "test")
+    before = (await android.get("/v1/app/me")).json()["credits"]
+
+    r = await android.post("/v1/app/templates/clip/generations", files=PHOTO)
+    assert r.status_code == 409, r.text
+    assert r.json()["error"]["code"] == "app_update_required"
+    assert r.json()["error"]["details"] == [{"requires": ["video_output"]}]
+    assert (await android.get("/v1/app/templates/clip")).status_code == 409
+    assert (await android.get("/v1/app/me")).json()["credits"] == before
+    assert (await android.get("/v1/app/generations")).json() == []
+
+    android.headers["X-App-Features"] = "video_output"
+    r = await android.post("/v1/app/templates/clip/generations", files=PHOTO)
+    assert r.status_code == 202, r.text
+    assert r.json()["credits"] == before - 2
+
+
+async def test_photos_reach_the_model_in_the_templates_order(app, state, admin, creator, ws):
+    await create_template(creator, {**COUPLE, "credit_cost": 0})
+    android = await key_client(app, admin, ws.id)
+    android.headers["X-App-Features"] = "inputs"
+    # sent the other way round, with sizes that tell them apart
+    files = [
+        ("partner", ("b.jpg", image_bytes((200, 100)), "image/jpeg")),
+        ("photo", ("a.jpg", image_bytes((100, 200)), "image/jpeg")),
+    ]
+    r = await android.post("/v1/app/templates/couple/generations", files=files)
+    assert r.status_code == 202, r.text
+    assert [i["slot"] for i in r.json()["inputs"]] == ["photo", "partner"]
+    job = await state.repo.get(uuid.UUID(r.json()["id"]))
+    from studio.main import make_worker
+
+    request = await make_worker(state)._build_request(job)
+    assert [i.width for i in request.input_images] == [100, 200]
+    rows = (await state.repo.inputs_for([job.id]))[job.id]
+    assert [(i.slot, i.position) for i in rows] == [("photo", 0), ("partner", 1)]

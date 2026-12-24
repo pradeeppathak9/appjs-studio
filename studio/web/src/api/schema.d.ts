@@ -397,7 +397,7 @@ export interface paths {
         };
         /**
          * Preview Catalog
-         * @description Exactly what the app's clients receive from GET /v1/app/templates.
+         * @description What an app that supports every kind of template receives from GET /v1/app/templates.
          */
         get: operations["preview_catalog_v1_apps__app_id__catalog_get"];
         put?: never;
@@ -1257,7 +1257,8 @@ export interface paths {
         };
         /**
          * App Templates
-         * @description The app's active templates, in the order set in its dashboard.
+         * @description The app's active templates, in the order set in its dashboard. Templates that need something
+         *     this app version hasn't declared in `X-App-Features` are left out.
          */
         get: operations["app_templates_v1_app_templates_get"];
         put?: never;
@@ -1335,7 +1336,8 @@ export interface paths {
          * App Run Template
          * @description Run a template with the user's photo. A signed-in user pays its `credit_cost` (402
          *     `insufficient_credits` when short; refunded if the job fails) and gets the new balance as
-         *     `credits`. Without a signed-in user only free templates run (401 otherwise).
+         *     `credits`. Without a signed-in user only free templates run (401 otherwise). A template this app
+         *     version can't handle (see `X-App-Features`) is refused with 409 `app_update_required`, uncharged.
          */
         post: operations["app_run_template_v1_app_templates__ref__generations_post"];
         delete?: never;
@@ -3901,6 +3903,11 @@ export interface components {
             /** Before Url */
             before_url?: string | null;
             /**
+             * Requires
+             * @description app features it needs beyond one photo in and an image out: `inputs`, `video_output`
+             */
+            requires: string[];
+            /**
              * Created At
              * Format: date-time
              */
@@ -3975,6 +3982,11 @@ export interface components {
              * @description credits a signed-in user pays per run
              */
             credit_cost: number;
+            /**
+             * Requires
+             * @description app features it needs beyond one photo in and an image out: `inputs`, `video_output`
+             */
+            requires: string[];
         };
         /** TemplateSaved */
         TemplateSaved: {

@@ -13,6 +13,7 @@ Base URL: `http://<server>:8010` (put it behind HTTPS before release; see "Secur
 |---|---|---|
 | `X-App-Key` | yes | `cak_...`, created in the console (shown once) |
 | `X-Device-Id` | strongly recommended | a random id generated once per install and kept (1–128 chars: letters, digits, `. _ : -`). Used for per-device limits and to keep each device's jobs private. Not a hardware id. |
+| `X-App-Features` | when the app can do more than the basics | comma-separated: what this version of the app supports, e.g. `inputs`. See "Kinds of template" below. |
 | `Authorization` | after sign-in | `Bearer cas_...`, the user's session from a sign-in call below. Required for templates, runs and results when the app has **Require sign-in** on, and always to run a template that costs credits. |
 
 ## Sign-in (apps with users)
@@ -273,7 +274,8 @@ deleted templates are never returned.
       "has_reference_images": false,
       "cover_url": "/v1/app/templates/ghibli-gemini/cover?v=3",
       "before_url": "/v1/app/templates/ghibli-gemini/before?v=3",
-      "credit_cost": 2
+      "credit_cost": 2,
+      "requires": []
     }
   ]
 }
@@ -293,11 +295,28 @@ How to build the screen from it:
 The list can change at any time (editors add, reorder, deactivate or delete templates). Fetch it on app
 start / pull-to-refresh; don't hard-code slugs.
 
+### Kinds of template and `X-App-Features`
+
+An installed app can't know about kinds of template added after it was released, so it says what it can do
+and only gets templates it can run. Without the header, that is: **one photo, sent as `photo`, and an image
+result**. Each other thing a template needs has a feature name, listed in its `requires`:
+
+| Feature | Send it when the app | Templates that need it |
+|---|---|---|
+| `inputs` | draws one picker per entry of `inputs` and sends each file under its slot's `name` | a required slot not named `photo` (a second photo, for example), or no `photo` slot at all |
+| `video_output` | plays a result whose `mime_type` is `video/*` | `media_type` `video` |
+
+- Templates that need a feature the app didn't send are left out of the list. Fetching or running one
+  anyway is 409 `app_update_required` with `details: [{"requires": ["video_output"]}]`; nothing is charged.
+- An optional extra slot needs no feature: an app that ignores it still works.
+- No Restyle AI app plays video yet, so none sends `video_output` and video templates stay hidden in all of them.
+- Send a feature only once the app really supports it. Unknown names are ignored.
+
 ### Run a template — `POST /v1/app/templates/{slug}/generations`
 
 `multipart/form-data`:
 - one **file** per input slot, field name = the slot `name` (e.g. `photo`). PNG, JPEG or WebP,
-  at most 10 MB. Downscale large camera photos on the device first (long side ~2048 px is enough);
+  at most 10 MB. The order of the files doesn't matter: the model gets them in the order of `inputs`. Downscale large camera photos on the device first (long side ~2048 px is enough);
   the server downscales to 2048 anyway and strips EXIF/GPS.
 - `variables` (optional): JSON object as a string, e.g. `{"mood": "rainy"}`.
 - `model` (optional): one of `allowed_models`.
@@ -364,6 +383,7 @@ Every error is JSON: `{"error": {"code": "...", "message": "...", "field": "..."
 | 403 | `account_blocked` | the user was blocked by an admin |
 | 403 | `sign_in_method_disabled` | this sign-in method is off for the app |
 | 404 | `not_found` | template no longer enabled/active, or job not visible; refresh the list |
+| 409 | `app_update_required` | this app version can't run the template; ask the user to update the app |
 | 413 | `payload_too_large` | photo over 10 MB |
 | 422 | `validation_error` | `details[]` has `{field, message}`: `photo` (not an image / missing), `variables.mood`, `model` |
 | 429 | `rate_limited` | the app's daily limit or this device's hourly limit is reached; ask the user to try later |

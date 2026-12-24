@@ -30,6 +30,7 @@ from studio.apps.service import AppPrincipal
 from studio.deps import AppState, app_key, app_user_if_required, get_state
 from studio.errors import NotFoundError
 from studio.jobs.repository import JobFilter
+from studio.templates.features import check_features
 
 router = APIRouter(prefix="/v1/app", tags=["app clients"])
 
@@ -40,15 +41,18 @@ APP_FORM_FIELDS = {"variables", "model"}  # clients don't set webhooks or pick v
 async def app_templates(
     a: AppPrincipal = Depends(app_user_if_required), state: AppState = Depends(get_state)
 ):
-    """The app's active templates, in the order set in its dashboard."""
-    return await catalog(state, a.app)
+    """The app's active templates, in the order set in its dashboard. Templates that need something
+    this app version hasn't declared in `X-App-Features` are left out."""
+    return await catalog(state, a.app, a.features)
 
 
 @router.get("/templates/{ref}", response_model=TemplatePublic)
 async def app_template(
     ref: str, a: AppPrincipal = Depends(app_user_if_required), state: AppState = Depends(get_state)
 ):
-    return public_of(await state.templates.get(a.app.id, ref, active_only=True), "/v1/app")
+    out = public_of(await state.templates.get(a.app.id, ref, active_only=True), "/v1/app")
+    check_features(out.requires, a.features)
+    return out
 
 
 @router.get("/templates/{ref}/cover", response_class=FileResponse)
@@ -80,7 +84,8 @@ async def app_run_template(
 ):
     """Run a template with the user's photo. A signed-in user pays its `credit_cost` (402
     `insufficient_credits` when short; refunded if the job fails) and gets the new balance as
-    `credits`. Without a signed-in user only free templates run (401 otherwise)."""
+    `credits`. Without a signed-in user only free templates run (401 otherwise). A template this app
+    version can't handle (see `X-App-Features`) is refused with 409 `app_update_required`, uncharged."""
     await state.apps.check_limits(a.app, a.device_id)
     form, parsed = await parse_template_form(request, state, APP_FORM_FIELDS)
     try:
@@ -91,6 +96,7 @@ async def app_run_template(
             ref=ref,
             device_id=a.device_id,
             app_user=a.user,
+            features=a.features,
             **parsed,
         )
     finally:
