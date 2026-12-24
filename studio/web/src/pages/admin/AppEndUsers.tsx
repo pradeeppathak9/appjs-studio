@@ -64,6 +64,9 @@ type PlanValues = {
   trial_enabled: boolean;
   trial_days: number | string;
   trial_credits: number | string;
+  trial_price: number | string;
+  google_play_product_id: string;
+  google_play_base_plan_id: string;
 };
 
 const EMPTY_PLAN: PlanValues = {
@@ -79,6 +82,9 @@ const EMPTY_PLAN: PlanValues = {
   trial_enabled: false,
   trial_days: 7,
   trial_credits: 10,
+  trial_price: "",
+  google_play_product_id: "",
+  google_play_base_plan_id: "",
 };
 
 function planValues(p: PlanAdmin): PlanValues {
@@ -95,6 +101,9 @@ function planValues(p: PlanAdmin): PlanValues {
     trial_enabled: p.trial_enabled,
     trial_days: p.trial_days,
     trial_credits: p.trial_credits,
+    trial_price: p.trial_enabled ? p.trial_price_minor / 100 : "",
+    google_play_product_id: p.google_play_product_id ?? "",
+    google_play_base_plan_id: p.google_play_base_plan_id ?? "",
   };
 }
 
@@ -111,6 +120,9 @@ function planBody(v: PlanValues) {
     trial_enabled: v.trial_enabled,
     trial_days: Number(v.trial_days),
     trial_credits: Number(v.trial_credits),
+    trial_price_minor: v.trial_enabled ? toMinor(v.trial_price) : 0,
+    google_play_product_id: v.google_play_product_id.trim() || null,
+    google_play_base_plan_id: v.google_play_base_plan_id.trim() || null,
   };
 }
 
@@ -120,6 +132,14 @@ function PlanForm({ app, plan, onDone }: { app: AppDetail; plan: PlanAdmin | nul
     initialValues: plan ? planValues(plan) : EMPTY_PLAN,
     validate: {
       price: (x) => (x === "" || Number.isNaN(toMinor(x)) || toMinor(x) < 0 ? "Enter a price" : null),
+      trial_price: (x, v) =>
+        !v.trial_enabled
+          ? null
+          : x === "" || Number.isNaN(toMinor(x)) || toMinor(x) < 100
+            ? "Enter the trial's price (at least 1)"
+            : toMinor(x) >= toMinor(v.price)
+              ? "Less than the plan's price"
+              : null,
     },
   });
   const save = useMutation({
@@ -144,7 +164,8 @@ function PlanForm({ app, plan, onDone }: { app: AppDetail; plan: PlanAdmin | nul
     },
     onError: (e) =>
       form.setErrors(
-        fieldErrors(e, (p) => p in form.values || p === "price_minor").errors as Record<string, string>,
+        fieldErrors(e, (p) => p in form.values || p === "price_minor" || p === "trial_price_minor")
+          .errors as Record<string, string>,
       ),
   });
   return (
@@ -214,12 +235,20 @@ function PlanForm({ app, plan, onDone }: { app: AppDetail; plan: PlanAdmin | nul
         </Group>
         <Divider />
         <Switch
-          label="Offer a free trial"
-          description="Signed-in users can start it once from the app, on this plan or another with a trial"
+          label="Offer a paid trial"
+          description="A user's first subscription starts with the trial at its price, then renews at the plan's price unless they cancel during the trial. One trial per user. (Free credits for new users: the app's signup credits.)"
           {...form.getInputProps("trial_enabled", { type: "checkbox" })}
         />
         {form.values.trial_enabled && (
           <Group grow align="flex-start">
+            <NumberInput
+              label="Trial price"
+              description="Charged when they subscribe"
+              min={0}
+              decimalScale={2}
+              required
+              {...form.getInputProps("trial_price")}
+            />
             <NumberInput
               label="Trial days"
               min={1}
@@ -230,13 +259,32 @@ function PlanForm({ app, plan, onDone }: { app: AppDetail; plan: PlanAdmin | nul
             />
             <NumberInput
               label="Trial credits"
-              description="Granted once when the trial starts; kept after it ends"
+              description="Granted when the trial starts; the plan's credits follow its first full payment"
               min={0}
               allowDecimal={false}
               required
               {...form.getInputProps("trial_credits")}
             />
           </Group>
+        )}
+        {app.google_play_enabled && (
+          <>
+            <Divider />
+            <Group grow align="flex-start">
+              <TextInput
+                label="Google Play product id"
+                description="Play Console → Monetise → Subscriptions"
+                placeholder="restyle_pro"
+                {...form.getInputProps("google_play_product_id")}
+              />
+              <TextInput
+                label="Base plan id"
+                description="The base plan for this billing period"
+                placeholder="monthly"
+                {...form.getInputProps("google_play_base_plan_id")}
+              />
+            </Group>
+          </>
         )}
         <Button type="submit" loading={save.isPending}>
           {plan ? "Save plan" : "Create plan"}
@@ -280,7 +328,7 @@ export function Plans({ app }: { app: AppDetail }) {
               <Table.Th>Plan</Table.Th>
               <Table.Th>Price</Table.Th>
               <Table.Th>Credits / month</Table.Th>
-              <Table.Th>Free trial</Table.Th>
+              <Table.Th>Trial</Table.Th>
               <Table.Th />
             </Table.Tr>
           </Table.Thead>
@@ -313,7 +361,7 @@ export function Plans({ app }: { app: AppDetail }) {
                 <Table.Td className="tabular">{p.credits_per_month}</Table.Td>
                 <Table.Td className="tabular" data-testid="plan-trial">
                   {p.trial_enabled ? (
-                    `${p.trial_days} days · ${p.trial_credits} credits`
+                    `${formatPrice(p.trial_price_minor, p.currency)} · ${p.trial_days} days · ${p.trial_credits} credits`
                   ) : (
                     <Text size="sm" c="dimmed">
                       Off
@@ -372,7 +420,7 @@ function who(u: AppUserAdmin): string {
   return u.name || u.email || u.phone || "Unnamed user";
 }
 
-const PROVIDERS: Record<string, string> = { manual: "Given by an admin", trial: "Free trial", razorpay: "Razorpay", phonepe: "PhonePe" };
+const PROVIDERS: Record<string, string> = { manual: "Given by an admin", trial: "Free trial (withdrawn)", razorpay: "Razorpay", phonepe: "PhonePe" };
 
 /** Which payment-gateway subscription pays for this one: shown, and editable by admins. */
 function GatewayLink({ app, userId, sub }: { app: AppDetail; userId: string; sub: SubscriptionAdmin }) {
@@ -622,13 +670,13 @@ function UserDetail({ app, userId }: { app: AppDetail; userId: string }) {
           <div>
             <Text size="sm" fw={500}>
               {active.plan.name}
-              {active.trial && " · free trial"}
+              {active.trial && (active.provider === "trial" ? " · free trial" : " · trial")}
             </Text>
             <Text size="xs" c="dimmed">
               until {formatDate(active.current_period_end)}
               {active.next_credit_grant_at && ` · next credits ${formatDate(active.next_credit_grant_at)}`}
             </Text>
-            {activeAdmin && !activeAdmin.trial && (
+            {activeAdmin && activeAdmin.provider !== "trial" && (
               <Box mt={6}>
                 <GatewayLink key={activeAdmin.provider + (activeAdmin.provider_ref ?? "")} app={app} userId={userId} sub={activeAdmin} />
               </Box>

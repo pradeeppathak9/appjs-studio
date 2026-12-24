@@ -10,6 +10,8 @@ import httpx
 import pytest
 import respx
 
+from studio.db.tables import PaymentOrder
+from studio.endusers.billing import add_months
 from studio.endusers.payments import IST, sign
 from tests.conftest import app_client, sign_in_phone
 from tests.test_billing import MONTHLY
@@ -201,15 +203,96 @@ async def test_polling_activates_and_grants_the_first_month(app, state, admin, a
     assert sub["current_period_end"].startswith(paid_until())
 
 
-async def test_a_paid_plan_replaces_the_free_trial(app, state, admin, autorev):
-    c = await paying_app(app, state, admin, autorev, trial_enabled=True, trial_credits=5)
-    assert (await c.post("/v1/app/me/trial", json={"plan_id": c.plan["id"]})).status_code == 201
-    await checkout(c, autorev)
+# ---- paid trials ---------------------------------------------------------------------------------------
+
+TRIAL = {"trial_enabled": True, "trial_days": 7, "trial_credits": 5, "trial_price_minor": 4900}
+
+
+async def trial_started(c, autorev):
+    order = await checkout(c, autorev)
     await webhook(
-        c, "subscription.activated", {"state": "ACTIVE", "subscription_validity_end_date": paid_until()}
+        c, "subscription.activated", {"state": "ACTIVE", "subscription_validity_end_date": paid_until(13)}
+    )
+    return order
+
+
+async def test_a_paid_trial_charges_the_trial_price_and_grants_trial_credits(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev, **TRIAL)
+    order = await trial_started(c, autorev)
+    assert (order["amount_minor"], order["trial_days"]) == (4900, 7)
+    sent = json.loads(autorev.calls.last.request.content)
+    # the mandate is for the plan's price; the authorisation payment is the trial's
+    assert (sent["amount"], sent["max_amount"], sent["first_amount"], sent["trial_days"]) == (
+        19900,
+        19900,
+        4900,
+        7,
     )
     user = await me(c)
-    assert user["subscription"]["trial"] is False and user["credits"] == 5 + MONTHLY["credits_per_month"]
+    sub = user["subscription"]
+    assert user["credits"] == 5 and user["trial_used"] is True
+    assert (sub["provider"], sub["trial"], sub["next_credit_grant_at"]) == ("razorpay", True, None)
+    start, end = (datetime.fromisoformat(sub[k]) for k in ("current_period_start", "current_period_end"))
+    assert end - start == timedelta(days=7) and sub["trial_ends_at"] == sub["current_period_end"]
+
+
+async def test_the_first_full_payment_converts_the_trial(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev, **TRIAL)
+    await trial_started(c, autorev)
+    trial_end = datetime.fromisoformat((await me(c))["subscription"]["trial_ends_at"])
+    for _ in range(2):  # a second delivery of the same renewal changes nothing
+        r = await webhook(
+            c,
+            "subscription.next_payment_updated",
+            {"state": "ACTIVE", "subscription_validity_end_date": paid_until(44)},
+        )
+        assert r.status_code == 200
+    user = await me(c)
+    sub = user["subscription"]
+    assert user["credits"] == 5 + MONTHLY["credits_per_month"]
+    assert (sub["trial"], sub["trial_ends_at"]) == (False, None)
+    assert datetime.fromisoformat(sub["current_period_start"]) == trial_end
+    assert sub["current_period_end"].startswith(paid_until(44))
+    assert datetime.fromisoformat(sub["next_credit_grant_at"]) == add_months(trial_end, 1)
+    # the month after, the regular grant
+    await state.billing.grant_due_credits(datetime.fromisoformat(sub["next_credit_grant_at"]))
+    assert (await me(c))["credits"] == 5 + 2 * MONTHLY["credits_per_month"]
+
+
+async def test_cancelling_in_the_trial_keeps_it_to_its_end_and_never_converts(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev, **TRIAL)
+    await trial_started(c, autorev)
+    revoke = autorev.post("/razorpay/revoke/rzsub_1").mock(
+        return_value=httpx.Response(200, json={"subscription_id": "rzsub_1", "state": "CANCELLED"})
+    )
+    r = await c.post("/v1/app/subscriptions/current/cancel")
+    assert r.status_code == 200 and revoke.called
+    sub = r.json()["subscription"]
+    assert (sub["status"], sub["cancel_at_period_end"], sub["trial"]) == ("active", True, True)
+    await webhook(
+        c, "subscription.revoked", {"state": "CANCELLED", "subscription_validity_end_date": paid_until(7)}
+    )
+    await state.billing.grant_due_credits(datetime.now(IST) + timedelta(days=9))
+    user = await me(c)
+    assert user["subscription"] is None and user["credits"] == 5  # trial credits stay; no month
+
+
+async def test_one_trial_per_user_then_the_full_price(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev, **TRIAL)
+    await trial_started(c, autorev)
+    autorev.post("/razorpay/revoke/rzsub_1").mock(
+        return_value=httpx.Response(200, json={"subscription_id": "rzsub_1", "state": "CANCELLED"})
+    )
+    # in the trial they can't buy a second one
+    r = await c.post("/v1/app/subscriptions", json={"plan_id": c.plan["id"], "email": "a@b.co"})
+    assert r.status_code == 409
+    await c.post("/v1/app/subscriptions/current/cancel")
+    await state.billing.grant_due_credits(datetime.now(IST) + timedelta(days=9))
+    setup_route(autorev, "rzsub_2")
+    r = await c.post("/v1/app/subscriptions", json={"plan_id": c.plan["id"], "email": "a@b.co"})
+    assert r.status_code == 201 and (r.json()["amount_minor"], r.json()["trial_days"]) == (19900, None)
+    sent = json.loads(autorev.calls.last.request.content)
+    assert "first_amount" not in sent and "trial_days" not in sent
 
 
 async def test_webhooks_are_verified_and_applied_once(app, state, admin, autorev):
@@ -292,6 +375,55 @@ async def test_no_second_subscription(app, state, admin, autorev):
     await active(c, autorev)
     r = await c.post("/v1/app/subscriptions", json={"plan_id": c.plan["id"], "email": "a@b.co"})
     assert r.status_code == 409
+
+
+# ---- deleting the account ------------------------------------------------------------------------------
+
+
+async def test_deleting_the_account_revokes_the_subscription(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev)
+    await active(c, autorev)
+    revoke = autorev.post("/razorpay/revoke/rzsub_1").mock(
+        return_value=httpx.Response(200, json={"subscription_id": "rzsub_1", "state": "CANCELLED"})
+    )
+    r = await c.delete("/v1/app/me")
+    assert r.status_code == 204, r.text
+    assert revoke.call_count == 1
+    assert (await c.get("/v1/app/me")).status_code == 401
+
+
+async def test_account_stays_when_autorev_cant_revoke(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev)
+    await active(c, autorev)
+    autorev.post("/razorpay/revoke/rzsub_1").mock(side_effect=httpx.ConnectError("down"))
+    r = await c.delete("/v1/app/me")
+    assert r.status_code == 502, r.text
+    sub = (await me(c))["subscription"]
+    assert sub["status"] == "active" and sub["cancel_at_period_end"] is False
+
+
+async def test_deleting_the_account_cancels_an_open_checkout(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev)
+    order = await checkout(c, autorev)
+    revoke = autorev.post("/razorpay/revoke/rzsub_1").mock(
+        return_value=httpx.Response(200, json={"subscription_id": "rzsub_1", "state": "CANCELLED"})
+    )
+    assert (await c.delete("/v1/app/me")).status_code == 204
+    assert revoke.called
+    async with state.db() as s:
+        row = await s.get(PaymentOrder, uuid.UUID(order["id"]))
+    assert row.status == "cancelled" and row.error == "account deleted"
+
+
+async def test_a_cancelled_plan_needs_no_second_revoke(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev)
+    await active(c, autorev)
+    revoke = autorev.post("/razorpay/revoke/rzsub_1").mock(
+        return_value=httpx.Response(200, json={"subscription_id": "rzsub_1", "state": "CANCELLED"})
+    )
+    assert (await c.post("/v1/app/subscriptions/current/cancel")).status_code == 200
+    assert (await c.delete("/v1/app/me")).status_code == 204
+    assert revoke.call_count == 1
 
 
 # ---- console -------------------------------------------------------------------------------------------

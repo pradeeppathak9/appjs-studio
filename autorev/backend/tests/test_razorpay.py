@@ -81,6 +81,59 @@ def test_setup_refuses_bad_notes_before_razorpay(client, rzp):
     assert rzp.calls == []
 
 
+# ── paid trial ────────────────────────────────────────────────────────────────
+
+TRIAL = {**SETUP, "amount": 49900, "max_amount": 49900, "first_amount": 4900, "trial_days": 7}
+
+
+def test_paid_trial_authorises_the_trial_price_and_collects_the_plan_price_after_the_trial(db, client, rzp):
+    sub_id = set_up(client, rzp, **{k: TRIAL[k] for k in ("amount", "max_amount", "first_amount", "trial_days")})
+    order = rzp.sent("POST", "/orders")[0]
+    assert order["amount"] == 4900 and order["token"]["max_amount"] == 49900
+    sub = db.get(RazorpaySubscription, sub_id)
+    assert (sub.amount, sub.trail_days) == (49900, 7)
+    sub.created_at = NOW
+    db.commit()
+    rzp.routes["GET /orders/order_auth"] = {"id": "order_auth", "status": "paid"}
+    rzp.routes["GET /orders/order_auth/payments"] = {"items": [{"id": "pay_t", "status": "captured", "token_id": "token_new"}]}
+    assert client.get(f"{BASE}/status/{sub_id}", headers=AUTH).json()["state"] == "ACTIVE"
+    db.refresh(sub)
+    assert sub.next_payment_date == ms(TODAY + timedelta(days=7))  # the trial, not a month
+    # nothing is collected during the trial; the day before it ends the plan's price is
+    charge_routes(rzp)
+    assert billing.collect_due(db, handler(), APP_ID, now=NOW + timedelta(days=5))["collect"] == 0
+    assert billing.collect_due(db, handler(), APP_ID, now=NOW + timedelta(days=6))["collect"] == 1
+    assert rzp.sent("POST", "/payments/create/recurring")[0]["amount"] == 49900
+    txn = db.query(RazorpayTransaction).filter_by(subscription_id=sub_id).one()
+    assert txn.amount == 49900 and txn.payment_due_date == ms(TODAY + timedelta(days=7))
+
+
+def test_paid_trial_cancelled_in_the_trial_is_never_charged(db, client, rzp):
+    sub_id = set_up(client, rzp, **{k: TRIAL[k] for k in ("amount", "max_amount", "first_amount", "trial_days")})
+    sub = db.get(RazorpaySubscription, sub_id)
+    sub.state, sub.razorpay_token_id, sub.next_payment_date = "ACTIVE", "token_new", ms(TODAY + timedelta(days=7))
+    db.commit()
+    rzp.routes["POST /customers/cust_1/tokens/token_new/cancel"] = {"id": "token_new", "status": "cancelled"}
+    assert client.post(f"{BASE}/revoke/{sub_id}", headers=AUTH).status_code == 200
+    status = client.get(f"{BASE}/9876543210/status", headers=AUTH).json()
+    assert status["subscription_validity_end_date"] == (TODAY + timedelta(days=7)).isoformat()
+    charge_routes(rzp)
+    assert billing.collect_due(db, handler(), APP_ID, now=NOW + timedelta(days=6))["collect"] == 0
+    assert rzp.sent("POST", "/payments/create/recurring") == []
+
+
+def test_paid_trial_setup_is_checked_before_razorpay(client, rzp):
+    for extra in (
+        {"first_amount": 60000, "trial_days": 7},  # above max_amount
+        {"first_amount": 4900},  # a first amount only makes sense with a trial
+    ):
+        r = client.post(f"{BASE}/setup", json={**SETUP, "amount": 49900, "max_amount": 49900, **extra}, headers=AUTH)
+        assert r.status_code == 400, extra
+    r = client.post(f"{BASE}/setup", json={**TRIAL, "first_amount": 50}, headers=AUTH)
+    assert r.status_code == 422  # Razorpay's minimum is Rs 1
+    assert rzp.calls == []
+
+
 # ── activation picks this order's token ───────────────────────────────────────
 
 def test_status_activates_with_the_authorisation_payments_token(db, client, rzp):

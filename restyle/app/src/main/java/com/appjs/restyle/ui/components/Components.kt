@@ -2,6 +2,7 @@ package com.appjs.restyle.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -21,16 +22,24 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.appjs.restyle.data.Covers
+import com.appjs.restyle.data.StyleTemplate
 import com.appjs.restyle.ui.theme.RColors
 import com.appjs.restyle.ui.theme.RIcons
 
@@ -163,4 +172,16 @@ fun HillsArt(modifier: Modifier = Modifier, sunRadiusFraction: Float = 0.12f) {
         }
         drawPath(front, Color(0xFF7FA67F))
     }
+}
+
+/**
+ * The style's cover picture, cropped to fill [modifier]. Draws nothing until it has loaded (or if the
+ * style has no cover), so put it over the card's colour, which then stays as the placeholder.
+ */
+@Composable
+fun StyleCover(t: StyleTemplate, modifier: Modifier = Modifier) {
+    val url = t.coverUrl ?: return
+    var image by remember(url) { mutableStateOf(Covers.cached(url)) }
+    LaunchedEffect(url) { if (image == null) image = Covers.load(url) }
+    image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier) }
 }

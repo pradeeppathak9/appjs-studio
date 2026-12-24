@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError, type Account, type Plan, type Template } from "./api";
 import { creditsLabel, displayPhone, formatPrice, greeting, userMessage } from "./format";
 import { cropBox, RATIOS } from "./image";
-import { needsSubscription, periods, planFor, planLine, trialOffered } from "./subscription";
+import { needsSubscription, periods, planFor, planLine, trialLabel, trialNote, trialOffered } from "./subscription";
 import { missingDetails, validEmail, validMobile } from "./checkout";
 import { categories, filterStyles, javaHash, toStyle } from "./styles";
 
@@ -108,6 +108,7 @@ describe("subscription prompt", () => {
     trial_enabled: false,
     trial_days: 7,
     trial_credits: 10,
+    trial_price_minor: 4900,
     ...extra,
   });
   const me = (extra: Partial<Account> = {}): Account => ({
@@ -125,12 +126,27 @@ describe("subscription prompt", () => {
   const monthly = plan("monthly", "month", { trial_enabled: true });
   const yearly = plan("yearly", "year", { trial_enabled: true, badge: "Best value" });
 
-  it("prompts only signed-in users without a subscription when plans exist", () => {
-    expect(needsSubscription(me(), [monthly])).toBe(true);
-    expect(needsSubscription(undefined, [monthly])).toBe(false);
-    expect(needsSubscription(me(), [])).toBe(false);
-    const sub = { plan: { id: "monthly", name: "Monthly" }, status: "active", trial: true, current_period_end: "" };
-    expect(needsSubscription(me({ subscription: sub }), [monthly])).toBe(false);
+  it("prompts signed-in users with no credits and no subscription, when payments are on", () => {
+    expect(needsSubscription(me(), [monthly], true)).toBe(true);
+    expect(needsSubscription(me(), [monthly], false)).toBe(false); // the trial is paid too
+    expect(needsSubscription(undefined, [monthly], true)).toBe(false);
+    expect(needsSubscription(me(), [], true)).toBe(false);
+    // credits left: no prompt
+    expect(needsSubscription(me({ credits: 3 }), [monthly], true)).toBe(false);
+    expect(needsSubscription(me({ trial_used: true }), [monthly], true)).toBe(true);
+    // out of credits on an old free trial: offer the plans
+    const freeTrial = { plan: { id: "monthly", name: "Monthly" }, status: "active", trial: true, provider: "trial", current_period_end: "" };
+    expect(needsSubscription(me({ subscription: freeTrial, trial_used: true }), [monthly], true)).toBe(true);
+    // in a paid trial, or on a paid plan: no prompt even at 0 credits
+    const paidTrial = { ...freeTrial, provider: "razorpay" };
+    expect(needsSubscription(me({ subscription: paidTrial, trial_used: true }), [monthly], true)).toBe(false);
+    const paid = { ...freeTrial, trial: false, provider: "razorpay" };
+    expect(needsSubscription(me({ subscription: paid, trial_used: true }), [monthly], true)).toBe(false);
+  });
+
+  it("words the paid trial", () => {
+    expect(trialLabel(monthly)).toBe("Start trial · ₹49 for 7 days");
+    expect(trialNote(monthly)).toMatch(/^Then ₹499\/month\. Cancel at least a day before/);
   });
 
   it("offers the trial once, monthly or yearly", () => {
@@ -167,5 +183,10 @@ describe("paying with Razorpay", () => {
     expect(planLine({ ...phoneUser, subscription: sub })).toBe("You're on the Monthly plan. It renews automatically.");
     expect(planLine({ ...phoneUser, subscription: { ...sub, cancel_at_period_end: true } })).toMatch(/ends on 1 Jan 2027 and won't renew/);
     expect(planLine(phoneUser)).toBe("No plan yet.");
+    const trial = { ...sub, trial: true, trial_ends_at: "2026-12-27T06:30:00Z", current_period_end: "2026-12-27T06:30:00Z" };
+    expect(planLine({ ...phoneUser, subscription: trial })).toBe(
+      "You're on a trial of the Monthly plan. Your plan starts on 27 Dec 2026 unless you cancel.",
+    );
+    expect(planLine({ ...phoneUser, subscription: { ...trial, cancel_at_period_end: true } })).toMatch(/trial of the Monthly plan ends on 27 Dec 2026 and won't renew/);
   });
 });

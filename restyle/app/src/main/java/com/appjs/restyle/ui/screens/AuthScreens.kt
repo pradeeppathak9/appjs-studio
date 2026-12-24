@@ -53,6 +53,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -75,8 +79,9 @@ import kotlinx.coroutines.delay
 fun LoginScreen(vm: AppViewModel, onSignedIn: () -> Unit, onOtpSent: () -> Unit) {
     val context = LocalContext.current
     var choosePhone by rememberSaveable { mutableStateOf(false) }
-    // Google is offered only when the app has it on in AppJs Studio; otherwise straight to phone.
-    val usePhone = choosePhone || !vm.googleEnabled
+    // Each way in is offered only when the app has it on in AppJs Studio; Google first when both are.
+    // Until Studio's sign-in settings arrive, show the Google button loading rather than flash the phone form.
+    val usePhone = vm.configLoaded && ((choosePhone && vm.phoneEnabled) || !vm.googleEnabled)
     LaunchedEffect(usePhone) { vm.clearError() }
 
     Column(
@@ -128,7 +133,7 @@ fun LoginScreen(vm: AppViewModel, onSignedIn: () -> Unit, onOtpSent: () -> Unit)
                     countryCode = vm.countryCode,
                     value = vm.phone,
                     onValueChange = vm::onPhoneChange,
-                    onDone = { vm.sendOtp(onOtpSent) },
+                    onDone = { vm.sendOtp(context, onOtpSent, onSignedIn) },
                     modifier = Modifier.padding(top = 8.dp),
                 )
                 Text(
@@ -152,7 +157,7 @@ fun LoginScreen(vm: AppViewModel, onSignedIn: () -> Unit, onOtpSent: () -> Unit)
             }
             PrimaryButton(
                 text = "Get OTP",
-                onClick = { vm.sendOtp(onOtpSent) },
+                onClick = { vm.sendOtp(context, onOtpSent, onSignedIn) },
                 enabled = vm.phone.length == 10,
                 loading = vm.busy,
             )
@@ -162,10 +167,10 @@ fun LoginScreen(vm: AppViewModel, onSignedIn: () -> Unit, onOtpSent: () -> Unit)
             ) { Text("Continue with Google instead", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = RColors.BrandDark) }
         } else {
             GoogleButton(
-                loading = vm.busy,
+                loading = vm.busy || !vm.configLoaded,
                 onClick = { vm.signInWithGoogle(context, onSignedIn) },
             )
-            TextButton(
+            if (vm.phoneEnabled) TextButton(
                 onClick = { choosePhone = true },
                 enabled = !vm.busy,
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(48.dp),
@@ -174,9 +179,10 @@ fun LoginScreen(vm: AppViewModel, onSignedIn: () -> Unit, onOtpSent: () -> Unit)
         Text(
             buildAnnotatedString {
                 append("By continuing you agree to our ")
-                withStyle(SpanStyle(color = RColors.BrandDark)) { append("Terms") }
+                val link = TextLinkStyles(SpanStyle(color = RColors.BrandDark, textDecoration = TextDecoration.Underline))
+                withLink(LinkAnnotation.Url("https://appjs.tech/terms", link)) { append("Terms") }
                 append(" and ")
-                withStyle(SpanStyle(color = RColors.BrandDark)) { append("Privacy Policy") }
+                withLink(LinkAnnotation.Url("https://appjs.tech/privacy", link)) { append("Privacy Policy") }
                 append(".")
             },
             fontSize = 12.sp,
@@ -299,6 +305,7 @@ private const val RESEND_SECONDS = 30
 
 @Composable
 fun OtpScreen(vm: AppViewModel, onBack: () -> Unit, onVerified: () -> Unit) {
+    val context = LocalContext.current
     var code by rememberSaveable { mutableStateOf("") }
     var secondsLeft by rememberSaveable { mutableIntStateOf(RESEND_SECONDS) }
     var resendKey by remember { mutableIntStateOf(0) }
@@ -373,7 +380,7 @@ fun OtpScreen(vm: AppViewModel, onBack: () -> Unit, onVerified: () -> Unit) {
                     )
                 } else {
                     TextButton(onClick = {
-                        vm.sendOtp {}
+                        vm.sendOtp(context, {}, onVerified)
                         code = ""
                         secondsLeft = RESEND_SECONDS
                         resendKey++

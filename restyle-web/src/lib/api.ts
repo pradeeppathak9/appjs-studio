@@ -55,6 +55,8 @@ export type Account = {
     trial: boolean;
     provider?: string;
     current_period_end: string;
+    /** a paid trial: when it ends and the plan's price is first charged (null once converted) */
+    trial_ends_at?: string | null;
     /** it won't renew: it ends at current_period_end */
     cancel_at_period_end?: boolean;
   } | null;
@@ -74,6 +76,8 @@ export type Plan = {
   trial_enabled: boolean;
   trial_days: number;
   trial_credits: number;
+  /** the paid trial's price (paise): a user's first checkout pays this, the plan's price after trial_days */
+  trial_price_minor: number;
 };
 export type RazorpayCheckout = {
   key_id: string;
@@ -176,7 +180,6 @@ export const api = {
   deleteMe: () => request("/v1/app/me", { method: "DELETE" }),
   templates: async () => (await getJson<{ templates: Template[] }>("/v1/app/templates")).templates,
   plans: () => getJson<Plan[]>("/v1/app/plans"),
-  startTrial: (plan_id: string) => postJson<Account>("/v1/app/me/trial", { plan_id }),
   checkout: (body: CheckoutBody) => postJson<PaymentOrder>("/v1/app/subscriptions", body),
   order: (id: string) => getJson<PaymentOrder>(`/v1/app/subscriptions/orders/${id}`),
   cancelSubscription: () => postJson<Account>("/v1/app/subscriptions/current/cancel"),

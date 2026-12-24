@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
-import { useMe, usePlans } from "../lib/queries";
+import { useConfig, useMe, usePlans } from "../lib/queries";
 import { needsSubscription } from "../lib/subscription";
 import { readView, saveView, useSession, type View } from "../lib/session";
 import { IconGrid, IconImage, IconMonitor, IconPhone, IconSparkle, IconUser } from "./Icons";
@@ -22,17 +22,15 @@ export function Layout() {
   const me = useMe();
   const account = me.data ?? user;
   const plans = usePlans();
+  const payable = useConfig().data?.payments?.provider === "razorpay";
   const location = useLocation();
   // "Maybe later" holds for this session token only: the prompt is back after a reload or a new sign-in.
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
-  // Stays open after a trial starts (the account then has a subscription) to show the confirmation.
-  const [keepOpen, setKeepOpen] = useState(false);
   const prompt =
-    keepOpen ||
-    (!!token &&
+    !!token &&
     dismissedFor !== token &&
     location.pathname !== "/subscribe" &&
-    needsSubscription(me.data, plans.data));
+    needsSubscription(me.data, plans.data, payable);
   const [view, setView] = useState<View>(readView);
   const toggleView = () => {
     const next = view === "wide" ? "phone" : "wide";
@@ -93,11 +91,7 @@ export function Layout() {
         <SubscriptionPrompt
           me={me.data}
           plans={plans.data}
-          onStarted={() => setKeepOpen(true)}
-          onClose={() => {
-            setKeepOpen(false);
-            setDismissedFor(token);
-          }}
+          onClose={() => setDismissedFor(token)}
         />
       )}
       <nav className="tabbar" aria-label="Main">

@@ -319,6 +319,15 @@ class App(Base):
     autorev_app_id: Mapped[str | None] = mapped_column(String(64), index=True)
     autorev_api_key_enc: Mapped[str | None] = mapped_column(Text)
     autorev_webhook_secret_enc: Mapped[str | None] = mapped_column(Text)
+    # Google Play Billing (studio/endusers/google_play.py): the Android app sells its plans as Play
+    # subscriptions, with Razorpay (above) offered beside Play through user choice billing. Studio calls
+    # the Play Developer API as a service account (its JSON key, Fernet) and receives Play's real-time
+    # developer notifications at a URL carrying `google_play_rtdn_token` (Fernet).
+    google_play_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    google_play_package: Mapped[str | None] = mapped_column(String(150), index=True)
+    google_play_service_account_enc: Mapped[str | None] = mapped_column(Text)
+    google_play_service_account_email: Mapped[str | None] = mapped_column(String(320))  # shown in the console
+    google_play_rtdn_token_enc: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), ForeignKey("users.id"))
     created_at: Mapped[datetime] = _ts(default_now=True)
     updated_at: Mapped[datetime] = _ts(default_now=True)
@@ -442,7 +451,18 @@ class Plan(Base):
         CheckConstraint("billing_period IN ('month','year')", name="billing_period"),
         CheckConstraint("credits_per_month >= 0 AND price_minor >= 0", name="amounts"),
         CheckConstraint("trial_days BETWEEN 1 AND 365 AND trial_credits >= 0", name="trial"),
+        CheckConstraint(
+            "trial_price_minor >= 0 AND (NOT trial_enabled OR trial_price_minor > 0)", name="trial_price"
+        ),
         UniqueConstraint("app_id", "slug"),
+        Index(
+            "ux_plans_google_play",
+            "app_id",
+            "google_play_product_id",
+            "google_play_base_plan_id",
+            unique=True,
+            postgresql_where=text("google_play_product_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
@@ -455,12 +475,18 @@ class Plan(Base):
     billing_period: Mapped[str] = mapped_column(String(8))
     credits_per_month: Mapped[int] = mapped_column(Integer)
     badge: Mapped[str | None] = mapped_column(String(60))
-    # free trial: a user may start one trial (of any plan) per app; it grants trial_credits once
+    # paid trial: a user's first checkout (one trial of any plan per app) pays trial_price_minor and gets
+    # trial_credits; the plan's price is charged after trial_days unless they cancel. No free trials.
     trial_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     trial_days: Mapped[int] = mapped_column(Integer, server_default="7")
     trial_credits: Mapped[int] = mapped_column(Integer, server_default="10")
+    trial_price_minor: Mapped[int] = mapped_column(Integer, server_default="0")
     position: Mapped[int] = mapped_column(Integer, server_default="0")
     status: Mapped[str] = mapped_column(String(16), server_default="active")
+    # the Play subscription this plan is sold as on Android (Play Console → Monetise → Subscriptions):
+    # its product id and base plan id. Unset: the plan isn't sold through Google Play.
+    google_play_product_id: Mapped[str | None] = mapped_column(String(100))
+    google_play_base_plan_id: Mapped[str | None] = mapped_column(String(63))
     external_ids: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     created_at: Mapped[datetime] = _ts(default_now=True)
     updated_at: Mapped[datetime] = _ts(default_now=True)
@@ -473,6 +499,7 @@ class Subscription(Base):
         Index("ix_subscriptions_user", "app_user_id", text("created_at DESC")),
         Index("ix_subscriptions_due", "next_credit_grant_at", postgresql_where=text("status = 'active'")),
         Index("ux_subscriptions_one_trial", "app_user_id", unique=True, postgresql_where=text("is_trial")),
+        Index("ix_subscriptions_provider_ref", "provider", "provider_ref"),
     )
 
     id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
@@ -481,21 +508,26 @@ class Subscription(Base):
     )
     plan_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), ForeignKey("plans.id"))
     status: Mapped[str] = mapped_column(String(16))
-    provider: Mapped[str] = mapped_column(String(32))  # manual | razorpay | ...
-    provider_ref: Mapped[str | None] = mapped_column(String(255))
+    provider: Mapped[str] = mapped_column(String(32))  # manual | trial | razorpay | google_play
+    # razorpay: autorev's subscription id; google_play: the purchase token
+    provider_ref: Mapped[str | None] = mapped_column(Text)
     current_period_start: Mapped[datetime] = _ts()
     current_period_end: Mapped[datetime] = _ts()
     next_credit_grant_at: Mapped[datetime | None] = _ts(nullable=True)
     cancel_at_period_end: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     is_trial: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # a paid trial (razorpay, google_play) still in its trial: when the trial ends and the first full
+    # payment is due. Cleared when that payment lands (the subscription converts to the plan).
+    trial_ends_at: Mapped[datetime | None] = _ts(nullable=True)
     created_by: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True), ForeignKey("users.id"))
     created_at: Mapped[datetime] = _ts(default_now=True)
     updated_at: Mapped[datetime] = _ts(default_now=True)
 
 
 class PaymentOrder(Base):
-    """One checkout: an app user buying a plan through autorev. `pending` until autorev reports the
-    mandate authorised (`active`, linked to the subscription it started) or it failed."""
+    """One checkout: an app user buying a plan through autorev (`gateway` razorpay) or Google Play
+    (`google_play`). `pending` until the payment is confirmed (`active`, linked to the subscription it
+    started) or it failed."""
 
     __tablename__ = "payment_orders"
     __table_args__ = (
@@ -514,6 +546,14 @@ class PaymentOrder(Base):
     currency: Mapped[str] = mapped_column(String(3))
     autorev_subscription_id: Mapped[str | None] = mapped_column(String(64), unique=True)
     gateway_order_id: Mapped[str | None] = mapped_column(String(64))
+    # google_play: the purchase token the app sent (one order per token)
+    play_purchase_token: Mapped[str | None] = mapped_column(Text, unique=True)
+    # razorpay bought inside the Play-installed app through user choice billing: the token Play gave
+    # the app, which the first payment is reported to Google with (see PlayExternalTransaction)
+    play_external_transaction_token: Mapped[str | None] = mapped_column(Text)
+    # a paid-trial checkout: amount_minor is the trial price, and the plan's price is first charged
+    # this many days after the mandate is set up
+    trial_days: Mapped[int | None] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String(16), server_default="pending")
     subscription_id: Mapped[UUID | None] = mapped_column(
         PgUUID(as_uuid=True), ForeignKey("subscriptions.id", ondelete="SET NULL")
@@ -535,6 +575,72 @@ class PaymentEvent(Base):
     payload: Mapped[dict] = mapped_column(JSONB)
     error: Mapped[str | None] = mapped_column(Text)
     received_at: Mapped[datetime] = _ts(default_now=True)
+
+
+class PlayExternalTransaction(Base):
+    """A Razorpay payment taken through Play's user choice billing, to report to Google Play within
+    24 hours (Play Developer API `externalTransactions.create`). The first payment carries the token
+    Play gave the app; each renewal references the first by `initial_id`. `id` is the
+    externalTransactionId sent to Google, so a retried report is the same transaction."""
+
+    __tablename__ = "play_external_transactions"
+    __table_args__ = (
+        CheckConstraint("kind IN ('initial','renewal')", name="kind"),
+        CheckConstraint("status IN ('pending','reported','failed')", name="status"),
+        Index(
+            "ix_play_external_transactions_pending", "created_at", postgresql_where=text("status = 'pending'")
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    app_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), ForeignKey("apps.id", ondelete="CASCADE"))
+    subscription_id: Mapped[UUID | None] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("subscriptions.id", ondelete="SET NULL")
+    )
+    # what this payment paid up to: one report per payment, however often it is seen
+    period_key: Mapped[str] = mapped_column(String(120), unique=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    external_transaction_token: Mapped[str | None] = mapped_column(Text)
+    initial_id: Mapped[str | None] = mapped_column(String(64))
+    amount_minor: Mapped[int] = mapped_column(Integer)  # what the payer paid, tax included
+    currency: Mapped[str] = mapped_column(String(3))
+    transaction_time: Mapped[datetime] = _ts()
+    status: Mapped[str] = mapped_column(String(16), server_default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, server_default="0")
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _ts(default_now=True)
+    reported_at: Mapped[datetime | None] = _ts(nullable=True)
+
+
+REPORT_REASONS = ("sexual", "violent", "hateful", "illegal", "other")
+
+
+class ContentReport(Base):
+    """An end user's report of an image the app generated for them (Google Play's AI-Generated
+    Content policy). One per job: reporting again updates it and reopens it."""
+
+    __tablename__ = "content_reports"
+    __table_args__ = (
+        CheckConstraint("reason IN (" + ",".join(f"'{r}'" for r in REPORT_REASONS) + ")", name="reason"),
+        CheckConstraint("status IN ('open','resolved')", name="status"),
+        Index("ix_content_reports_app", "app_id", "status", text("created_at DESC")),
+    )
+
+    id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    app_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), ForeignKey("apps.id", ondelete="CASCADE"))
+    job_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("jobs.id", ondelete="CASCADE"), unique=True
+    )
+    app_user_id: Mapped[UUID | None] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("app_users.id", ondelete="SET NULL")
+    )
+    device_id: Mapped[str | None] = mapped_column(String(128))
+    reason: Mapped[str] = mapped_column(String(16))
+    note: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), server_default="open")
+    created_at: Mapped[datetime] = _ts(default_now=True)
+    resolved_at: Mapped[datetime | None] = _ts(nullable=True)
+    resolved_by: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True), ForeignKey("users.id"))
 
 
 class CreditEntry(Base):

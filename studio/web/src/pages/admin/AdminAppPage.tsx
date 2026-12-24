@@ -42,6 +42,7 @@ import { AppAvatar, EmptyState, PlatformIcon, Section, StatusDot } from "../../c
 import { appCurl, appValues, generalBody, type AppFormValues } from "../../lib/appForm";
 import { fieldErrors } from "../../lib/formErrors";
 import { AppUsers } from "./AppEndUsers";
+import { AppReports } from "./AppReports";
 
 type MemberRole = "editor" | "tester";
 
@@ -422,6 +423,9 @@ export function AdminAppPage() {
         </Grid.Col>
         <Grid.Col span={12}>
           <AppUsers app={a} />
+        </Grid.Col>
+        <Grid.Col span={12}>
+          <AppReports app={a} />
         </Grid.Col>
       </Grid>
     </Stack>

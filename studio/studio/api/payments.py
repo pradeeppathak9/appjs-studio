@@ -1,6 +1,8 @@
 """Buying a plan (app clients), autorev's webhooks, and the console's connection test.
 See studio/endusers/payments.py."""
 
+import json
+from dataclasses import asdict
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
@@ -9,10 +11,13 @@ from studio.api.client_auth import me_out
 from studio.api.schemas import (
     AppUserOut,
     CheckoutIn,
+    GooglePlayPurchaseIn,
+    GooglePlayTestOut,
     PaymentOrderOut,
     PaymentTestOut,
     PlanRef,
     RazorpayCheckout,
+    ReconcileOut,
 )
 from studio.apps.service import AppPrincipal
 from studio.deps import AppState, admin, get_state, public, signed_in_app_user
@@ -30,6 +35,7 @@ def order_out(order, plan, razorpay: dict | None = None) -> PaymentOrderOut:
         plan=PlanRef(id=plan.id, slug=plan.slug, name=plan.name),
         amount_minor=order.amount_minor,
         currency=order.currency,
+        trial_days=order.trial_days,
         error=order.error,
         razorpay=RazorpayCheckout(**razorpay) if razorpay else None,
         created_at=order.created_at,
@@ -46,9 +52,32 @@ async def checkout(
     the app takes no payments yet, 409 `conflict` if the user already has a subscription, 422 if the
     gateway needs an email or mobile number the account doesn't have (send `email` / `phone`)."""
     c = await state.payments.checkout(
-        a.app, a.user, body.plan_id, method=body.method, name=body.name, email=body.email, phone=body.phone
+        a.app,
+        a.user,
+        body.plan_id,
+        method=body.method,
+        name=body.name,
+        email=body.email,
+        phone=body.phone,
+        play_external_transaction_token=body.play_external_transaction_token,
     )
     return order_out(c.order, c.plan, c.razorpay)
+
+
+@app_router.post("/subscriptions/google-play", response_model=PaymentOrderOut)
+async def google_play_purchase(
+    body: GooglePlayPurchaseIn,
+    a: AppPrincipal = Depends(signed_in_app_user),
+    state: AppState = Depends(get_state),
+):
+    """After Play's purchase flow: send the purchase token. Studio checks the purchase with Google, starts
+    the plan it bought (first month of credits) and acknowledges it. Send it again on every launch while
+    Play still lists it unacknowledged; repeats return the same order. `status` `active`: refresh
+    `GET /me`; `pending`: Play is still waiting for the payment (e.g. cash); `failed`: `error` says why.
+    409 `conflict` if another account bought it, 422 `invalid_purchase` if Google doesn't know the token,
+    422 `validation_error` if no plan is sold as that Play subscription."""
+    order, plan = await state.payments.play.purchase(a.app, a.user, body.purchase_token)
+    return order_out(order, plan)
 
 
 @app_router.get("/subscriptions/orders/{order_id}", response_model=PaymentOrderOut)
@@ -88,6 +117,27 @@ async def autorev_webhook(request: Request, state: AppState = Depends(get_state)
     return {"status": "ok", "outcome": outcome}
 
 
+@hooks.post("/v1/webhooks/google-play", status_code=200)
+async def google_play_notification(request: Request, token: str = "", state: AppState = Depends(get_state)):
+    """Google Play's real-time developer notifications: a Pub/Sub push subscription to this URL with
+    `?token=` the app's notifications token (App settings → Payments → Google Play). The message only
+    tells Studio which purchase changed; Studio reads the purchase from Google."""
+    try:
+        envelope = json.loads(await request.body())
+    except ValueError:
+        envelope = {}
+    outcome = await state.payments.play.handle_notification(token, envelope)
+    return {"status": "ok", "outcome": outcome}
+
+
+@admin_router.post("/apps/{app_id}/google-play/test", response_model=GooglePlayTestOut)
+async def test_google_play(app_id: UUID, state: AppState = Depends(get_state)):
+    """Check the app's Google Play service account: it signs in and may read this app's purchases."""
+    app = await state.apps.get(app_id)
+    ok, detail = await state.payments.play.test_connection(app)
+    return GooglePlayTestOut(ok=ok, detail=detail)
+
+
 @admin_router.post("/apps/{app_id}/payments/test", response_model=PaymentTestOut)
 async def test_payments(app_id: UUID, state: AppState = Depends(get_state)):
     """Check the app's autorev connection: the API key works, the gateway is switched on there and
@@ -95,3 +145,10 @@ async def test_payments(app_id: UUID, state: AppState = Depends(get_state)):
     app = await state.apps.get(app_id)
     ok, detail, gateways = await state.payments.test_connection(app)
     return PaymentTestOut(ok=ok, detail=detail, gateways=gateways)
+
+
+@admin_router.post("/payments/reconcile", response_model=ReconcileOut)
+async def reconcile_payments(state: AppState = Depends(get_state)):
+    """Run one reconciliation pass now: ask autorev about pending checkouts and renewals that are due,
+    and apply what it reports. The worker does this every PAYMENTS_RECONCILE_INTERVAL_S anyway."""
+    return ReconcileOut(**asdict(await state.payments.reconcile()))

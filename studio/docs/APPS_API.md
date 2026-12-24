@@ -32,7 +32,7 @@ Call on start, before sign-in, to decide which buttons to show:
     "phone_provider": "msg91", "firebase_project_id": null
   },
   "require_login": true,
-  "payments": {"provider": "razorpay"}
+  "payments": {"provider": "razorpay", "google_play": true}
 }
 ```
 
@@ -40,6 +40,12 @@ Call on start, before sign-in, to decide which buttons to show:
 app → App settings → Payments), once the app is connected to autorev, which runs the gateway. `none`
 means purchases aren't possible yet: show plans without a buy action. Checkout details (the Razorpay key
 id, order id, …) come with each checkout, not here; see "Buying a plan" below.
+
+`payments.google_play` (Android only): the app sells plans through Google Play Billing, the plans with a
+`google_play_product_id`. A Play-installed Android app must then buy through Play (see "Buying a plan
+(Google Play)"), and uses Razorpay only when the user picks it on Play's billing choice screen. When it is
+false the Android app sells nothing (Play forbids its own checkout) and shows paid plans as coming soon. The
+web app ignores it.
 
 `sign_in.phone_provider` (set per app in the console; `null` when phone sign-in is off) picks the phone flow:
 
@@ -105,7 +111,9 @@ A token for another client id, expired, or for an unverified email is 401 `inval
 - It lasts 90 days and is extended each day it is used. A 401 `unauthenticated` with a token means it ended
   (signed out elsewhere, blocked, account deleted): clear it and show sign-in.
 - `POST /v1/app/auth/logout` ends it. `DELETE /v1/app/me` deletes the account (required by Play): personal data
-  is removed, every session ends, remaining credits are lost.
+  is removed, every session ends, remaining credits are lost. A paid subscription and any open checkout are
+  revoked first, so nothing more is charged; if the payment service can't be reached it answers 502
+  `payment_gateway_error` and the account stays (try again).
 
 ### The user: `GET /v1/app/me`
 
@@ -115,7 +123,8 @@ A token for another client id, expired, or for an unverified email is 401 `inval
   "sign_in": "phone", "credits": 38,
   "subscription": {"id": "…", "plan": {"id": "…", "slug": "monthly", "name": "Monthly"}, "status": "active", "trial": false,
                    "provider": "manual", "current_period_start": "…", "current_period_end": "…",
-                   "next_credit_grant_at": null, "cancel_at_period_end": false, "created_at": "…"},
+                   "next_credit_grant_at": null, "cancel_at_period_end": false, "trial_ends_at": null,
+                   "created_at": "…"},
   "trial_used": false,
   "created_at": "…"
 }
@@ -138,21 +147,28 @@ A token for another client id, expired, or for an unverified email is 401 `inval
   show sign-in. Free templates (`credit_cost` 0) run without one.
 - `GET /v1/app/plans` lists the plans to show on the Subscribe screen, in order:
   `{"id", "slug", "name", "description", "price_minor", "currency", "billing_period", "credits_per_month", "badge",
-  "trial_enabled", "trial_days", "trial_credits"}`.
+  "trial_enabled", "trial_days", "trial_credits", "trial_price_minor", "google_play_product_id",
+  "google_play_base_plan_id"}`.
+  The last two name the Play subscription and base plan the Android app buys the plan as (both null: not
+  on Play). On Android, show Play's price for the plan (`ProductDetails`), which can differ from `price_minor`.
   `price_minor` is in paise (19900 = ₹199). Every plan grants `credits_per_month` each month, yearly ones too.
-- **Free trial.** An admin can switch a trial on per plan (`trial_enabled`, `trial_days`, `trial_credits`).
-  `GET /v1/app/me` carries `trial_used`. A trial is on offer when the user has no `subscription`,
-  `trial_used` is false and at least one plan has `trial_enabled`. Start it with
-  `POST /v1/app/me/trial {"plan_id": "…"}` (signed in) → 201 with the updated `me`: an active
-  `subscription` with `"trial": true`, `"provider": "trial"`, ending `trial_days` after now, and
-  `trial_credits` added once (a `subscription_grant` entry, note "<plan>: free trial"). There are no
-  monthly grants during a trial. When it ends the subscription expires and the credits stay. One trial per
-  user per app, whichever plan. Errors: 409 `conflict` (a subscription is already active), 409 `trial_used`,
-  422 `validation_error` (the plan has no trial or is archived).
+- **Paid trial.** An admin can give a plan a trial (`trial_enabled`, `trial_price_minor`, `trial_days`,
+  `trial_credits`), e.g. ₹49 for 7 days with 50 credits, then ₹499 a month. There is no free trial: new
+  users get the app's signup credits instead (`POST /v1/app/me/trial` answers 410 `gone`). The trial is
+  bought like the plan (below): the user's first checkout of a plan with `trial_enabled` charges
+  `trial_price_minor` now and sets up the mandate for the plan's price, which is first charged
+  `trial_days` later. While it runs, `subscription` has `"trial": true` and `trial_ends_at` (= its
+  `current_period_end`), and the user has `trial_credits` (note "<plan>: trial"); no monthly grants yet.
+  When the first full payment lands, `trial` turns false, `trial_ends_at` null, and month 1's credits are
+  granted. Cancelling during the trial (`POST /v1/app/subscriptions/current/cancel`) keeps access to the
+  trial's end and the plan's price is never charged. Razorpay starts collecting about a day before the
+  due date (it sends the payer a pre-debit notice), so say "cancel at least a day before the trial ends".
+  One trial per user per app: `me.trial_used` true means their checkout is at the full price.
 - **After sign-in (Restyle AI):** if `me.subscription` is null, show the "Set up your subscription" prompt
-  with the plans. With a trial on offer, lead with "Start free trial" and a Monthly / Yearly choice
-  (the plans with `trial_enabled`). "Maybe later" closes it; it shows again on the next launch or sign-in
-  while there is no subscription.
+  with the plans. With a trial on offer (`trial_used` false and a plan with `trial_enabled`), lead with
+  "Start your trial: ₹49 for 7 days" and say what follows ("then ₹499/month, cancel anytime in the
+  trial"). "Maybe later" closes it; it shows again on the next launch or sign-in while there is no
+  subscription.
 - **Without payments** (`payments.provider` is `none`) an admin gives a plan to a user in the console
   (Admin → Apps → the app → Users). Show prices, and a "coming soon"/contact action instead of a purchase.
 
@@ -161,15 +177,21 @@ A token for another client id, expired, or for an unverified email is 401 `inval
 Payments run through autorev, which holds the gateway's keys, sets up the payer's mandate (UPI Autopay
 or a card) and charges every cycle. The app only opens the gateway's checkout. All calls are signed in.
 
-1. **Start:** `POST /v1/app/subscriptions {"plan_id": "…", "method": "upi" | "card"}` → 201:
+1. **Start:** `POST /v1/app/subscriptions {"plan_id": "…", "method": "upi" | "card"}` → 201. For a
+   paid trial `amount_minor` and `razorpay.amount` are the trial price and `trial_days` is set (null
+   otherwise):
 
    ```json
    {"id": "…", "status": "pending", "gateway": "razorpay", "plan": {"id": "…", "slug": "monthly", "name": "Monthly"},
-    "amount_minor": 19900, "currency": "INR", "error": null, "created_at": "…",
+    "amount_minor": 19900, "currency": "INR", "trial_days": null, "error": null, "created_at": "…",
     "razorpay": {"key_id": "rzp_test_…", "order_id": "order_…", "customer_id": "cust_…", "amount": 19900,
                  "currency": "INR", "name": "Priya", "email": "priya@example.com", "phone": "9876543210",
                  "method": "upi"}}
    ```
+
+   From the Play-installed Android app, this is reached only through Play's billing choice screen: send
+   `"play_external_transaction_token"`, the token Play gave the app with the user's choice. Studio
+   reports the payment, and each renewal, to Google with it.
 
    Razorpay needs the payer's email and 10-digit mobile number. They default to the account's; send
    `"email"` / `"phone"` (and optionally `"name"`) when the account lacks them. Errors: 422
@@ -184,13 +206,49 @@ or a card) and charges every cycle. The app only opens the gateway's checkout. A
    and its first month of credits is granted; refresh `GET /v1/app/me`. `failed`: nothing was charged,
    `error` says why. Still `pending` after a minute: say the payment is being confirmed and check again
    on the next launch (`GET /v1/app/subscriptions/orders` lists the user's checkouts, newest first).
+   Studio also checks pending orders with the gateway on its own every few minutes. `cancelled`: the
+   checkout wasn't completed within a day; start a new one. (If the payer does complete it later, it
+   still turns `active`.)
 
 A paid subscription has `"provider": "razorpay"`. It renews each period on its own (new credits every
 month as usual). **Cancel** with `POST /v1/app/subscriptions/current/cancel` → the updated `me`: the
 subscription stays active to `current_period_end`, with `cancel_at_period_end: true`, and isn't
 charged again. The same happens if the payer revokes the mandate in their UPI app or renewal payments
-keep failing. Show "Ends on <date>" and offer to subscribe again. A paid plan replaces a running free
-trial (the trial's credits stay).
+keep failing. Show "Ends on <date>" and offer to subscribe again.
+
+## Buying a plan (Google Play)
+
+When `payments.google_play` is true, the Play-installed Android app sells the plans that have a
+`google_play_product_id` through Google Play Billing (Play Billing Library 8 or later):
+
+1. **Set up** the `BillingClient` with a `PurchasesUpdatedListener` and `enableUserChoiceBilling(listener)`
+   (India: Play shows its billing choice screen; elsewhere Play alone). Query `ProductDetails` for the
+   plans' product ids (`ProductType.SUBS`) and pick the offer whose `basePlanId` is the plan's
+   `google_play_base_plan_id`. For a plan with `trial_enabled`, when `me.trial_used` is false, pick the
+   base plan's introductory offer (Play Console: a single-payment phase, e.g. ₹49 for 1 week; Play also
+   checks eligibility itself), else the plain base plan. Studio sees the offer phase on the purchase:
+   trial credits during it, month 1's credits at the first renewal at the base price.
+2. **Buy:** `launchBillingFlow` with that product and offer token and
+   `setObfuscatedAccountId(<me.id>)`. Studio refuses a purchase whose account id isn't the signed-in
+   user's.
+3. **Paid on Play:** for each purchase in `PURCHASED` state, `POST /v1/app/subscriptions/google-play
+   {"purchase_token": "…"}` → 200 with the order (`gateway` `google_play`). `active`: the subscription
+   started and its first month of credits is granted (Studio acknowledges the purchase); refresh
+   `GET /v1/app/me`. `pending`: Play is still waiting for the money (Play's `PENDING` purchases; send them
+   again when they turn `PURCHASED`). On every launch, `queryPurchasesAsync(SUBS)` and send any purchase
+   that isn't acknowledged yet; repeats return the same order. Errors: 409 `conflict` (another account
+   bought it), 422 `invalid_purchase` (Google doesn't know the token), 422 `validation_error` (no plan is
+   sold as that Play subscription), 502 `payment_gateway_error` (try again).
+4. **Picked Razorpay on the choice screen:** the user choice listener gets `UserChoiceDetails`. Run the
+   Razorpay checkout above with its `externalTransactionToken` as `play_external_transaction_token`.
+
+A Play subscription has `"provider": "google_play"`. Play renews it and tells Studio, which grants the
+monthly credits as usual. Cancelling: send the user to Play's subscription page
+(`https://play.google.com/store/account/subscriptions?sku=<product id>&package=<package>`), where Play
+handles it and tells Studio; `POST /v1/app/subscriptions/current/cancel` also works (Studio cancels at
+Google). Either way the plan runs to `current_period_end` with `cancel_at_period_end: true`. If Play
+can't collect a renewal, access continues through Play's grace period, then stops while the
+subscription is on hold, and comes back if the payment is fixed. A refund ends access at once.
 
 ## Endpoints
 
@@ -274,6 +332,20 @@ usually take 5–30 s; video can take minutes.
 
 A job can only be read by the app that created it: a signed-in user's job only by that user (on any
 device); a job made without a session only with the same device id.
+
+### Report an image — `POST /v1/app/generations/{id}/report`
+
+Google Play's AI-Generated Content policy asks AI apps to let users report offensive output, so put a
+"Report" action on every generated image.
+
+```json
+{"reason": "sexual", "note": "optional, up to 1000 characters"}
+```
+
+`reason` is one of `sexual`, `violent`, `hateful`, `illegal` (for example someone's likeness misused),
+`other`. The answer is `{"id", "job_id", "reason", "status": "open", "created_at"}`. Only the job's
+owner can report it (`404` otherwise). Reporting the same job again replaces the reason and note and
+reopens the report. The app's admins see reports in the console (app page, "Reports").
 
 ## Errors
 

@@ -11,26 +11,52 @@ which pieces still use fakes before assuming either way.
 
 - `MainActivity.kt` (navigation) · `AppViewModel.kt` (session, credits, draft, result)
 - `data/`: `Api.kt` (HTTP client), `Services.kt` (`AuthService` / `ImageGenerator` interfaces + fakes),
-  `GoogleAuth.kt` (Credential Manager), `LocalStore.kt`, `Models.kt` (plans, placeholder prices)
+  `GoogleAuth.kt` (Credential Manager), `FirebasePhoneAuth.kt` (phone codes through Firebase Auth when
+  Studio's `sign_in.phone_provider` is `firebase`; otherwise Studio's own `/auth/otp/*`), `RazorpayCheckout.kt` (Razorpay Checkout SDK; MainActivity is
+  its result listener), `PlayBilling.kt` (Google Play Billing with user choice billing: when Studio's
+  `payments.google_play` is on, plans are bought through Play and a Razorpay pick on Play's choice screen
+  runs Razorpay Checkout with Play's token; with it off the app sells nothing and shows "coming soon",
+  because Play's payments policy forbids an in-app checkout of its own), `LocalStore.kt`, `Models.kt` (plans, placeholder prices)
 - `ui/screens/`: `AuthScreens`, `HomeScreen`, `CreateScreens`, `SubscribeScreen` · `ui/components/`, `ui/theme/`
 
 ## Config: `local.properties` (not in VCS, holds secrets)
 
 ```properties
-google.webClientId=...apps.googleusercontent.com
-appjs.baseUrl=http://10.0.2.2:8010     # default; the emulator's route to appjs-studio on the host
+appjs.baseUrl=http://10.0.2.2:8010     # debug builds; default is the emulator's route to Studio on the host
 appjs.appKey=cak_...                   # blank → Api throws "no_app_key"
+# release builds (Play): checkReleaseConfig fails the build unless these are set
+appjs.release.baseUrl=https://<studio domain>/api
+appjs.release.appKey=cak_...           # blank = appjs.appKey
+release.storeFile=/path/to/upload-keystore.jks
+release.storePassword=...
+release.keyAlias=upload
+release.keyPassword=...
+# Firebase phone sign-in (only used when Studio's phone provider is Firebase): the Android app in the
+# Firebase project Studio names; google-services.json's mobilesdk_app_id and current_key
+firebase.appId=1:1234567890:android:abc123
+firebase.apiKey=AIza...
 ```
+
+Google sign-in has no build setting: the Web client id comes from Studio (`GET /v1/app`). Firebase is
+set up in code (no google-services.json or its Gradle plugin): app id and API key from the build, project
+id from Studio. Firebase needs the SHA-1 and SHA-256 of every signing key (debug, upload, Play app
+signing) on its Android app, or phone sign-in falls back to a reCAPTCHA page or fails. Release
+builds are minified with R8 (`app/proguard-rules.pro` keeps Razorpay's classes); try a release build
+on a device after adding a library.
 
 ## Commands
 
 ```bash
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 ./gradlew assembleDebug                                    # the only check; there are no unit tests
+./gradlew bundleRelease                                    # Play upload: app/build/outputs/bundle/release/
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 To run against a real backend, start `../studio` on :8010 first.
+
+Play Billing only works in a build Play knows: the same package (`com.appjs.restyle`) uploaded to a
+testing track, installed by a license tester. Elsewhere Subscribe says the plan isn't available on Google Play.
 
 ## Rules
 

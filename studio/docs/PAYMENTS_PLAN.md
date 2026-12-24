@@ -1,8 +1,10 @@
 # Plan: subscriptions through autorev
 
 Status: P1 and P2 built for Razorpay (2026-11-26): autorev's events and `external_ref`, Studio's checkout,
-webhook receiver and console settings, and restyle-web's checkout. PhonePe (P3) and operations (P4) are
-still to do. This replaces the
+webhook receiver and console settings, and restyle-web's checkout. Android's Razorpay checkout (P3) added
+2026-11-28 (not yet tried on a device). P4 started (2026-11-28): Studio's reconciliation with autorev, and
+the go-live runbook in section 8. PhonePe (P3), admin payment views, refunds and the switch to live keys
+are still to do. This replaces the
 2026-11-03 plan, which had Studio call Razorpay and PhonePe directly.
 
 ## Context
@@ -12,13 +14,14 @@ generation and get credits from **subscription plans** (see [PLAN.md](PLAN.md), 
 subscriptions"). Today an admin gives a plan by hand (`subscriptions.provider = "manual"`). The apps show
 prices but can't take payment.
 
-Already in Studio:
-- **App settings → Payments** stores, per app, the gateway (`none | razorpay | phonepe`), the mode
+Already in Studio before P2:
+- **App settings → Payments** stored, per app, the gateway (`none | razorpay | phonepe`), the mode
   (`test | live`) and the gateway's public id (`razorpay_key_id`, `phonepe_merchant_id`; migration 0006).
-- `GET /v1/app` tells the app `payments: {provider, mode, razorpay_key_id}`.
+  P2 dropped the mode and the public ids (migration 0010): autorev holds them now.
+- `GET /v1/app` told the app `payments: {provider, mode, razorpay_key_id}`; since P2 it is `{provider}`.
 - Plans (price in paise, billing period, credits per month, optional trial), subscriptions, and the
   credit ledger with idempotent grants (`BillingService.grant_subscription`, `grant_due_credits`).
-- A placeholder `PaymentProvider` protocol in `studio/endusers/billing.py`.
+- A placeholder `PaymentProvider` protocol in `studio/endusers/billing.py` (replaced by `AutorevClient` in P2).
 - Encrypted per-app secrets (the `box` used for provider keys, migration 0008).
 
 ## The decision: autorev is the payment engine
@@ -57,7 +60,8 @@ app ── opens Razorpay Checkout / PhonePe SDK, user approves the mandate ─�
    through Play Billing. In India, *user choice billing* and *alternative billing* allow another
    gateway, but need enrollment, the matching Play Billing Library APIs and a reduced service fee to
    Google. This decides whether Razorpay/PhonePe is the only method, an extra option, or for web and
-   direct installs only. **Decide this first.**
+   direct installs only. **Decided 2026-12-16:** Play Billing on Android, with Razorpay offered beside
+   it through user choice billing in India (section 9). Razorpay stays the only method on the web.
 2. **Gateway accounts.** Razorpay recurring payments (tokens / UPI Autopay) enabled; PhonePe Autopay
    approved by PhonePe's business team. Both are configured in autorev, not Studio.
 3. **Products.** Subscriptions only, or one-time **credit packs** too? A pack is a single payment with
@@ -73,7 +77,7 @@ app ── opens Razorpay Checkout / PhonePe SDK, user approves the mandate ─�
 | **External reference.** Accept an optional `external_ref` (string, e.g. `studio:<app_user_id>:<plan_id>:<order_id>`) on both setup endpoints, store it, and return it in every webhook payload and status response. | Subscriptions are keyed by phone number. Studio needs to match an event to its own order without relying on the phone. |
 | **Payment failures as events.** `subscription.payment_failed` per failed attempt, and `subscription.halted` when collection gives up. | Studio stops renewal at the paid-up date instead of waiting for a revoke. |
 | **Razorpay-only servers.** `AUTOREV_GATEWAYS=razorpay`: no PhonePe routes or tasks. | Production runs Razorpay only for now. |
-| **Turn it back on in production.** `fab deploy --with-autorev`, live gateway keys in autorev's console, gateway webhooks pointed at `AUTOREV_DOMAIN`. | autorev is switched off in production today. |
+| **Turn it back on in production.** `fab deploy` (autorev included again, behind a `.env` preflight), live gateway keys in autorev's console, gateway webhooks pointed at `AUTOREV_DOMAIN`. See section 8. | autorev was switched off in production until P4. |
 
 Each change gets autorev tests; this is money movement (`../CLAUDE.md`: never call live gateways from
 tests, and don't change idempotency, signatures or retries without a test).
@@ -87,22 +91,25 @@ Per app, next to the existing Payments settings:
   write-only like provider keys). The base URL is one server setting, `AUTOREV_URL`
   (`http://autorev-backend:8000` on the Docker network `appjs`).
 - `payment_provider` keeps choosing the gateway; it now selects which autorev setup route to call.
-- `razorpay_key_id` stays: Razorpay Checkout needs it on the device.
+- `payment_mode`, `razorpay_key_id` and `phonepe_merchant_id` are dropped (migration 0010): autorev
+  holds the gateway keys and test/live mode, and checkout returns the Key ID that Razorpay Checkout needs
+  with each order.
 
 ### Data (one migration)
 
 | Table | Purpose |
 |---|---|
-| `payment_orders` | One row per checkout attempt: app, user, plan, gateway, mode, amount (from the plan), autorev subscription id, the `external_ref` sent, status `created → pending → active / failed / expired`. |
+| `payment_orders` | One row per checkout attempt: app, user, plan, gateway, mode, amount (from the plan), autorev subscription id, the `external_ref` sent, status `pending → active / failed / cancelled`. |
 | `payment_events` | Every autorev webhook received: delivery id (unique, so a repeated delivery is applied once), event, payload, signature valid, processed at, error. |
-| `subscriptions` (exists) | New statuses `pending` and `halted`. `provider = "autorev"`, `provider_ref` = autorev subscription id. |
+| `subscriptions` (exists) | Statuses unchanged (`active / cancelled / expired`); a stop sets `cancel_at_period_end`. `provider` = the gateway (`razorpay`), `provider_ref` = autorev subscription id. |
 
 ### Endpoints
 
 | Endpoint | Who | Does |
 |---|---|---|
 | `POST /v1/app/subscriptions {plan_id}` | signed-in app user | Create a `payment_orders` row, call autorev setup with the plan's amount, return checkout details |
-| `GET /v1/app/subscriptions/{order_id}` | signed-in app user | Status for the app to poll after checkout; asks autorev when still pending |
+| `GET /v1/app/subscriptions/orders/{order_id}` | signed-in app user | Status for the app to poll after checkout; asks autorev when still pending |
+| `GET /v1/app/subscriptions/orders` | signed-in app user | The user's checkout attempts |
 | `POST /v1/app/subscriptions/current/cancel` | signed-in app user | Call autorev revoke; access lasts to the end of the paid period |
 | `POST /v1/webhooks/autorev` | autorev | Verify `X-Autorev-Signature` on the raw body with the app's secret, reject stale timestamps, dedupe on delivery id, apply |
 | `POST /v1/admin/apps/{app_id}/payments/test` | admin | "Test connection": an authenticated call to autorev |
@@ -112,31 +119,32 @@ PhonePe the **phone**. App users sign in with Google (email, maybe no phone) or 
 email), so checkout asks for whichever is missing and stores it on the app user.
 
 Amounts: `amount = max_amount = plan.price` (fixed amount) and `frequency` from the plan's billing
-period. Amounts and plans come only from the server, never from the app.
+period. A paid trial (section 10) adds `first_amount` (the trial price, the authorisation payment) and
+`trial_days`. Amounts and plans come only from the server, never from the app.
 
 ### Applying webhooks
 
 | autorev event | Studio does |
 |---|---|
-| `subscription.activated` | Order `active`; `grant_subscription` (starts the period, grants month 1) |
-| `subscription.next_payment_updated` | New `BillingService.renew(subscription, paid_until)` extends `current_period_end` |
-| `subscription.payment_failed` | Subscription `halted`; access until the paid period ends |
-| `subscription.paused` | Subscription `halted` |
-| `subscription.revoked` | Stop at the end of the paid period |
+| `subscription.activated` | Order `active`; start the subscription and grant month 1 (a trial order: start the trial and grant its credits) |
+| `subscription.next_payment_updated` | Extend `current_period_end` to autorev's validity end date (the first one after a trial converts it and grants month 1) |
+| `subscription.payment_failed` | Logged only; autorev keeps retrying |
+| `subscription.halted` | `cancel_at_period_end`; access until the paid-up date |
+| `subscription.revoked` | `cancel_at_period_end`; access until the paid-up date |
 
 Monthly credit grants keep working unchanged, so a yearly plan is charged once and still grants credits
 monthly. All grants stay idempotent through the ledger's unique keys. Events can arrive out of order or
 twice; each handler checks the subscription's current state first.
 
-The placeholder `PaymentProvider` protocol becomes a small `AutorevClient` (setup, status, revoke) plus
-the webhook handler; there is one engine, so no per-gateway classes.
+The placeholder `PaymentProvider` protocol became a small `AutorevClient` (setup, status, revoke) plus
+the webhook handler in `studio/endusers/payments.py`; there is one engine, so no per-gateway classes.
 
 ## 3. Clients
 
 `docs/APPS_API.md` changes first, then the clients (`../CLAUDE.md`).
 
 - **restyle-web** (first, fastest to test): Razorpay Checkout JS with the returned order and
-  `razorpay_key_id`; PhonePe via redirect. Then poll the order until `active` and show the new credits.
+  Key ID; PhonePe via redirect. Then poll the order until `active` and show the new credits.
   Its nginx already forwards `/v1/app/*`.
 - **restyle (Android)**: `com.razorpay:checkout` and the PhonePe PG SDK, chosen by `payments.provider`
   from `GET /v1/app`. Subscribe screen: create → checkout → poll → new credits. Profile: plan, renewal
@@ -169,7 +177,7 @@ the webhook handler; there is one engine, so no per-gateway classes.
 | **P1** | autorev: Razorpay webhooks, `external_ref`, payment-failed and halted events, Razorpay-only switch (done) |
 | **P2** | Studio: settings, migration, subscribe/status/cancel endpoints, webhook receiver; **Razorpay end to end in test mode** with restyle-web (done) |
 | **P3** | Android checkout; PhonePe Autopay (once approved) |
-| **P4** | Operations: admin payment views, reconciliation (poll autorev for orders stuck in `pending`), refunds, going live |
+| **P4** | Operations: reconciliation (done, below), admin payment views, refunds, going live (section 8) |
 
 ## 7. Testing
 
@@ -179,3 +187,115 @@ the webhook handler; there is one engine, so no per-gateway classes.
 - **End to end in test mode:** Razorpay test cards and `success@razorpay` / `failure@razorpay`; PhonePe
   UAT sandbox. Studio and autorev both on the local Docker network; gateway webhooks into autorev
   through a tunnel (cloudflared or ngrok).
+
+## 8. Operations and going live (P4)
+
+### Reconciliation (built)
+
+autorev's webhooks are the fast path; `PaymentService.reconcile` (studio/endusers/payments.py) is the
+safety net for a webhook that never arrived (autorev down, Studio down past autorev's retries, a wrong
+secret). The worker runs it every `PAYMENTS_RECONCILE_INTERVAL_S` (600 s; 0 turns it off); admins can run
+it with `POST /v1/admin/payments/reconcile`, or `studio payments reconcile` on the server. One pass at a
+time (Postgres advisory lock); every step is idempotent, so a webhook and a pass can race safely.
+
+| What | When it's checked | Outcome |
+|---|---|---|
+| Pending order | older than `PAYMENTS_RECONCILE_GRACE_S` (120 s) | autorev's state applied: `active` (subscription + month 1), `failed`, or still pending |
+| Pending order, never authorised | older than `PAYMENT_ORDER_TTL_H` (24 h) | `cancelled` ("checkout wasn't completed"). A late activation still applies, since autorev may have charged |
+| Order with no autorev id (setup call died) | older than 1 h | `failed` |
+| Renewing subscription | paid-up date within `PAYMENTS_RECONCILE_LOOKAHEAD_H` (24 h) | extended if autorev collected; renewal stopped (access to the paid date) if HALTED or CANCELLED |
+| Lapsed subscription (`expired`) | within `PAYMENTS_RECONCILE_LOOKBACK_D` (7 d) | re-activated if a late collection went through |
+
+If autorev can't be reached, nothing changes (no order is abandoned on a guess) and the pass counts an
+error in its result and log.
+
+### Go-live runbook
+
+Code (in the repo):
+1. autorev runs in production again: `fab deploy` includes it by default (`--no-with-autorev` skips),
+   after a preflight that refuses to deploy with an unsafe `autorev/.env` (see below).
+
+On the server, `~/appjs/autorev/.env` (the preflight checks every line here):
+2. `AUTOREV_SECRET_KEY`: a long random string (`openssl rand -hex 32`). It signs console logins; the
+   default `change-me-in-production` would let anyone mint an admin token.
+3. `AUTOREV_GATEWAYS=razorpay` (Razorpay only until PhonePe Autopay is approved).
+4. No `AUTOREV_WEBHOOK_ALLOW_PRIVATE=true`. Studio's webhook URL is its public
+   `https://<STUDIO_DOMAIN>/api/v1/webhooks/autorev`.
+5. `VITE_API_URL=https://<AUTOREV_DOMAIN>` and `CORS_ORIGINS=https://<AUTOREV_DOMAIN>` for the console.
+6. `AUTOREV_SETUP_TOKEN` removed once the first admin exists.
+
+In infra: `AUTOREV_DOMAIN` set in `infra/.env` and DNS pointing at the server (Caddy gets the certificate).
+
+Gateway and apps, by hand:
+7. Razorpay account: recurring payments (tokens, UPI Autopay, e-mandate) enabled on the **live** account.
+8. autorev console → the app → Razorpay: **live** key id and secret; Razorpay dashboard → Webhooks:
+   `https://<AUTOREV_DOMAIN>/api/v1/<autorev app id>/razorpay/webhook` (one URL serves every app on the account)
+   with the payment and token events, and its secret in autorev.
+9. autorev → Settings → Webhooks: Studio's URL above and a signing secret; the same secret, the autorev
+   app id and its API key in Studio → App settings → Payments. **Test connection** shows `LIVE`.
+10. Studio → App settings → Payments: mode `live`, `razorpay_key_id` = the live key id.
+11. One real low-value payment end to end (a ₹1-₹10 plan, archived afterwards): order `active`, credits
+    granted, the payment visible in Razorpay; then cancel it and check `cancel_at_period_end`.
+12. Watch the first renewal cycle: `studio payments reconcile` should report nothing renewed or stopped
+    that the webhooks hadn't already applied.
+
+Still to decide before live: refunds (manual from the Razorpay dashboard for now) and GST invoices.
+
+## 9. Google Play Billing (Android)
+
+Built 2026-12-16 (`studio/endusers/google_play.py`, part of `PaymentService` as `payments.play`). The
+contract is APPS_API.md "Buying a plan (Google Play)".
+
+| Piece | What it does |
+|---|---|
+| Plans | `google_play_product_id` + `google_play_base_plan_id`: the Play subscription and base plan a plan is sold as |
+| `POST /v1/app/subscriptions/google-play` | The app's purchase token → Studio reads `purchases.subscriptionsv2` as the app's service account, checks `obfuscatedExternalAccountId` is the user, starts the plan (`provider` `google_play`, `provider_ref` = purchase token, period end = Play's `expiryTime`) and acknowledges it. One `payment_orders` row per token |
+| `POST /v1/webhooks/google-play?token=…` | Play's real-time developer notifications through a Pub/Sub push subscription. The token in the URL is checked, then the purchase is read again from Google and applied: renewed (period extended), cancelled (`cancel_at_period_end`), on hold or paused (access cut, restored by a recovery), expired or refunded (ended now). An upgrade or resubscribe (`linkedPurchaseToken`) replaces the old Studio subscription |
+| Reconcile | The same pass as autorev's: pending Play orders and Play subscriptions near or just past their period end are read again from Google |
+| User choice billing | A Razorpay checkout with `play_external_transaction_token` queues a `play_external_transactions` row when it activates, and one per renewal. `externalTransactions.create` reports them (tax split out of the tax-inclusive price at `GOOGLE_PLAY_TAX_PERCENT`, region `GOOGLE_PLAY_TAX_REGION`); a failure stays pending and reconcile retries (20 attempts) |
+| Account deletion, cancel | Cancel the Play subscription at Google (`purchases.subscriptions.cancel`) |
+
+Setup, by hand (once per app):
+1. Play Console → Monetise → Subscriptions: one product per plan family (e.g. `restyle_pro`) with a base
+   plan per billing period (`monthly`, `yearly`), priced like the Studio plans. Put the ids on each plan
+   in Studio (Plans).
+2. Google Cloud: a service account with a JSON key; Play Console → Users and permissions → invite its
+   email with **View financial data** and **Manage orders and subscriptions** for the app. Paste the JSON
+   in Studio → App settings → Payments → Google Play, with the package name, and **Test connection**.
+3. Real-time notifications: a Pub/Sub topic, `google-play-developer-notifications@system.gserviceaccount.com`
+   as its publisher, the topic in Play Console → Monetisation setup, and a **push** subscription to
+   `https://<STUDIO_DOMAIN>/api/v1/webhooks/google-play?token=<the app's notifications token>`.
+4. User choice billing (India): enrol in Play Console → Alternative billing, accept its terms, and switch
+   the app on. Until then Play shows its own billing only and Razorpay isn't offered in the app.
+5. Testers: license testers in Play Console buy with test cards and renew in minutes.
+
+Still open: Play prices must be kept equal to Studio's by hand; refunds of reported Razorpay payments
+(`externalTransactions.refund`) aren't sent yet.
+
+## 10. Paid trials (₹49 for 7 days, then the plan)
+
+Built 2026-12-20. PAT's model: a user subscribes to ₹499/month by paying ₹49 for a 7-day trial; after
+it the ₹499 is charged monthly unless they cancelled during the trial. Free trials are withdrawn (new
+users get the app's signup credits instead); `POST /v1/app/me/trial` answers 410.
+
+- **Plan settings** (console → Plans): `trial_enabled` with `trial_price_minor` (required, at least ₹1,
+  less than the plan's price), `trial_days`, `trial_credits`. Migration 0013 switched off the trial on
+  plans that had a free one.
+- **Razorpay** (web, and Android through Play's choice screen): the user's first checkout (one trial per
+  user per app, `subscriptions.is_trial`) sends autorev `first_amount` = trial price and `trial_days`.
+  autorev's authorisation order charges `first_amount` with the mandate's `max_amount` at the plan's
+  price, and schedules the first collection of the plan's price `trial_days` after setup (its
+  `trail_days`). Razorpay's UPI authorisation order may be any amount from ₹1 up to the token's
+  `max_amount`. Studio starts a trial subscription to now + `trial_days` (`trial_ends_at`), grants
+  `trial_credits`, and no monthly grants; the first `subscription.next_payment_updated` converts it:
+  `current_period_start` = trial end, month 1's credits, monthly grants from there. Cancelling in the
+  trial revokes the mandate; access runs to the trial's end and nothing more is charged. Collection
+  starts a day before the due date (Razorpay's pre-debit notice), so cancelling on the last day may be
+  too late.
+- **Google Play**: a single-payment introductory offer on the base plan (₹49, 1 week) in Play Console.
+  The app picks it while `me.trial_used` is false. Studio reads the purchase's `offerPhase`:
+  `introductoryPrice` (or `freeTrial`) starts the trial like above; the first renewal at `basePrice`
+  converts it. Play enforces its own offer eligibility too (per Google account).
+- **PhonePe**: its Autopay is merchant-collected too (setup, then notify/execute per charge), so the
+  same shape fits, but Studio has no PhonePe checkout yet.
+

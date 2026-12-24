@@ -29,6 +29,7 @@ from studio.db.engine import create_engine, require_head, session_factory
 from studio.deps import AppState
 from studio.endusers.billing import BillingService
 from studio.endusers.payments import PaymentService
+from studio.endusers.reports import ContentReports
 from studio.endusers.service import AppUserService
 from studio.jobs.pg_repository import PgJobQueue, PgJobRepository
 from studio.jobs.service import GenerationService
@@ -73,6 +74,7 @@ async def build_state(settings: Settings, registry: ProviderRegistry | None = No
         providers=providers,
         endusers=AppUserService(settings, db, http, box=box),
         billing=billing,
+        reports=ContentReports(db),
         payments=PaymentService(settings, db, http, apps, billing),
     )
 
@@ -93,6 +95,7 @@ def make_worker(state: AppState) -> Worker:
         state.webhooks,
         billing=state.billing,
         providers=state.providers,
+        payments=state.payments,
     )
 
 

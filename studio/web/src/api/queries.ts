@@ -287,6 +287,10 @@ export function testPayments(appId: string) {
   return unwrap(api.POST("/v1/admin/apps/{app_id}/payments/test", { params: { path: { app_id: appId } } }));
 }
 
+export function testGooglePlay(appId: string) {
+  return unwrap(api.POST("/v1/admin/apps/{app_id}/google-play/test", { params: { path: { app_id: appId } } }));
+}
+
 export function patchApp(appId: string, changes: Partial<AppPatchBody>) {
   return unwrap(
     api.PATCH("/v1/admin/apps/{app_id}", { params: { path: { app_id: appId } }, body: changes as AppPatchBody }),

@@ -43,6 +43,13 @@ curl -X POST "{base}/razorpay/setup" \
   -d '{"name":"Jane Doe","email":"jane@example.com","phone_number":"9876543210","amount":9900,"max_amount":50000,"frequency":"MONTHLY","method":"upi"}'
 ```
 
+**Paid trial.** `first_amount` (paise, at least 100, at most `max_amount`) with
+`trial_days` (1-365): the authorisation payment charges `first_amount` instead of `amount`, and the first
+collection of `amount` is due `trial_days` after setup instead of one cycle later (e.g. ₹49 now for 7
+days, then ₹499 monthly: `amount` = `max_amount` = 49900, `first_amount` = 4900, `trial_days` = 7).
+Revoking during the trial means `amount` is never charged; the status then reports the trial's last day
+as `subscription_validity_end_date`. `trail_days` is the older spelling of `trial_days`.
+
 `name` and `email` are required: Razorpay needs the email to create every
 later recurring payment, so a subscription without one could be authorised and
 then never collected. `amount` must not exceed `max_amount`. For `method: upi`

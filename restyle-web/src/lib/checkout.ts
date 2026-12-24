@@ -45,8 +45,8 @@ export async function openRazorpay(r: RazorpayCheckout, description: string): Pr
       recurring: "1",
       amount: r.amount,
       currency: r.currency,
-      // The business the payment goes to (as on the Razorpay account); the app is in the description.
-      name: "APPJS Technologies",
+      // The heading on the checkout. Razorpay still names the account's business (APPJS Technologies) in the mandate text.
+      name: "Restyle AI",
       description,
       prefill: { name: r.name, email: r.email, contact: r.phone, method: r.method },
       theme: { color: "#4F46E5" },

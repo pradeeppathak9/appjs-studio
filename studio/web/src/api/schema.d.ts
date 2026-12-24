@@ -983,6 +983,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/apps/{app_id}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Reports
+         * @description End users' reports of generated images, newest first (open first is the usual view).
+         */
+        get: operations["list_reports_v1_admin_apps__app_id__reports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/apps/{app_id}/reports/{report_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Report Status */
+        put: operations["set_report_status_v1_admin_apps__app_id__reports__report_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/app": {
         parameters: {
             query?: never;
@@ -1119,6 +1156,8 @@ export interface paths {
         /**
          * Delete Me
          * @description Delete the account: personal data is removed and every session ends. Remaining credits are lost.
+         *     A paid subscription and any open checkout are revoked at autorev first; if that fails (502), the
+         *     account is kept so the user can try again.
          */
         delete: operations["delete_me_v1_app_me_delete"];
         options?: never;
@@ -1178,9 +1217,9 @@ export interface paths {
         put?: never;
         /**
          * Start Trial
-         * @description Start the free trial of a plan that offers one. Grants the plan's `trial_credits` once; the trial
-         *     ends after `trial_days` (credits stay). One trial per user. 409 `conflict` if a subscription is
-         *     already active, 409 `trial_used` if the user has had a trial, 422 if the plan has no trial.
+         * @deprecated
+         * @description Withdrawn: there are no free trials any more (410 `gone`). A plan's trial is paid and starts at
+         *     checkout (`POST /v1/app/subscriptions`); new users get the app's signup credits instead.
          */
         post: operations["start_trial_v1_app_me_trial_post"];
         delete?: never;
@@ -1302,6 +1341,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/app/generations/{job_id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report Job
+         * @description Report an image the app generated for this user (or device) as offensive or harmful, for the
+         *     app's admins to review. One report per job: reporting again replaces the reason and note.
+         */
+        post: operations["report_job_v1_app_generations__job_id__report_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/app/assets/{asset_id}": {
         parameters: {
             query?: never;
@@ -1354,6 +1414,31 @@ export interface paths {
          *     gateway needs an email or mobile number the account doesn't have (send `email` / `phone`).
          */
         post: operations["checkout_v1_app_subscriptions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/app/subscriptions/google-play": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Google Play Purchase
+         * @description After Play's purchase flow: send the purchase token. Studio checks the purchase with Google, starts
+         *     the plan it bought (first month of credits) and acknowledges it. Send it again on every launch while
+         *     Play still lists it unacknowledged; repeats return the same order. `status` `active`: refresh
+         *     `GET /me`; `pending`: Play is still waiting for the payment (e.g. cash); `failed`: `error` says why.
+         *     409 `conflict` if another account bought it, 422 `invalid_purchase` if Google doesn't know the token,
+         *     422 `validation_error` if no plan is sold as that Play subscription.
+         */
+        post: operations["google_play_purchase_v1_app_subscriptions_google_play_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1443,6 +1528,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/webhooks/google-play": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Google Play Notification
+         * @description Google Play's real-time developer notifications: a Pub/Sub push subscription to this URL with
+         *     `?token=` the app's notifications token (App settings → Payments → Google Play). The message only
+         *     tells Studio which purchase changed; Studio reads the purchase from Google.
+         */
+        post: operations["google_play_notification_v1_webhooks_google_play_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/apps/{app_id}/google-play/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Google Play
+         * @description Check the app's Google Play service account: it signs in and may read this app's purchases.
+         */
+        post: operations["test_google_play_v1_admin_apps__app_id__google_play_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/apps/{app_id}/payments/test": {
         parameters: {
             query?: never;
@@ -1458,6 +1585,27 @@ export interface paths {
          *     its keys are saved.
          */
         post: operations["test_payments_v1_admin_apps__app_id__payments_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/payments/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reconcile Payments
+         * @description Run one reconciliation pass now: ask autorev about pending checkouts and renewals that are due,
+         *     and apply what it reports. The worker does this every PAYMENTS_RECONCILE_INTERVAL_S anyway.
+         */
+        post: operations["reconcile_payments_v1_admin_payments_reconcile_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1563,6 +1711,17 @@ export interface components {
             autorev_api_key?: string | null;
             /** Autorev Webhook Secret */
             autorev_webhook_secret?: string | null;
+            /**
+             * Google Play Enabled
+             * @default false
+             */
+            google_play_enabled: boolean;
+            /** Google Play Package */
+            google_play_package?: string | null;
+            /** Google Play Service Account */
+            google_play_service_account?: string | null;
+            /** Google Play Rtdn Token */
+            google_play_rtdn_token?: string | null;
             /** Slug */
             slug: string;
         };
@@ -1651,6 +1810,28 @@ export interface components {
              * @default false
              */
             autorev_webhook_secret_set: boolean;
+            /**
+             * Google Play Enabled
+             * @description the Android app sells plans through Google Play Billing (with Razorpay beside it)
+             * @default false
+             */
+            google_play_enabled: boolean;
+            /**
+             * Google Play Package
+             * @description the Android app's package name on Play
+             */
+            google_play_package?: string | null;
+            /**
+             * Google Play Service Account Email
+             * @description the Play Developer API service account whose JSON key is saved (write-only)
+             */
+            google_play_service_account_email?: string | null;
+            /**
+             * Google Play Rtdn Token Set
+             * @description the token Play's notification push URL carries is saved (write-only)
+             * @default false
+             */
+            google_play_rtdn_token_set: boolean;
             /**
              * Created At
              * Format: date-time
@@ -1763,6 +1944,17 @@ export interface components {
             autorev_api_key?: string | null;
             /** Autorev Webhook Secret */
             autorev_webhook_secret?: string | null;
+            /**
+             * Google Play Enabled
+             * @default false
+             */
+            google_play_enabled: boolean;
+            /** Google Play Package */
+            google_play_package?: string | null;
+            /** Google Play Service Account */
+            google_play_service_account?: string | null;
+            /** Google Play Rtdn Token */
+            google_play_rtdn_token?: string | null;
         };
         /**
          * AppInfo
@@ -1913,6 +2105,28 @@ export interface components {
              */
             autorev_webhook_secret_set: boolean;
             /**
+             * Google Play Enabled
+             * @description the Android app sells plans through Google Play Billing (with Razorpay beside it)
+             * @default false
+             */
+            google_play_enabled: boolean;
+            /**
+             * Google Play Package
+             * @description the Android app's package name on Play
+             */
+            google_play_package?: string | null;
+            /**
+             * Google Play Service Account Email
+             * @description the Play Developer API service account whose JSON key is saved (write-only)
+             */
+            google_play_service_account_email?: string | null;
+            /**
+             * Google Play Rtdn Token Set
+             * @description the token Play's notification push URL carries is saved (write-only)
+             * @default false
+             */
+            google_play_rtdn_token_set: boolean;
+            /**
              * Created At
              * Format: date-time
              */
@@ -2020,6 +2234,17 @@ export interface components {
             autorev_api_key?: string | null;
             /** Autorev Webhook Secret */
             autorev_webhook_secret?: string | null;
+            /**
+             * Google Play Enabled
+             * @default false
+             */
+            google_play_enabled: boolean;
+            /** Google Play Package */
+            google_play_package?: string | null;
+            /** Google Play Service Account */
+            google_play_service_account?: string | null;
+            /** Google Play Rtdn Token */
+            google_play_rtdn_token?: string | null;
         };
         /**
          * AppRunResponse
@@ -2097,7 +2322,7 @@ export interface components {
             subscription?: components["schemas"]["SubscriptionOut"] | null;
             /**
              * Trial Used
-             * @description the user has had their one free trial in this app
+             * @description the user has had their one trial in this app: a checkout is at the full price
              * @default false
              */
             trial_used: boolean;
@@ -2139,7 +2364,7 @@ export interface components {
             subscription?: components["schemas"]["SubscriptionOut"] | null;
             /**
              * Trial Used
-             * @description the user has had their one free trial in this app
+             * @description the user has had their one trial in this app: a checkout is at the full price
              * @default false
              */
             trial_used: boolean;
@@ -2185,7 +2410,7 @@ export interface components {
             subscription?: components["schemas"]["SubscriptionOut"] | null;
             /**
              * Trial Used
-             * @description the user has had their one free trial in this app
+             * @description the user has had their one trial in this app: a checkout is at the full price
              * @default false
              */
             trial_used: boolean;
@@ -2271,6 +2496,108 @@ export interface components {
              * @description Razorpay needs one (Indian mobile); defaults to the user's phone
              */
             phone?: string | null;
+            /**
+             * Play External Transaction Token
+             * @description Android, Play-installed: the user picked Razorpay on Play's billing choice screen; send the externalTransactionToken Play gave the app (Studio reports the payment to Google)
+             */
+            play_external_transaction_token?: string | null;
+        };
+        /** ContentReportAdminOut */
+        ContentReportAdminOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "sexual" | "violent" | "hateful" | "illegal" | "other";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "resolved";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** App User Id */
+            app_user_id: string | null;
+            /** Device Id */
+            device_id: string | null;
+            /** Note */
+            note: string | null;
+            /** Resolved At */
+            resolved_at: string | null;
+        };
+        /** ContentReportIn */
+        ContentReportIn: {
+            /**
+             * Reason
+             * @description sexual, violent, hateful, illegal (e.g. someone's likeness misused) or other
+             * @enum {string}
+             */
+            reason: "sexual" | "violent" | "hateful" | "illegal" | "other";
+            /**
+             * Note
+             * @description what's wrong, in the user's words
+             */
+            note?: string | null;
+        };
+        /** ContentReportOut */
+        ContentReportOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "sexual" | "violent" | "hateful" | "illegal" | "other";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "resolved";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** ContentReportPage */
+        ContentReportPage: {
+            /** Items */
+            items: components["schemas"]["ContentReportAdminOut"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
+        /** ContentReportStatusIn */
+        ContentReportStatusIn: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "resolved";
         };
         /** CreditAdjustIn */
         CreditAdjustIn: {
@@ -2362,6 +2689,21 @@ export interface components {
             seed?: number | null;
             /** Webhook Url */
             webhook_url?: string | null;
+        };
+        /** GooglePlayPurchaseIn */
+        GooglePlayPurchaseIn: {
+            /**
+             * Purchase Token
+             * @description Purchase.purchaseToken from Play's purchase flow
+             */
+            purchase_token: string;
+        };
+        /** GooglePlayTestOut */
+        GooglePlayTestOut: {
+            /** Ok */
+            ok: boolean;
+            /** Detail */
+            detail: string;
         };
         /** GoogleSignInIn */
         GoogleSignInIn: {
@@ -2693,6 +3035,28 @@ export interface components {
              */
             autorev_webhook_secret_set: boolean;
             /**
+             * Google Play Enabled
+             * @description the Android app sells plans through Google Play Billing (with Razorpay beside it)
+             * @default false
+             */
+            google_play_enabled: boolean;
+            /**
+             * Google Play Package
+             * @description the Android app's package name on Play
+             */
+            google_play_package?: string | null;
+            /**
+             * Google Play Service Account Email
+             * @description the Play Developer API service account whose JSON key is saved (write-only)
+             */
+            google_play_service_account_email?: string | null;
+            /**
+             * Google Play Rtdn Token Set
+             * @description the token Play's notification push URL carries is saved (write-only)
+             * @default false
+             */
+            google_play_rtdn_token_set: boolean;
+            /**
              * Created At
              * Format: date-time
              */
@@ -2783,6 +3147,12 @@ export interface components {
              * @enum {string}
              */
             provider: "none" | "razorpay" | "phonepe";
+            /**
+             * Google Play
+             * @description Android: sell plans through Google Play Billing (POST /v1/app/subscriptions/google-play), the plans that have a google_play_product_id; Razorpay only when the user picks it on Play's billing choice screen
+             * @default false
+             */
+            google_play: boolean;
         };
         /** PaymentOrderOut */
         PaymentOrderOut: {
@@ -2800,10 +3170,18 @@ export interface components {
             /** Gateway */
             gateway: string;
             plan: components["schemas"]["PlanRef"];
-            /** Amount Minor */
+            /**
+             * Amount Minor
+             * @description what this checkout charges now: the trial price for a trial
+             */
             amount_minor: number;
             /** Currency */
             currency: string;
+            /**
+             * Trial Days
+             * @description a paid-trial checkout: the plan's price is first charged this many days later
+             */
+            trial_days?: number | null;
             /** Error */
             error?: string | null;
             /** @description with gateway razorpay, while pending */
@@ -2858,7 +3236,7 @@ export interface components {
             badge: string | null;
             /**
              * Trial Enabled
-             * @description the plan offers a free trial (POST /v1/app/me/trial)
+             * @description the plan offers a paid trial: a user's first checkout pays trial_price_minor, then the plan's price after trial_days (unless they cancel during the trial)
              */
             trial_enabled: boolean;
             /** Trial Days */
@@ -2868,6 +3246,22 @@ export interface components {
              * @description granted once when the trial starts
              */
             trial_credits: number;
+            /**
+             * Trial Price Minor
+             * @description the trial's price, e.g. 4900 = Rs 49.00
+             * @default 0
+             */
+            trial_price_minor: number;
+            /**
+             * Google Play Product Id
+             * @description the Play subscription product the Android app buys this plan as
+             */
+            google_play_product_id?: string | null;
+            /**
+             * Google Play Base Plan Id
+             * @description its base plan (one billing period)
+             */
+            google_play_base_plan_id?: string | null;
             /**
              * Status
              * @enum {string}
@@ -2934,6 +3328,16 @@ export interface components {
              * @default 10
              */
             trial_credits: number;
+            /**
+             * Trial Price Minor
+             * @description the paid trial's price (paise)
+             * @default 0
+             */
+            trial_price_minor: number;
+            /** Google Play Product Id */
+            google_play_product_id?: string | null;
+            /** Google Play Base Plan Id */
+            google_play_base_plan_id?: string | null;
             /** Slug */
             slug: string;
         };
@@ -2985,6 +3389,16 @@ export interface components {
              * @default 10
              */
             trial_credits: number;
+            /**
+             * Trial Price Minor
+             * @description the paid trial's price (paise)
+             * @default 0
+             */
+            trial_price_minor: number;
+            /** Google Play Product Id */
+            google_play_product_id?: string | null;
+            /** Google Play Base Plan Id */
+            google_play_base_plan_id?: string | null;
         };
         /** PlanOrderIn */
         PlanOrderIn: {
@@ -3022,7 +3436,7 @@ export interface components {
             badge: string | null;
             /**
              * Trial Enabled
-             * @description the plan offers a free trial (POST /v1/app/me/trial)
+             * @description the plan offers a paid trial: a user's first checkout pays trial_price_minor, then the plan's price after trial_days (unless they cancel during the trial)
              */
             trial_enabled: boolean;
             /** Trial Days */
@@ -3032,6 +3446,22 @@ export interface components {
              * @description granted once when the trial starts
              */
             trial_credits: number;
+            /**
+             * Trial Price Minor
+             * @description the trial's price, e.g. 4900 = Rs 49.00
+             * @default 0
+             */
+            trial_price_minor: number;
+            /**
+             * Google Play Product Id
+             * @description the Play subscription product the Android app buys this plan as
+             */
+            google_play_product_id?: string | null;
+            /**
+             * Google Play Base Plan Id
+             * @description its base plan (one billing period)
+             */
+            google_play_base_plan_id?: string | null;
         };
         /** PlanRef */
         PlanRef: {
@@ -3125,6 +3555,36 @@ export interface components {
              */
             method: "upi" | "card";
         };
+        /**
+         * ReconcileOut
+         * @description One reconciliation pass with autorev (it also runs on its own in the worker).
+         */
+        ReconcileOut: {
+            /** Orders Checked */
+            orders_checked: number;
+            /** Orders Activated */
+            orders_activated: number;
+            /** Orders Failed */
+            orders_failed: number;
+            /**
+             * Orders Abandoned
+             * @description pending past PAYMENT_ORDER_TTL_H, now `cancelled`
+             */
+            orders_abandoned: number;
+            /** Subscriptions Checked */
+            subscriptions_checked: number;
+            /** Subscriptions Renewed */
+            subscriptions_renewed: number;
+            /** Subscriptions Stopped */
+            subscriptions_stopped: number;
+            /** Errors */
+            errors: number;
+            /**
+             * Skipped
+             * @description another worker was reconciling; nothing was done
+             */
+            skipped: boolean;
+        };
         /** SetupIn */
         SetupIn: {
             /** Setup Token */
@@ -3206,10 +3666,15 @@ export interface components {
             provider: string;
             /**
              * Trial
-             * @description a free trial: ends at current_period_end, no monthly grants
+             * @description in its trial: trial credits only, no monthly grants. A paid trial renews into the plan at trial_ends_at unless cancel_at_period_end
              * @default false
              */
             trial: boolean;
+            /**
+             * Trial Ends At
+             * @description a paid trial: when it ends and the plan's price is charged; null once converted
+             */
+            trial_ends_at?: string | null;
             /**
              * Current Period Start
              * Format: date-time
@@ -3235,7 +3700,7 @@ export interface components {
             created_at: string;
             /**
              * Provider Ref
-             * @description the gateway's subscription id (Razorpay `sub_…`, PhonePe subscription id)
+             * @description the gateway's subscription id (autorev's for Razorpay, PhonePe's id) or the Google Play purchase token
              */
             provider_ref?: string | null;
         };
@@ -3277,10 +3742,15 @@ export interface components {
             provider: string;
             /**
              * Trial
-             * @description a free trial: ends at current_period_end, no monthly grants
+             * @description in its trial: trial credits only, no monthly grants. A paid trial renews into the plan at trial_ends_at unless cancel_at_period_end
              * @default false
              */
             trial: boolean;
+            /**
+             * Trial Ends At
+             * @description a paid trial: when it ends and the plan's price is charged; null once converted
+             */
+            trial_ends_at?: string | null;
             /**
              * Current Period Start
              * Format: date-time
@@ -5954,6 +6424,77 @@ export interface operations {
             };
         };
     };
+    list_reports_v1_admin_apps__app_id__reports_get: {
+        parameters: {
+            query?: {
+                status?: ("open" | "resolved") | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                app_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentReportPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_report_status_v1_admin_apps__app_id__reports__report_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app_id: string;
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContentReportStatusIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentReportAdminOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     app_config_v1_app_get: {
         parameters: {
             query?: never;
@@ -6465,6 +7006,41 @@ export interface operations {
             };
         };
     };
+    report_job_v1_app_generations__job_id__report_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContentReportIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentReportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     app_asset_v1_app_assets__asset_id__get: {
         parameters: {
             query?: never;
@@ -6538,6 +7114,39 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentOrderOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    google_play_purchase_v1_app_subscriptions_google_play_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GooglePlayPurchaseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6658,6 +7267,68 @@ export interface operations {
             };
         };
     };
+    google_play_notification_v1_webhooks_google_play_post: {
+        parameters: {
+            query?: {
+                token?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_google_play_v1_admin_apps__app_id__google_play_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GooglePlayTestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     test_payments_v1_admin_apps__app_id__payments_test_post: {
         parameters: {
             query?: never;
@@ -6685,6 +7356,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reconcile_payments_v1_admin_payments_reconcile_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReconcileOut"];
                 };
             };
         };

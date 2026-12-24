@@ -45,7 +45,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -66,6 +69,7 @@ import com.appjs.restyle.ui.components.HillsArt
 import com.appjs.restyle.ui.components.Pill
 import com.appjs.restyle.ui.components.PrimaryButton
 import com.appjs.restyle.ui.components.SecondaryButton
+import com.appjs.restyle.ui.components.StyleCover
 import com.appjs.restyle.ui.theme.RColors
 import com.appjs.restyle.ui.theme.RIcons
 import kotlinx.coroutines.Dispatchers
@@ -289,7 +293,10 @@ private fun TrendingCard(t: StyleTemplate, onClick: () -> Unit) {
         modifier = Modifier.padding(top = 8.dp).fillMaxWidth().height(168.dp),
     ) {
         Box {
-            HillsArt(Modifier.fillMaxSize(), sunRadiusFraction = 0.075f)
+            if (t.coverUrl == null) HillsArt(Modifier.fillMaxSize(), sunRadiusFraction = 0.075f)
+            StyleCover(t, Modifier.fillMaxSize())
+            // Keeps the white text readable over a light cover.
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.15f), Color.Black.copy(alpha = 0.55f)))))
             Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.SpaceBetween) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Pill("Trending", Color.White, t.color)
@@ -311,10 +318,11 @@ private fun TemplateTile(t: StyleTemplate, onClick: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(4f / 5f).background(t.color, RoundedCornerShape(18.dp)),
+            Modifier.fillMaxWidth().aspectRatio(4f / 5f).clip(RoundedCornerShape(18.dp)).background(t.color),
             contentAlignment = Alignment.Center,
         ) {
             Icon(RIcons.ImageThin, null, tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(56.dp))
+            StyleCover(t, Modifier.fillMaxSize())
             if (t.isNew) {
                 Pill("New", Color.White, RColors.Ink, Modifier.align(Alignment.TopStart).padding(10.dp), height = 22.dp, fontSize = 11)
             }
@@ -453,13 +461,60 @@ private fun ProfileTab(vm: AppViewModel, onGetCredits: () -> Unit, onLogout: () 
             Spacer(Modifier.height(8.dp))
             vm.planName?.let { name ->
                 Text(
-                    "$name plan" + if (vm.onTrial) " · free trial" else (vm.plan?.let { " · ${it.creditsPerMonth} credits/month" } ?: ""),
+                    "$name plan" + if (vm.onTrial) " · trial" else (vm.plan?.let { " · ${it.creditsPerMonth} credits/month" } ?: ""),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = RColors.BrandDark,
                 )
             }
+            if (vm.subscriptionProvider == "razorpay" || vm.subscriptionProvider == "google_play") {
+                Text(
+                    if (vm.cancelAtPeriodEnd) "Ends on ${longDate(vm.periodEnd)} and won't renew." else "Renews automatically.",
+                    fontSize = 13.sp,
+                    color = RColors.Ink2,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
             PrimaryButton(if (vm.planName == null) "Subscribe for credits" else "Get more credits", onGetCredits, icon = RIcons.Plus)
+            val playUrl = vm.manageOnPlayUrl()
+            if (playUrl != null) {
+                // Play subscriptions are cancelled (and their payment method changed) on Play's page
+                TextButton(
+                    onClick = {
+                        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(playUrl))) }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Manage on Google Play", color = RColors.Muted, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                }
+            } else if (vm.hasRenewingPlan) {
+                var confirming by remember { mutableStateOf(false) }
+                TextButton(onClick = { confirming = true }, enabled = !vm.cancelling, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        if (vm.cancelling) "Cancelling…" else "Cancel subscription",
+                        color = RColors.Muted,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                    )
+                }
+                if (confirming) {
+                    AlertDialog(
+                        onDismissRequest = { confirming = false },
+                        title = { Text("Cancel your subscription?") },
+                        text = { Text("It won't renew. Your plan and credits stay until ${longDate(vm.periodEnd)}.") },
+                        confirmButton = {
+                            TextButton(onClick = { confirming = false; vm.cancelSubscription() }) {
+                                Text("Cancel subscription", color = RColors.Error)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { confirming = false }) { Text("Keep it", color = RColors.Brand) }
+                        },
+                        containerColor = Color.White,
+                    )
+                }
+            }
+            vm.cancelError?.let { Text(it, fontSize = 13.sp, color = RColors.Error) }
         }
 
         Spacer(Modifier.weight(1f))
@@ -467,10 +522,52 @@ private fun ProfileTab(vm: AppViewModel, onGetCredits: () -> Unit, onLogout: () 
             "Log out",
             onClick = { vm.logout(context); onLogout() },
             icon = RIcons.Logout,
-            modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+            modifier = Modifier.fillMaxWidth(),
         )
+        var confirmingDelete by remember { mutableStateOf(false) }
+        TextButton(
+            onClick = { confirmingDelete = true },
+            enabled = !vm.deleting,
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp),
+        ) {
+            Text(
+                if (vm.deleting) "Deleting…" else "Delete account",
+                color = RColors.Error,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+            )
+        }
+        vm.deleteError?.let { Text(it, fontSize = 13.sp, color = RColors.Error, modifier = Modifier.padding(bottom = 12.dp)) }
+        if (confirmingDelete) {
+            AlertDialog(
+                onDismissRequest = { confirmingDelete = false },
+                title = { Text("Delete your account?") },
+                text = {
+                    Text(
+                        "Your credits and creations are removed, and this can't be undone." +
+                            if (vm.hasRenewingPlan) " Your subscription is cancelled too." else "",
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { confirmingDelete = false; vm.deleteAccount(context, onLogout) }) {
+                        Text("Delete account", color = RColors.Error)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmingDelete = false }) { Text("Keep it", color = RColors.Brand) }
+                },
+                containerColor = Color.White,
+            )
+        }
     }
 }
+
+/** "2026-12-28T…" -> "28 Dec 2026", in India time like the web app. */
+private fun longDate(iso: String?): String = runCatching {
+    java.time.OffsetDateTime.parse(iso)
+        .atZoneSameInstant(java.time.ZoneId.of("Asia/Kolkata"))
+        .format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.forLanguageTag("en-IN")))
+}.getOrDefault("the end of the paid period")
 
 /** Initials in the brand colour, or a person icon when there's no name. */
 @Composable

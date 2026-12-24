@@ -37,4 +37,19 @@ cd web && npm run typecheck && npm run lint && npm test && npm run build
 - Ruff: line length 110, py312, rules E F I B UP ASYNC. pytest runs asyncio in auto mode with a
   session loop.
 - After changing API schemas, regenerate the web types: `web/openapi.json` → `npm run gen:api`.
-- Payments are planned in `docs/PAYMENTS_PLAN.md` (engine: `../autorev`, the autorev service in this repo); nothing is wired yet.
+- Payments go through `../autorev`, which holds the gateway keys and test/live mode; Studio never calls
+  Razorpay or PhonePe. `docs/PAYMENTS_PLAN.md` has the design and phases: Razorpay works end to end in
+  test mode with restyle-web (P1, P2); Android checkout and PhonePe (P3) are open. P4 has begun:
+  reconciliation is built and section 8 is the go-live runbook; autorev deploys again with `fab deploy`.
+  - `studio/endusers/payments.py` does checkout, order status, cancel and the `POST /v1/webhooks/autorev`
+    receiver (routes in `api/payments.py`, tables `payment_orders` / `payment_events`), plus `reconcile`,
+    the worker's periodic check with autorev for missed webhooks (also `studio payments reconcile`). Each app stores
+    its autorev app id plus an encrypted API key and webhook secret; the server setting is `AUTOREV_URL`.
+  - Tests mock autorev with `respx` (`tests/test_payments.py`); never call a running autorev or a gateway
+    from tests. Locally, the order-status poll activates a checkout when autorev's webhooks can't reach you.
+  - Android sells plans through Google Play Billing (`studio/endusers/google_play.py`, `payments.play`, section 9
+    of PAYMENTS_PLAN): purchase tokens are always re-read from the Play Developer API, never trusted, and a
+    Razorpay payment made through Play's billing choice screen is reported to Google
+    (`play_external_transactions`). Tests mock Google with `respx` (`tests/test_google_play.py`).
+  - Webhooks are applied once per `delivery_id` and may arrive late or twice: check the subscription's
+    current state before changing it, and keep credit grants on the ledger's idempotent keys.

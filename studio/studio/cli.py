@@ -59,6 +59,23 @@ def cmd_worker(args) -> None:
     asyncio.run(run())
 
 
+def cmd_payments_reconcile(args) -> None:
+    from dataclasses import asdict
+
+    from studio.main import build_state, close_state
+
+    async def run():
+        state = await build_state(_settings())
+        try:
+            result = await state.payments.reconcile()
+        finally:
+            await close_state(state)
+        for k, v in asdict(result).items():
+            print(f"{k:24} {v}")
+
+    asyncio.run(run())
+
+
 def cmd_health(args) -> None:
     """Exit 0 if a worker process on this host has a fresh heartbeat."""
     from sqlalchemy import text
@@ -248,6 +265,11 @@ def main(argv: list[str] | None = None) -> None:
     rp.add_argument("--email", required=True)
     rp.add_argument("--password", help="prompted when omitted")
     rp.set_defaults(fn=cmd_reset_password)
+
+    pay = sub.add_parser("payments").add_subparsers(dest="payments_cmd", required=True)
+    pay.add_parser(
+        "reconcile", help="ask autorev about pending checkouts and due renewals, and apply its answers"
+    ).set_defaults(fn=cmd_payments_reconcile)
 
     t = sub.add_parser("tokens").add_subparsers(dest="tokens_cmd", required=True)
     tc = t.add_parser("create", help="create an API token for a user and print it")
