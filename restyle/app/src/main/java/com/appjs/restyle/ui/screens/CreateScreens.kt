@@ -89,7 +89,7 @@ import com.appjs.restyle.ui.components.PrimaryButton
 import com.appjs.restyle.ui.components.RoundButton
 import com.appjs.restyle.ui.components.SecondaryButton
 import com.appjs.restyle.ui.components.StyleCover
-import com.appjs.restyle.ui.components.StyleSplit
+import com.appjs.restyle.ui.components.StylePreview
 import com.appjs.restyle.ui.theme.RColors
 import com.appjs.restyle.ui.theme.RIcons
 import kotlin.math.roundToInt
@@ -129,25 +129,21 @@ fun UploadScreen(
             // ---- the photo, or where to get one
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 val photo = vm.photo
-                if (photo == null) {
-                    val sheetShape = RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
-                    StyleSplit(
-                        t,
-                        Modifier.fillMaxSize().clip(sheetShape),
-                        over = {
-                            AddPhoto(
-                                openCamera,
-                                openGallery,
-                                Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(sheetShape).background(PhotoShade).padding(top = 64.dp, start = 20.dp, end = 20.dp, bottom = 20.dp),
-                            )
-                        },
-                    ) {
+                if (photo == null && t.coverUrl != null) {
+                    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))) {
+                        StylePreview(t, Modifier.fillMaxSize())
                         AddPhoto(
                             openCamera,
                             openGallery,
-                            Modifier.fillMaxSize().statusBarsPadding().padding(top = 60.dp, start = 20.dp, end = 20.dp, bottom = 4.dp).dashedBorder().padding(20.dp),
+                            Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(PhotoShade).padding(top = 64.dp, start = 20.dp, end = 20.dp, bottom = 20.dp),
                         )
                     }
+                } else if (photo == null) {
+                    AddPhoto(
+                        openCamera,
+                        openGallery,
+                        Modifier.fillMaxSize().statusBarsPadding().padding(top = 60.dp, start = 20.dp, end = 20.dp, bottom = 4.dp).dashedBorder().padding(20.dp),
+                    )
                 } else {
                     Image(
                         remember(photo) { photo.asImageBitmap() },
@@ -161,7 +157,7 @@ fun UploadScreen(
                     Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    RoundButton(RIcons.ArrowBack, "Back to styles", onBack, onPhoto = photo != null || t.beforeUrl != null)
+                    RoundButton(RIcons.ArrowBack, "Back to styles", onBack, onPhoto = photo != null || t.coverUrl != null)
                     if (photo != null) {
                         Surface(
                             onClick = vm::clearPhoto,

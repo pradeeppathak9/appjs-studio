@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -288,28 +289,35 @@ private fun rememberCover(url: String?): ImageBitmap? {
 }
 
 /**
- * The style's before photo and cover as a split, with [over] on top. A style without a before photo
- * shows [otherwise], and so does any style until both pictures have loaded.
+ * What the style does to a photo: its before photo and cover as a split, or the cover alone for a style
+ * without a before photo and until both pictures have loaded.
  */
 @Composable
-fun StyleSplit(
-    t: StyleTemplate,
-    modifier: Modifier = Modifier,
-    over: @Composable () -> Unit = {},
-    otherwise: @Composable () -> Unit = { StyleCover(t, modifier) },
-) {
-    val before = if (t.coverUrl == null) null else rememberCover(t.beforeUrl)
-    val after = if (t.beforeUrl == null) null else rememberCover(t.coverUrl)
-    if (before == null || after == null) {
-        otherwise()
-    } else {
-        BeforeAfter(
-            remember(before) { BitmapPainter(before) },
-            remember(after) { BitmapPainter(after) },
-            split = 0.5f,
-            modifier = modifier,
-            description = "A photo, half of it in ${t.name}",
-        )
-        over()
+fun StylePreview(t: StyleTemplate, modifier: Modifier = Modifier) {
+    val before = rememberCover(t.beforeUrl)
+    val after = rememberCover(t.coverUrl)
+    Box(modifier.background(t.color)) {
+        when {
+            after == null -> Unit
+            before == null -> Image(after, t.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = SplitAlignment)
+            t.samePose -> BeforeAfter(
+                remember(before) { BitmapPainter(before) },
+                remember(after) { BitmapPainter(after) },
+                split = 0.5f,
+                modifier = Modifier.fillMaxSize(),
+                description = "A photo, half of it in ${t.name}",
+            )
+            else -> SideBySide(before, after, "A photo, and the same photo in ${t.name}")
+        }
+    }
+}
+
+/** The two pictures next to each other, each whole: for a style that changes the pose or the scene. */
+@Composable
+private fun SideBySide(before: ImageBitmap, after: ImageBitmap, description: String) {
+    Row(Modifier.fillMaxSize()) {
+        Image(before, null, Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Crop, alignment = SplitAlignment)
+        Box(Modifier.width(3.dp).fillMaxHeight().background(RColors.Brand))
+        Image(after, description, Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Crop, alignment = SplitAlignment)
     }
 }
