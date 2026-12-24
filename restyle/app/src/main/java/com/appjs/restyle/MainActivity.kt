@@ -39,8 +39,8 @@ import com.razorpay.PaymentResultWithDataListener
 class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
         setContent { RestyleTheme { RestyleApp() } }
@@ -187,10 +187,6 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
             UploadScreen(
                 vm,
                 onBack = { if (!nav.popBackStack()) nav.toHome() },
-                onChangeStyle = {
-                    homeTab = HomeTab.Templates
-                    if (!nav.popBackStack(Routes.Home, inclusive = false)) nav.toHome()
-                },
                 onGetCredits = { nav.navigate(Routes.subscribe(vm.templateId)) },
                 onGenerated = {
                     nav.navigate(Routes.Result) { popUpTo(Routes.Home) }
@@ -208,10 +204,6 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
                 onTryStyle = { id ->
                     vm.restyleCurrent(id)
                     nav.navigate(Routes.Upload) { popUpTo(Routes.Home) }
-                },
-                onSeeAll = {
-                    homeTab = HomeTab.Templates
-                    if (!nav.popBackStack(Routes.Home, inclusive = false)) nav.toHome()
                 },
             )
         }

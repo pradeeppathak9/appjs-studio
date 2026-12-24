@@ -93,7 +93,7 @@ fun SubscriptionPrompt(vm: AppViewModel, onSubscribe: (Plan) -> Unit) {
     ModalBottomSheet(
         onDismissRequest = vm::dismissSubscriptionPrompt,
         sheetState = sheet,
-        containerColor = Color.White,
+        containerColor = RColors.Surface,
     ) {
         Column(
             Modifier
@@ -117,7 +117,7 @@ fun SubscriptionPrompt(vm: AppViewModel, onSubscribe: (Plan) -> Unit) {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .background(RColors.Field, RoundedCornerShape(14.dp))
+                        .background(RColors.Background, RoundedCornerShape(18.dp))
                         .padding(4.dp)
                         .selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -128,7 +128,7 @@ fun SubscriptionPrompt(vm: AppViewModel, onSubscribe: (Plan) -> Unit) {
                             Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (on) Color.White else Color.Transparent)
+                                .background(if (on) RColors.Selected else Color.Transparent)
                                 .selectable(selected = on, role = Role.RadioButton, onClick = {
                                     period = p
                                     vm.clearError()
@@ -157,13 +157,13 @@ fun SubscriptionPrompt(vm: AppViewModel, onSubscribe: (Plan) -> Unit) {
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(p.title, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                            p.badge?.let { Pill(it, RColors.Ink, Color.White, height = 22.dp, fontSize = 11) }
+                            p.badge?.let { Pill(it, RColors.Brand, RColors.OnBrand, height = 22.dp, fontSize = 11) }
                         }
                         Text(p.price, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         Text("/${p.period}", fontSize = 13.sp, color = RColors.Muted)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(RIcons.Sparkles, null, tint = RColors.Muted, modifier = Modifier.size(13.dp))
+                        Icon(RIcons.Bolt, null, tint = RColors.Muted, modifier = Modifier.size(13.dp))
                         Text("${p.creditsPerMonth} credits every month", fontSize = 13.sp, color = RColors.Muted)
                     }
                     if (trial) {
@@ -180,7 +180,7 @@ fun SubscriptionPrompt(vm: AppViewModel, onSubscribe: (Plan) -> Unit) {
                     color = RColors.Ink2,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(RColors.BrandTint, RoundedCornerShape(14.dp))
+                        .background(RColors.BrandTint, RoundedCornerShape(18.dp))
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                 )
             }

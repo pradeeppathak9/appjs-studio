@@ -3,15 +3,20 @@ package com.appjs.restyle.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -28,22 +33,33 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.appjs.restyle.R
 import com.appjs.restyle.data.Covers
 import com.appjs.restyle.data.StyleTemplate
+import com.appjs.restyle.data.creditsLabel
 import com.appjs.restyle.ui.theme.RColors
 import com.appjs.restyle.ui.theme.RIcons
 
-private val ButtonShape = RoundedCornerShape(14.dp)
+private val ButtonShape = RoundedCornerShape(50)
 
 @Composable
 fun PrimaryButton(
@@ -60,14 +76,14 @@ fun PrimaryButton(
         shape = ButtonShape,
         colors = ButtonDefaults.buttonColors(
             containerColor = RColors.Brand,
-            contentColor = Color.White,
-            disabledContainerColor = if (loading) RColors.Brand else RColors.Disabled,
-            disabledContentColor = if (loading) Color.White else RColors.Muted,
+            contentColor = RColors.OnBrand,
+            disabledContainerColor = if (loading) RColors.Brand else RColors.Raised,
+            disabledContentColor = if (loading) RColors.OnBrand else RColors.Muted,
         ),
         modifier = modifier.fillMaxWidth().height(56.dp),
     ) {
         if (loading) {
-            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+            CircularProgressIndicator(color = RColors.OnBrand, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
         } else {
             ButtonContent(text, icon)
         }
@@ -85,7 +101,7 @@ fun SecondaryButton(
     OutlinedButton(
         onClick = onClick,
         shape = ButtonShape,
-        border = BorderStroke(1.dp, RColors.Border),
+        border = BorderStroke(1.dp, RColors.BorderStrong),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = RColors.Ink),
         modifier = modifier.height(height),
     ) { ButtonContent(text, icon) }
@@ -97,7 +113,7 @@ private fun RowScope.ButtonContent(text: String, icon: ImageVector?) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
     }
-    Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+    Text(text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
 }
 
 @Composable
@@ -130,25 +146,99 @@ fun Pill(
     }
 }
 
+/** A round 44dp button: on a photo ([onPhoto], see-through black) or on the background. */
+@Composable
+fun RoundButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
+    onPhoto: Boolean = false,
+    enabled: Boolean = true,
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        color = if (onPhoto) RColors.Scrim else RColors.Raised,
+        contentColor = RColors.Ink,
+        modifier = modifier.size(size).semantics { contentDescription = label },
+    ) {
+        Box(contentAlignment = Alignment.Center) { Icon(icon, null, modifier = Modifier.size(22.dp)) }
+    }
+}
+
+/** The balance; opens the plans. */
 @Composable
 fun CreditsChip(credits: Int, modifier: Modifier = Modifier, onClick: () -> Unit = {}) {
     Surface(
         onClick = onClick,
-        color = RColors.BrandTint,
-        contentColor = RColors.BrandDark,
+        color = RColors.Surface,
+        contentColor = RColors.Ink,
+        border = BorderStroke(1.dp, RColors.Border),
         shape = RoundedCornerShape(50),
-        modifier = modifier.height(36.dp),
+        modifier = modifier.height(44.dp).semantics { contentDescription = "${creditsLabel(credits)}, get more" },
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier = Modifier.padding(horizontal = 14.dp),
         ) {
-            Icon(RIcons.Sparkle, null, modifier = Modifier.size(16.dp))
-            Text(if (credits == 1) "1 credit" else "$credits credits", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = RColors.BrandDark)
+            Icon(RIcons.Bolt, null, tint = RColors.Brand, modifier = Modifier.size(16.dp))
+            Text("$credits", fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
+
+/** The app icon, drawn small next to the name. */
+@Composable
+fun AppMark(size: Dp, modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(size).clip(RoundedCornerShape(size * 0.27f)).background(RColors.Brand),
+        contentAlignment = Alignment.Center,
+    ) {
+        // the icon's artwork is 108 wide, of which launchers show the middle 72
+        Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.requiredSize(size * 1.5f))
+    }
+}
+
+/**
+ * One picture before and after, split at [split] (0 = all after, 1 = all before) with a line between.
+ * Both pictures fill the same box.
+ */
+@Composable
+fun BeforeAfter(before: Painter, after: Painter, split: Float, modifier: Modifier = Modifier, description: String? = null) {
+    Box(modifier.clipToBounds()) {
+        Image(before, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = SplitAlignment)
+        Image(
+            after,
+            description,
+            Modifier.fillMaxSize().drawWithContent {
+                clipRect(left = size.width * split) { this@drawWithContent.drawContent() }
+            },
+            contentScale = ContentScale.Crop,
+            alignment = SplitAlignment,
+        )
+        Canvas(Modifier.fillMaxSize()) {
+            val x = size.width * split
+            drawLine(RColors.Brand, Offset(x, 0f), Offset(x, size.height), strokeWidth = 3.dp.toPx())
+        }
+    }
+}
+
+/** Keeps faces in view when the box is wider than the picture. */
+private val SplitAlignment = BiasAlignment(0f, -0.4f)
+
+/** The example photo that ships with the app and what the Ghibli style made of it. */
+@Composable
+fun SampleBeforeAfter(modifier: Modifier = Modifier) = BeforeAfter(
+    painterResource(R.drawable.sample_before),
+    painterResource(R.drawable.sample_after),
+    split = 0.5f,
+    modifier = modifier,
+    description = "A portrait photo, half of it in Ghibli Style",
+)
 
 /** The sun-and-hills illustration used on the Anime Watercolor cards. */
 @Composable

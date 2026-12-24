@@ -27,7 +27,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -55,7 +54,7 @@ fun UpiPicker(apps: List<UpiApp>, amount: String, terms: String, onPay: (UpiApp)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color.White,
+        containerColor = RColors.Surface,
     ) {
         Column(
             Modifier
@@ -101,7 +100,7 @@ private fun AppRow(app: UpiApp, recommended: Boolean, onClick: () -> Unit) {
     ) {
         icon?.let { Image(it, null, Modifier.size(36.dp).clip(RoundedCornerShape(9.dp))) }
         Text(app.label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        if (recommended) Pill("Recommended", RColors.Brand, Color.White, height = 24.dp, fontSize = 11)
+        if (recommended) Pill("Recommended", RColors.Brand, RColors.OnBrand, height = 24.dp, fontSize = 11)
     }
 }
 
