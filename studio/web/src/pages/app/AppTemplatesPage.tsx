@@ -2,6 +2,7 @@ import {
   ActionIcon,
   Alert,
   Badge,
+  Box,
   Button,
   Card,
   Center,
@@ -47,7 +48,7 @@ import { keys, useAppTemplates, useManageTemplates, useMyApps } from "../../api/
 import type { TemplateFull } from "../../api/types";
 import { useCurrentApp } from "../../auth/appContext";
 import { canEdit } from "../../auth/roles";
-import { TemplateStatusBadge } from "../../components/common";
+import { RequiresBadge, TemplateStatusBadge } from "../../components/common";
 import { CoverImage, TemplateCard } from "../../components/TemplateCard";
 import { AppAvatar, EmptyState } from "../../components/ui";
 import { age } from "../../lib/format";
@@ -286,6 +287,9 @@ function GridView({ list, a, drag }: { list: TemplateFull[]; a: Actions; drag: R
               <Badge pos="absolute" top={8} left={8} color="dark" variant="filled" size="sm" className="tabular">
                 #{i + 1}
               </Badge>
+              <Box pos="absolute" top={8} right={8}>
+                <RequiresBadge requires={t.requires} />
+              </Box>
             </Card.Section>
             <Group justify="space-between" mt="sm" wrap="nowrap" gap="xs">
               <Text fw={600} truncate c={draft ? "dimmed" : undefined}>
@@ -367,7 +371,10 @@ function TableView({ list, a, drag }: { list: TemplateFull[]; a: Actions; drag: 
                   </Text>
                 </Table.Td>
                 <Table.Td>
-                  <TemplateStatusBadge status={t.status} />
+                  <Group gap={4} wrap="nowrap">
+                    <RequiresBadge requires={t.requires} />
+                    <TemplateStatusBadge status={t.status} />
+                  </Group>
                 </Table.Td>
                 <Table.Td className="tabular">v{t.current_version}</Table.Td>
                 <Table.Td>

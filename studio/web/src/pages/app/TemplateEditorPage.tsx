@@ -53,7 +53,7 @@ import { api, ApiError, errorMessage, postForm, unwrap } from "../../api/client"
 import { keys, useModelPrices, useProviders, useTemplate } from "../../api/queries";
 import { formatUsd, runCost } from "../../lib/cost";
 import type { TemplateFull, TemplatePublic, TemplateStatus, TemplateVersion, UploadOut } from "../../api/types";
-import { TemplateStatusBadge } from "../../components/common";
+import { RequiresBadge, TemplateStatusBadge } from "../../components/common";
 import { IMAGE_TYPES, MAX_IMAGE_BYTES } from "../../lib/images";
 import { JobDetail } from "../../components/JobDetail";
 import { RunTemplateForm } from "../../components/RunTemplateForm";
@@ -475,6 +475,7 @@ function EditorForm({
     cover_url: v.cover_upload ? `/v1/apps/${app.id}/uploads/${v.cover_upload}` : null,
     before_url: v.cover_upload && v.before_upload ? `/v1/apps/${app.id}/uploads/${v.before_upload}` : null,
     credit_cost: Number(v.credit_cost) || 0,
+    requires: [], // the server works it out on save
   };
 
   return (
@@ -944,6 +945,7 @@ export function TemplateEditorPage() {
             {t.title}
           </Title>
           <TemplateStatusBadge status={t.status} />
+          <RequiresBadge requires={t.requires} />
           <Text c="dimmed" size="sm" ff="monospace">
             {t.slug} · v{t.current_version}
           </Text>

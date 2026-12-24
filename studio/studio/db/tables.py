@@ -113,6 +113,8 @@ class JobInput(Base):
     id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
     job_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), ForeignKey("jobs.id", ondelete="CASCADE"))
     slot: Mapped[str] = mapped_column(String(64))
+    # the order the model gets the images in (created_at is the same for all images of a job)
+    position: Mapped[int] = mapped_column(Integer, server_default="0")
     role: Mapped[str] = mapped_column(String(16))
     path: Mapped[str] = mapped_column(Text)
     mime_type: Mapped[str] = mapped_column(String(64))

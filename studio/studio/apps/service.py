@@ -233,6 +233,7 @@ class AppPrincipal:
     key_id: UUID
     device_id: str | None
     user: AppUser | None = None  # the signed-in end user, when the call carries their bearer token
+    features: frozenset[str] = frozenset()  # what this app version can do (studio/templates/features.py)
 
 
 @dataclass

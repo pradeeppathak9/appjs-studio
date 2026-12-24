@@ -108,7 +108,11 @@ class PgJobRepository:
         out: dict[UUID, list[JobInput]] = defaultdict(list)
         if job_ids:
             async with self.sessions() as s:
-                q = select(JobInput).where(JobInput.job_id.in_(job_ids)).order_by(JobInput.created_at)
+                q = (
+                    select(JobInput)
+                    .where(JobInput.job_id.in_(job_ids))
+                    .order_by(JobInput.position, JobInput.created_at)
+                )
                 for i in await s.scalars(q):
                     out[i.job_id].append(i)
         return out
