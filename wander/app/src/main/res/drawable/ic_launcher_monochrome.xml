@@ -1,0 +1,8 @@
+<!-- Themed icons (Android 13+) tint this: the stone in one colour with the W cut out of it -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#B3FFFFFF" android:pathData="M34,49.5a20,20 0,0 1,40 0z" />
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M34,53h40v29h-40zM41,59h6l3,13 2.6,-13h3l2.6,13 3,-13h6l-5.8,20h-5.4l-2,-9 -2,9h-5.4z" />
+</vector>

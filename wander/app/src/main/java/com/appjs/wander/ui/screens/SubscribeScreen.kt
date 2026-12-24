@@ -1,0 +1,477 @@
+package com.appjs.wander.ui.screens
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.appjs.wander.AppViewModel
+import com.appjs.wander.data.Plan
+import com.appjs.wander.data.StyleTemplate
+import com.appjs.wander.data.Templates
+import com.appjs.wander.data.creditsLabel
+import com.appjs.wander.ui.components.Pill
+import com.appjs.wander.ui.components.PrimaryButton
+import com.appjs.wander.ui.components.RoundButton
+import com.appjs.wander.ui.components.StyleCover
+import com.appjs.wander.ui.theme.FootShape
+import com.appjs.wander.ui.theme.WColors
+import com.appjs.wander.ui.theme.WIcons
+
+/**
+ * Shown when the user taps a style they can't afford (or asks for credits).
+ * [forTemplate] is the style that sent them here, if any. [payNow]: they already tapped Start trial or
+ * Subscribe for [planSlug], so a UPI build opens the list of UPI apps right away (once it has the mobile
+ * number Razorpay needs, which is typed above the button).
+ */
+@Composable
+fun SubscribeScreen(
+    vm: AppViewModel,
+    forTemplate: StyleTemplate?,
+    planSlug: String? = null,
+    payNow: Boolean = false,
+    onClose: () -> Unit,
+    onSubscribed: () -> Unit,
+) {
+    val context = LocalContext.current
+    var selectedSlug by rememberSaveable { mutableStateOf(planSlug) }
+    val selected: Plan? = vm.plans.firstOrNull { it.slug == selectedSlug }
+        ?: vm.plans.firstOrNull { it.badge != null } ?: vm.plans.firstOrNull()
+    val canBuy = vm.paymentsEnabled && !vm.hasRenewingPlan
+    var pickingUpiApp by rememberSaveable { mutableStateOf(false) }
+    var payNowDone by rememberSaveable { mutableStateOf(false) }
+    // UPI build: pick the UPI app that takes the payment
+    fun showUpiApps() {
+        vm.clearNotice()
+        vm.checkUpi()
+        pickingUpiApp = true
+    }
+    val suggestNumber = rememberNumberHint { number ->
+        vm.onPayerPhoneChange(number)
+        if (vm.payerDetailsReady()) showUpiApps()
+    }
+    fun pickUpiApp() {
+        when {
+            vm.paying -> Unit
+            vm.payerDetailsReady() -> showUpiApps()
+            vm.needPhone && vm.payerPhone.isEmpty() -> suggestNumber()
+        }
+    }
+    LaunchedEffect(Unit) {
+        vm.clearError()
+        vm.clearNotice()
+        if (payNow && !payNowDone && vm.upiDirect && canBuy) pickUpiApp()
+        payNowDone = true
+    }
+    if (vm.upiDirect) {
+        LifecycleResumeEffect(Unit) {
+            vm.checkUpi()
+            onPauseOrDispose {}
+        }
+    }
+
+    val trial = selected != null && vm.paymentsEnabled && vm.startsTrial(selected)
+    Column(
+        Modifier.fillMaxSize().background(WColors.Background).navigationBarsPadding().imePadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.fillMaxWidth().height(220.dp)) {
+                CoverStrip(forTemplate)
+                RoundButton(
+                    WIcons.Close, "Close", onClose,
+                    Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+            }
+            Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 20.dp)) {
+                Text(
+                    if (trial) "${selected.trialDays} days of Wander AI for ${selected.trialPrice}" else "Get credits to travel",
+                    style = MaterialTheme.typography.displaySmall,
+                )
+                if (!trial || forTemplate != null) Text(
+                    if (forTemplate != null) {
+                        "${forTemplate.name} uses ${creditsLabel(forTemplate.credits)} per image. " +
+                            "You have ${creditsLabel(vm.credits)}."
+                    } else {
+                        "You have ${creditsLabel(vm.credits)}. Subscribe to get fresh credits every month."
+                    },
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = WColors.Muted,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+
+                Column(Modifier.padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (selected != null) Benefit(creditsBenefit(selected, trial, forTemplate))
+                    Benefit("Any of the ${Templates.all.size} places and keepsakes")
+                    Benefit("Cancel anytime from your profile")
+                }
+
+                if (vm.plans.isEmpty()) {
+                    Text("No plans are on offer right now.", fontSize = 14.sp, color = WColors.Muted, modifier = Modifier.padding(top = 20.dp))
+                }
+                // With one plan there is nothing to choose
+                if (vm.plans.size > 1) Column(
+                    Modifier.padding(top = 20.dp).selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    vm.plans.forEach { p -> PlanCard(p, selected = p == selected, onSelect = { selectedSlug = p.slug }) }
+                }
+                if (selected != null && (trial || vm.plans.size == 1)) PriceTable(selected, trial, Modifier.padding(top = 20.dp))
+
+                if (canBuy && selected != null && vm.showPayDetails) {
+                    PayDetails(vm, Modifier.padding(top = 24.dp))
+                }
+            }
+        }
+
+        Column(Modifier.widthIn(max = 560.dp).padding(horizontal = 24.dp).padding(top = 12.dp, bottom = 16.dp)) {
+            vm.notice?.let {
+                Text(
+                    it,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                    color = WColors.Ink2,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp)
+                        .background(WColors.BrandTint, FootShape)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                )
+            }
+
+            vm.error?.let {
+                Text(
+                    it,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                    color = WColors.Error,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                )
+            }
+            if (vm.planName != null) {
+                Text(
+                    if (vm.paymentsEnabled && vm.hasRenewingPlan) {
+                        "You're on the ${vm.planName} plan. Manage it from your profile."
+                    } else {
+                        "You're on the ${vm.planName} plan."
+                    },
+                    fontSize = 12.sp,
+                    color = WColors.Muted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                )
+            }
+            if (canBuy && selected != null && vm.upiDirect && (vm.needEmail || vm.needPhone)) {
+                PayerFields(vm)
+                Spacer(Modifier.height(12.dp))
+            }
+            if (!(vm.paymentsEnabled && vm.hasRenewingPlan)) {
+                PrimaryButton(
+                    text = when {
+                        !vm.paymentsEnabled -> "Coming soon"
+                        selected == null -> "Subscribe"
+                        vm.startsTrial(selected) -> TrialText.label(selected)
+                        else -> "Subscribe · ${selected.price}/${selected.period}"
+                    },
+                    onClick = {
+                        val activity = context.findActivity()
+                        when {
+                            selected == null || activity == null -> Unit
+                            vm.upiDirect -> pickUpiApp()
+                            else -> vm.subscribe(activity, selected, onDone = onSubscribed)
+                        }
+                    },
+                    enabled = selected != null && vm.paymentsEnabled,
+                    loading = vm.paying,
+                )
+                if (selected != null && vm.paymentsEnabled && vm.startsTrial(selected)) {
+                    Text(
+                        TrialText.note(selected),
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        color = WColors.Muted,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    )
+                }
+            }
+            Text(
+                if (vm.playEnabled) {
+                    "Paid through Google Play. Renews automatically; cancel anytime from your profile."
+                } else if (vm.upiDirect) {
+                    "Paid by UPI Autopay through Razorpay. Renews automatically; cancel anytime from your profile."
+                } else {
+                    "Paid plans are coming soon to the app."
+                },
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                color = WColors.Muted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            )
+        }
+    }
+
+    if (pickingUpiApp && selected != null) {
+        UpiPicker(
+            apps = vm.upiApps,
+            amount = if (trial) selected.trialPrice else selected.price,
+            terms = if (trial) TrialText.note(selected) else "Renews every ${selected.period}. Cancel anytime from your profile.",
+            onPay = { app ->
+                pickingUpiApp = false
+                context.findActivity()?.let { vm.subscribe(it, selected, app, onSubscribed) }
+            },
+            onDismiss = { pickingUpiApp = false },
+        )
+    }
+}
+
+@Composable
+private fun PlanCard(plan: Plan, selected: Boolean, onSelect: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(FootShape)
+            .background(if (selected) WColors.BrandTint else WColors.Surface)
+            .border(if (selected) 2.dp else 1.dp, if (selected) WColors.Brand else WColors.Border, FootShape)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        // Radio indicator
+        Box(
+            Modifier
+                .size(22.dp)
+                .border(2.dp, if (selected) WColors.Brand else WColors.BorderStrong, CircleShape)
+                .padding(5.dp)
+                .background(if (selected) WColors.Brand else Color.Transparent, CircleShape),
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(plan.title, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                plan.badge?.let { Pill(it, WColors.Brand, WColors.OnBrand, height = 22.dp, fontSize = 11) }
+            }
+            Text(plan.note, fontSize = 13.sp, color = WColors.Muted)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(plan.price, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("/${plan.period}", fontSize = 12.sp, color = WColors.Muted)
+        }
+    }
+}
+
+/** Four covers side by side, the style that sent the user here first. */
+@Composable
+private fun CoverStrip(first: StyleTemplate?) {
+    val styles = (listOfNotNull(first) + Templates.all).distinctBy { it.id }.filter { it.hasPicture }.take(4)
+    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        styles.forEach { t ->
+            Box(Modifier.weight(1f).fillMaxHeight().background(t.color)) { StyleCover(t, Modifier.fillMaxSize()) }
+        }
+    }
+}
+
+/** "50 credits, enough for 3 images": counted at the price of [forTemplate], else of the dearest style. */
+private fun creditsBenefit(p: Plan, trial: Boolean, forTemplate: StyleTemplate?): String {
+    val credits = if (trial) p.trialCredits else p.creditsPerMonth
+    val price = forTemplate?.credits ?: Templates.all.maxOfOrNull { it.credits } ?: 0
+    val images = if (price > 0) credits / price else 0
+    return creditsLabel(credits) + (if (trial) "" else " every month") +
+        when (images) { 0 -> ""; 1 -> ", enough for 1 image"; else -> ", enough for $images images" }
+}
+
+/** What is charged now and what follows. */
+@Composable
+private fun PriceTable(p: Plan, trial: Boolean, modifier: Modifier = Modifier) {
+    @Composable
+    fun Line(label: String, price: String, strong: Boolean) = Row(
+        Modifier.fillMaxWidth().padding(vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        val weight = if (strong) FontWeight.SemiBold else FontWeight.Normal
+        Text(label, fontSize = 15.sp, fontWeight = weight, color = if (strong) WColors.Ink else WColors.Muted, modifier = Modifier.weight(1f))
+        Text(price, fontSize = 15.sp, fontWeight = weight, color = if (strong) WColors.Brand else WColors.Muted)
+    }
+    Column(modifier.fillMaxWidth().background(WColors.Surface, FootShape).padding(horizontal = 18.dp)) {
+        if (trial) {
+            Line("Today", p.trialPrice, strong = true)
+            Box(Modifier.fillMaxWidth().height(1.dp).background(WColors.Border))
+            Line("After ${p.trialDays} days, ${p.creditsPerMonth} credits a month", "${p.price}/${p.period}", strong = false)
+        } else {
+            Line("${p.title} plan", "${p.price}/${p.period}", strong = true)
+        }
+    }
+}
+
+@Composable
+private fun Benefit(text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(WIcons.Check, null, tint = WColors.Brand, modifier = Modifier.size(20.dp))
+        Text(text, fontSize = 15.sp, lineHeight = 20.sp)
+    }
+}
+
+/** UPI Autopay or card, plus the email / mobile Razorpay needs when the account has none. */
+@Composable
+private fun PayDetails(vm: AppViewModel, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(WColors.Surface, FootShape)
+                .padding(4.dp)
+                .selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            listOf("upi" to "UPI Autopay", "card" to "Card").forEach { (method, label) ->
+                val on = vm.payMethod == method
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (on) WColors.Selected else Color.Transparent)
+                        .selectable(selected = on, role = Role.RadioButton, onClick = { vm.payMethod = method })
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(label, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = if (on) WColors.OnSelected else WColors.Ink) }
+            }
+        }
+        PayerFields(vm)
+    }
+}
+
+/** The email / mobile Razorpay needs when the account has none. */
+@Composable
+private fun PayerFields(vm: AppViewModel) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (vm.needEmail) {
+            PayerField(
+                value = vm.payerEmail,
+                onValueChange = vm::onPayerEmailChange,
+                placeholder = "Email for the receipt",
+                label = "Email",
+                keyboardType = KeyboardType.Email,
+            )
+        }
+        if (vm.needPhone) {
+            PayerField(
+                value = vm.payerPhone,
+                onValueChange = vm::onPayerPhoneChange,
+                placeholder = "10-digit mobile number",
+                label = "Mobile number",
+                keyboardType = KeyboardType.Phone,
+                prefix = vm.countryCode,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PayerField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    label: String,
+    keyboardType: KeyboardType,
+    prefix: String? = null,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .border(1.dp, WColors.Border, FootShape)
+            .padding(1.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        prefix?.let {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .background(WColors.Surface, RoundedCornerShape(topStart = 7.dp, bottomStart = 7.dp))
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(it, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+            Box(Modifier.width(1.dp).fillMaxHeight().background(WColors.Border))
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, color = WColors.Ink),
+            cursorBrush = SolidColor(WColors.Brand),
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 14.dp)
+                .semantics { contentDescription = label },
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) Text(placeholder, fontSize = 16.sp, color = WColors.Muted)
+                    inner()
+                }
+            },
+        )
+    }
+}
+
+/** The Activity behind a Compose context: Razorpay Checkout opens over it. */
+internal fun Context.findActivity(): Activity? {
+    var c: Context? = this
+    while (c is ContextWrapper) {
+        if (c is Activity) return c
+        c = c.baseContext
+    }
+    return null
+}
