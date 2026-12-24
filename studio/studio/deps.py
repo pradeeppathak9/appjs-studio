@@ -23,6 +23,7 @@ from studio.jobs.webhooks import WebhookSender
 from studio.jobs.worker import Worker
 from studio.providers.registry import ProviderRegistry
 from studio.storage.base import AssetStore
+from studio.templates.features import parse_features
 from studio.templates.service import TemplateService
 
 SESSION_COOKIE = "studio_session"
@@ -170,7 +171,8 @@ class AppDisabled(ServiceError):
 
 class AppKeyDep:
     """`Depends(app_key)`: the caller is an app (e.g. Android), identified by `X-App-Key: cak_...`.
-    `X-Device-Id` (optional, opaque, per install) is recorded on jobs and used for per-device limits."""
+    `X-Device-Id` (optional, opaque, per install) is recorded on jobs and used for per-device limits.
+    `X-App-Features` (optional) says which kinds of template this app version can run."""
 
     async def __call__(self, request: Request, state: AppState = Depends(get_state)) -> AppPrincipal:
         raw = request.headers.get("x-app-key", "").strip()
@@ -183,7 +185,8 @@ class AppKeyDep:
         device = request.headers.get("x-device-id")
         if device is not None and not DEVICE_ID_RE.match(device):
             raise ServiceError("X-Device-Id: 1-128 characters of letters, digits and . _ : -", "x-device-id")
-        return AppPrincipal(app, key.id, device)
+        features = parse_features(request.headers.get("x-app-features"))
+        return AppPrincipal(app, key.id, device, features=features)
 
 
 app_key = AppKeyDep()

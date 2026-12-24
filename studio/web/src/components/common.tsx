@@ -40,6 +40,24 @@ export function TemplateStatusBadge({ status }: { status: TemplateStatus }) {
   );
 }
 
+const FEATURE_LABEL: Record<string, string> = {
+  inputs: "asks for more than one photo, or a photo slot not named \"photo\"",
+  video_output: "makes a video",
+};
+
+/** Shown on templates that only apps declaring these features (`X-App-Features`) can list and run. */
+export function RequiresBadge({ requires }: { requires: string[] }) {
+  if (!requires.length) return null;
+  const why = requires.map((r) => FEATURE_LABEL[r] ?? `needs ${r}`).join(" and ");
+  return (
+    <Tooltip label={`This template ${why}. App versions that don't support that won't show it.`} multiline w={260}>
+      <Badge color="orange" variant="filled" tt="none" data-testid="template-requires">
+        Hidden in older apps
+      </Badge>
+    </Tooltip>
+  );
+}
+
 /** A value with a copy button: tokens, temporary passwords, curl commands. */
 export function CopyBlock({ value, label, testId }: { value: string; label?: string; testId?: string }) {
   return (

@@ -1054,7 +1054,7 @@
      "app dashboard"
     ],
     "summary": "Preview Catalog",
-    "description": "Exactly what the app's clients receive from GET /v1/app/templates.",
+    "description": "What an app that supports every kind of template receives from GET /v1/app/templates.",
     "operationId": "preview_catalog_v1_apps__app_id__catalog_get",
     "parameters": [
      {
@@ -3977,7 +3977,7 @@
      "app clients"
     ],
     "summary": "App Templates",
-    "description": "The app's active templates, in the order set in its dashboard.",
+    "description": "The app's active templates, in the order set in its dashboard. Templates that need something\nthis app version hasn't declared in `X-App-Features` are left out.",
     "operationId": "app_templates_v1_app_templates_get",
     "responses": {
      "200": {
@@ -4112,7 +4112,7 @@
      "app clients"
     ],
     "summary": "App Run Template",
-    "description": "Run a template with the user's photo. A signed-in user pays its `credit_cost` (402\n`insufficient_credits` when short; refunded if the job fails) and gets the new balance as\n`credits`. Without a signed-in user only free templates run (401 otherwise).",
+    "description": "Run a template with the user's photo. A signed-in user pays its `credit_cost` (402\n`insufficient_credits` when short; refunded if the job fails) and gets the new balance as\n`credits`. Without a signed-in user only free templates run (401 otherwise). A template this app\nversion can't handle (see `X-App-Features`) is refused with 409 `app_update_required`, uncharged.",
     "operationId": "app_run_template_v1_app_templates__ref__generations_post",
     "parameters": [
      {
@@ -10108,6 +10108,14 @@
       ],
       "title": "Before Url"
      },
+     "requires": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Requires",
+      "description": "app features it needs beyond one photo in and an image out: `inputs`, `video_output`"
+     },
      "created_at": {
       "type": "string",
       "format": "date-time",
@@ -10147,6 +10155,7 @@
      "position",
      "current_version",
      "credit_cost",
+     "requires",
      "created_at",
      "updated_at",
      "current"
@@ -10294,6 +10303,14 @@
       "type": "integer",
       "title": "Credit Cost",
       "description": "credits a signed-in user pays per run"
+     },
+     "requires": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Requires",
+      "description": "app features it needs beyond one photo in and an image out: `inputs`, `video_output`"
      }
     },
     "type": "object",
@@ -10309,7 +10326,8 @@
      "model",
      "allowed_models",
      "has_reference_images",
-     "credit_cost"
+     "credit_cost",
+     "requires"
     ],
     "title": "TemplatePublic"
    },
