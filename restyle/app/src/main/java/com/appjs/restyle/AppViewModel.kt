@@ -48,6 +48,7 @@ import com.google.firebase.auth.PhoneAuthCredential
 import com.google.firebase.auth.PhoneAuthProvider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
 import java.io.IOException
 
 /** App state. Accounts, credits, styles and plans come from AppJs Studio (app "restyle-ai"). */
@@ -213,6 +214,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         Covers.fetch = api::cover
+        Covers.dir = File(app.cacheDir, "covers")
         viewModelScope.launch {
             runCatching { api.config() }.onSuccess { config = it }.onFailure { messageFor(it) }
             configLoaded = true
@@ -246,6 +248,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 Templates.all = it
                 catalogError = null
                 if (Templates.byId(templateId) == null) templateId = Templates.trending.id
+                val pictures = it.mapNotNull { t -> t.coverUrl } + it.mapNotNull { t -> t.beforeUrl }
+                viewModelScope.launch { Covers.prefetch(pictures) }
             }
             .onFailure {
                 handleBackground(it)

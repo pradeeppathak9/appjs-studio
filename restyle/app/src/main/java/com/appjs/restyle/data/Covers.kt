@@ -4,34 +4,102 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Style cover pictures and before photos (`cover_url` and `before_url` from GET /v1/app/templates), kept in memory once loaded. The
- * view model sets [fetch] to the API client's download, which sends the app key the cover route needs.
- * The `?v=` in each url changes when the cover does, so a cached picture never goes stale.
+ * Style cover pictures and before photos (`cover_url` and `before_url` from GET /v1/app/templates), kept
+ * on disk and, while in use, in memory. The view model sets [fetch] to the API client's download, which
+ * sends the app key those routes need, and [dir] to a folder in the app's cache. The `?v=` in each url
+ * changes when the picture does, so a kept picture never goes stale.
  */
 object Covers {
     var fetch: (suspend (String) -> ByteArray)? = null
+    var dir: File? = null
 
-    private val cache = LruCache<String, ImageBitmap>(64)
+    private val memoryBytes = minOf(Runtime.getRuntime().maxMemory() / 5, 64L * 1024 * 1024).toInt()
+    private val cache = object : LruCache<String, ImageBitmap>(memoryBytes) {
+        override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+    }
+
+    /** One per url, so a picture that is being fetched ahead isn't downloaded a second time. */
+    private val downloads = ConcurrentHashMap<String, Mutex>()
 
     fun cached(url: String): ImageBitmap? = cache.get(url)
 
-    /** The cover at [url], or null if it can't be loaded now (the card keeps its colour instead). */
+    /** The picture at [url], or null if it can't be loaded now (the card keeps its colour instead). */
     suspend fun load(url: String): ImageBitmap? {
         cache.get(url)?.let { return it }
-        val download = fetch ?: return null
-        val image = runCatching {
-            val bytes = download(url)
-            withContext(Dispatchers.Default) {
-                // Covers are larger than any card; half size is plenty and saves memory.
-                val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
-            }
-        }.getOrNull() ?: return null
+        val image = bytes(url)?.let { withContext(Dispatchers.Default) { decode(it) } } ?: return null
         cache.put(url, image)
         return image
     }
+
+    /** Bring every picture in [urls] onto the phone, so that opening a style doesn't wait for the network. */
+    suspend fun prefetch(urls: List<String>) {
+        val folder = dir ?: return
+        withContext(Dispatchers.IO) {
+            val current = urls.map(::fileName).toSet()
+            folder.listFiles()?.forEach { if (it.name !in current) it.delete() }
+        }
+        val few = Semaphore(3)
+        coroutineScope {
+            urls.distinct().forEach { url -> launch { few.withPermit { if (!onDisk(url)) bytes(url) } } }
+        }
+    }
+
+    private suspend fun onDisk(url: String) = withContext(Dispatchers.IO) { file(url)?.exists() == true }
+
+    /** The picture's file, from disk or else downloaded and kept there. */
+    private suspend fun bytes(url: String): ByteArray? = downloads.getOrPut(url) { Mutex() }.withLock {
+        withContext(Dispatchers.IO) {
+            val file = file(url)
+            try {
+                if (file?.exists() == true) return@withContext file.readBytes()
+                val data = fetch?.invoke(url) ?: return@withContext null
+                if (file != null) keep(file, data)
+                data
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    /** Written beside the target first, so a half-written file is never read. A full disk is no error. */
+    private fun keep(file: File, data: ByteArray) {
+        runCatching {
+            file.parentFile?.mkdirs()
+            val part = File(file.path + ".part")
+            part.writeBytes(data)
+            part.renameTo(file)
+        }
+    }
+
+    private fun decode(data: ByteArray): ImageBitmap? {
+        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(data, 0, data.size, size)
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = 1
+            while (size.outWidth / inSampleSize > MAX_WIDTH) inSampleSize *= 2
+        }
+        return BitmapFactory.decodeByteArray(data, 0, data.size, opts)?.asImageBitmap()
+    }
+
+    private fun file(url: String) = dir?.let { File(it, fileName(url)) }
+
+    private fun fileName(url: String) = url.replace(Regex("[^A-Za-z0-9.-]+"), "_")
+
+    /** About a phone's width: the picture fills it when a style is opened. */
+    private const val MAX_WIDTH = 1080
 }
