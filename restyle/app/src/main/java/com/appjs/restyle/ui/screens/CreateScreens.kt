@@ -59,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
@@ -151,6 +152,12 @@ fun UploadScreen(
                         contentScale = ContentScale.Crop,
                         alignment = BiasAlignment(0f, -0.4f),
                         modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)),
+                    )
+                }
+                if (photo != null || t.coverUrl != null) {
+                    // The clock and status icons are white, and sit on the picture
+                    Box(
+                        Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(RColors.Scrim, Color.Transparent))).statusBarsPadding().height(24.dp),
                     )
                 }
                 Row(
