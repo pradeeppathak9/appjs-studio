@@ -1,6 +1,6 @@
 # appjs (monorepo)
 
-Two independent services and an Android client in one git repo. Each has its own CLAUDE.md, which Claude loads when working
+Two independent services and their Android clients in one git repo. Each has its own CLAUDE.md, which Claude loads when working
 in that folder: read it before changing the service.
 
 - `infra/`: shared Postgres (database `appjs`, a schema + login role per app), Redis, Caddy.
@@ -10,6 +10,8 @@ in that folder: read it before changing the service.
 - `restyle/`: Restyle, the Android app on Studio. Gradle (`./gradlew assembleDebug`, JDK from Android
   Studio); `local.properties` (gitignored) holds its Studio app key and Google client id. It follows
   `studio/docs/APPS_API.md`: change Studio's API first, then the app.
+- `wander/`: Wander AI, the second Android app on Studio (travel pictures, app `wander-ai`). Started as a copy of `restyle/`; its
+  own look and templates. A fix to sign-in, payments or the API client usually belongs in both.
 - `restyle-web/`: the Restyle web app (React + Vite, `npm run dev` on :5180 proxies /v1 to Studio on
   :8010; key in `.env.local`). Same API contract as the Android app; its Docker image's nginx only
   forwards `/v1/app/*`.
@@ -31,4 +33,4 @@ in that folder: read it before changing the service.
   the `postgres` superuser, and never point tests at `appjs` (studio's make throwaway databases;
   autorev's use `autorev_test`).
 - Secrets live in each service's `.env` (gitignored); read `.env.example` for the keys.
-- Commit messages name the part they touch, e.g. `studio: ...`, `autorev: ...`, `restyle: ...`, `restyle-web: ...`.
+- Commit messages name the part they touch, e.g. `studio: ...`, `autorev: ...`, `restyle: ...`, `wander: ...`, `restyle-web: ...`.

@@ -1,0 +1,211 @@
+package com.appjs.wander
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
+import com.appjs.wander.data.RazorpayCheckout
+import com.appjs.wander.data.Templates
+import com.appjs.wander.ui.screens.SubscribeScreen
+import com.appjs.wander.ui.screens.SubscriptionPrompt
+import com.appjs.wander.ui.screens.HomeScreen
+import com.appjs.wander.ui.screens.HomeTab
+import com.appjs.wander.ui.screens.LoginScreen
+import com.appjs.wander.ui.screens.OtpScreen
+import com.appjs.wander.ui.screens.ResultScreen
+import com.appjs.wander.ui.screens.UploadScreen
+import com.appjs.wander.ui.theme.WanderTheme
+import com.razorpay.PaymentData
+import com.razorpay.PaymentResultWithDataListener
+
+/** Razorpay Checkout reports to this Activity; the results go to [RazorpayCheckout]. */
+class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+        )
+        super.onCreate(savedInstanceState)
+        setContent { WanderTheme { WanderApp() } }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        RazorpayCheckout.onHostPaused()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        RazorpayCheckout.onHostResumed()
+    }
+
+    /** A UPI app opened by Razorpay's SDK returned (the SDK uses startActivityForResult itself). */
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        RazorpayCheckout.onActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onPaymentSuccess(paymentId: String?, data: PaymentData?) =
+        RazorpayCheckout.deliver(com.appjs.wander.data.CheckoutOutcome.Authorised)
+
+    override fun onPaymentError(code: Int, response: String?, data: PaymentData?) =
+        RazorpayCheckout.deliver(RazorpayCheckout.errorOutcome(code))
+}
+
+private object Routes {
+    const val Login = "login"
+    const val Otp = "otp"
+    const val Home = "home"
+    const val Upload = "upload"
+    const val Result = "result"
+    const val Subscribe = "subscribe?for={for}&plan={plan}&pay={pay}"
+    /** [pay]: the user already tapped Start trial / Subscribe on that plan. */
+    fun subscribe(forTemplateId: String? = null, planSlug: String? = null, pay: Boolean = false) =
+        "subscribe" + listOfNotNull(forTemplateId?.let { "for=$it" }, planSlug?.let { "plan=$it" }, if (pay) "pay=true" else null)
+            .joinToString("&").let { if (it.isEmpty()) "" else "?$it" }
+}
+
+@Composable
+fun WanderApp(vm: AppViewModel = viewModel()) {
+    val nav = rememberNavController()
+    var homeTab by rememberSaveable { mutableStateOf(HomeTab.Templates) }
+
+    fun NavHostController.toHome() = navigate(Routes.Home) {
+        popUpTo(Routes.Home) { inclusive = true }
+        launchSingleTop = true
+    }
+
+    // Balance, plan and styles can change on the server (e.g. an admin gives a plan): reload on resume.
+    LifecycleResumeEffect(Unit) {
+        vm.refresh()
+        onPauseOrDispose { }
+    }
+    // The session ended (expired, blocked, signed out elsewhere): back to sign-in.
+    LaunchedEffect(vm.isLoggedIn) {
+        val route = nav.currentDestination?.route
+        if (!vm.isLoggedIn && route != null && route != Routes.Login && route != Routes.Otp) {
+            nav.navigate(Routes.Login) { popUpTo(0) { inclusive = true } }
+        }
+    }
+
+    // After sign-in, while there's no subscription: offer the paid trial or the plans (over Home).
+    val route = nav.currentBackStackEntryAsState().value?.destination?.route
+    if (route == Routes.Home && vm.showSubscriptionPrompt) {
+        SubscriptionPrompt(vm, onSubscribe = { p ->
+            vm.dismissSubscriptionPrompt()
+            nav.navigate(Routes.subscribe(planSlug = p.slug, pay = true))
+        })
+    }
+
+    NavHost(nav, startDestination = if (vm.isLoggedIn) Routes.Home else Routes.Login) {
+        composable(Routes.Login) {
+            LoginScreen(
+                vm,
+                onSignedIn = {
+                    homeTab = HomeTab.Templates
+                    nav.navigate(Routes.Home) { popUpTo(Routes.Login) { inclusive = true } }
+                },
+                onOtpSent = { nav.navigate(Routes.Otp) },
+            )
+        }
+        composable(Routes.Otp) {
+            OtpScreen(
+                vm,
+                onBack = { nav.popBackStack() },
+                onVerified = {
+                    homeTab = HomeTab.Templates
+                    nav.navigate(Routes.Home) { popUpTo(Routes.Login) { inclusive = true } }
+                },
+            )
+        }
+        composable(Routes.Home) {
+            HomeScreen(
+                vm,
+                tab = homeTab,
+                onTabChange = { homeTab = it },
+                onPickTemplate = {
+                    vm.selectTemplate(it.id)
+                    // The upload screen shows the balance and offers credits if it's short, so a style
+                    // never opens straight onto the paywall (e.g. before the balance has loaded).
+                    nav.navigate(Routes.Upload)
+                },
+                onGetCredits = { nav.navigate(Routes.subscribe()) },
+                onOpenCreation = {
+                    vm.openCreation(it)
+                    nav.navigate(Routes.Result)
+                },
+                onLogout = {
+                    nav.navigate(Routes.Login) { popUpTo(0) { inclusive = true } }
+                },
+            )
+        }
+        composable(
+            Routes.Subscribe,
+            arguments = listOf(
+                navArgument("for") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("plan") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("pay") { type = NavType.BoolType; defaultValue = false },
+            ),
+        ) { entry ->
+            val forTemplate = Templates.byId(entry.arguments?.getString("for"))
+            SubscribeScreen(
+                vm,
+                forTemplate = forTemplate,
+                planSlug = entry.arguments?.getString("plan"),
+                payNow = entry.arguments?.getBoolean("pay") == true,
+                onClose = { nav.popBackStack() },
+                onSubscribed = {
+                    if (forTemplate != null && vm.credits >= forTemplate.credits) {
+                        vm.selectTemplate(forTemplate.id)
+                        nav.navigate(Routes.Upload) { popUpTo(Routes.Home) }
+                    } else {
+                        nav.popBackStack()
+                    }
+                },
+            )
+        }
+        composable(Routes.Upload) {
+            UploadScreen(
+                vm,
+                onBack = { if (!nav.popBackStack()) nav.toHome() },
+                onGetCredits = { nav.navigate(Routes.subscribe(vm.templateId)) },
+                onGenerated = {
+                    nav.navigate(Routes.Result) { popUpTo(Routes.Home) }
+                },
+            )
+        }
+        composable(Routes.Result) {
+            ResultScreen(
+                vm,
+                onClose = { if (!nav.popBackStack(Routes.Home, inclusive = false)) nav.toHome() },
+                onRegenerate = {
+                    vm.reuseCurrentPhoto()
+                    nav.navigate(Routes.Upload) { popUpTo(Routes.Home) }
+                },
+                onTryStyle = { id ->
+                    vm.reuseCurrentPhoto(id)
+                    nav.navigate(Routes.Upload) { popUpTo(Routes.Home) }
+                },
+            )
+        }
+    }
+}

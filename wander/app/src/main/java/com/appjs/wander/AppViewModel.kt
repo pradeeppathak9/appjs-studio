@@ -1,0 +1,860 @@
+package com.appjs.wander
+
+import android.app.Activity
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.appjs.wander.data.Account
+import com.appjs.wander.data.ApiClient
+import com.appjs.wander.data.ApiException
+import com.appjs.wander.data.ApiImageGenerator
+import com.appjs.wander.data.AppConfig
+import com.appjs.wander.data.CheckoutOutcome
+import com.appjs.wander.data.Covers
+import com.appjs.wander.data.Creation
+import com.appjs.wander.data.FirebasePhoneAuth
+import com.appjs.wander.data.GoogleAuth
+import com.appjs.wander.data.GoogleSignInResult
+import com.appjs.wander.data.ImageGenerator
+import com.appjs.wander.data.ImageUtils
+import com.appjs.wander.data.LocalStore
+import com.appjs.wander.data.OutputRatio
+import com.appjs.wander.data.PaymentOrder
+import com.appjs.wander.data.Plan
+import com.appjs.wander.data.PlayBilling
+import com.appjs.wander.data.PlayOffer
+import com.appjs.wander.data.PlayOutcome
+import com.appjs.wander.data.RazorpayCheckout
+import com.appjs.wander.data.UpiApp
+import com.appjs.wander.data.UpiApps
+import com.appjs.wander.data.SignedIn
+import com.appjs.wander.data.StyleTemplate
+import com.appjs.wander.data.Templates
+import com.android.billingclient.api.Purchase
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.FirebaseTooManyRequestsException
+import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.PhoneAuthCredential
+import com.google.firebase.auth.PhoneAuthProvider
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.File
+import java.io.IOException
+
+/** App state. Accounts, credits, styles and plans come from AppJs Studio (app "wander-ai"). */
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+    private val store = LocalStore(app)
+    private val api = ApiClient(BuildConfig.APPJS_BASE_URL, BuildConfig.APPJS_APP_KEY, store.deviceId) { store.token }
+    private val googleAuth = GoogleAuth()
+    private val firebase = FirebasePhoneAuth(app, BuildConfig.FIREBASE_API_KEY, BuildConfig.FIREBASE_APP_ID)
+    private val generator: ImageGenerator = ApiImageGenerator(api)
+
+    // --- Server config & session -------------------------------------------
+    var config by mutableStateOf<AppConfig?>(null)
+        private set
+    /** The first try at loading [config] has finished (it may have failed). */
+    var configLoaded by mutableStateOf(false)
+        private set
+    val googleEnabled get() = config?.let { it.googleEnabled && !it.googleClientId.isNullOrBlank() } ?: false
+    /** Phone sign-in is on in AppJs Studio (or Google isn't usable, so phone is the only way in). */
+    val phoneEnabled get() = config?.phoneEnabled == true || !googleEnabled
+    val countryCode = "+91"
+    var user by mutableStateOf(store.user.takeIf { store.token != null })
+        private set
+    val isLoggedIn get() = user != null
+
+    /** Phone number being typed on the phone-login path (10 digits). */
+    var phone by mutableStateOf("")
+        private set
+    private var challengeId: String? = null
+    /** Firebase phone sign-in: the code's verification id, the token to resend it, and the number it went to. */
+    private var verificationId: String? = null
+    private var resendToken: PhoneAuthProvider.ForceResendingToken? = null
+    private var firebasePhone: String? = null
+    /** Where to go once Firebase verifies the number, which can happen without the user typing a code. */
+    private var onFirebaseSignedIn: (() -> Unit)? = null
+    private var firebaseSigningIn = false
+    var busy by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+
+    // --- Credits, plans, catalog -------------------------------------------
+    var credits by mutableStateOf(0)
+        private set
+    private var planId by mutableStateOf<String?>(null)
+    var planName by mutableStateOf<String?>(null)
+        private set
+    val plans = mutableStateListOf<Plan>()
+    var onTrial by mutableStateOf(false)
+        private set
+    var trialUsed by mutableStateOf(false)
+        private set
+    /** ISO time the current subscription (or trial) ends. */
+    var periodEnd by mutableStateOf<String?>(null)
+        private set
+    /** `manual`, `trial` or `razorpay` (a paid plan that renews on its own). */
+    var subscriptionProvider by mutableStateOf<String?>(null)
+        private set
+    /** A paid plan that was cancelled: it ends at [periodEnd] and won't renew. */
+    var cancelAtPeriodEnd by mutableStateOf(false)
+        private set
+
+    // --- Buying a plan (Google Play, or Razorpay through AppJs Studio) ---------------------
+    /** Plans are sold through Google Play Billing (Razorpay only through Play's choice screen). */
+    val playEnabled get() = config?.googlePlay == true && !BuildConfig.UPI_DIRECT
+    /** A build made with -PupiDirect=true, never on Play: plans are bought with UPI Autopay (Razorpay) only. */
+    val upiDirect get() = BuildConfig.UPI_DIRECT && config?.paymentProvider == "razorpay"
+    private val playBilling by lazy { PlayBilling(getApplication()) }
+    /** Play's offer for each plan sold on Play, by plan id (loaded with the plans). */
+    private val playOffers = mutableStateMapOf<String, PlayOffer>()
+    /**
+     * The app sells plans only when Studio has Google Play on. Play's payments policy doesn't let a
+     * Play app open its own checkout, so Razorpay runs only when picked on Play's choice screen.
+     * With Play off, the app shows "coming soon". The paid trial (e.g. ₹49 for 7 days) is bought the
+     * same way: Play's introductory offer, or Studio's trial price on a Razorpay checkout.
+     * An [upiDirect] build isn't a Play app, so it opens Razorpay's checkout itself.
+     */
+    val paymentsEnabled get() = playEnabled || upiDirect
+    /** A paid plan that will renew: nothing to buy, cancel from the profile. */
+    val hasRenewingPlan get() = subscriptionProvider in PAID && !cancelAtPeriodEnd
+    /**
+     * Razorpay's payment details (method, email, mobile) are asked for on the Subscribe screen. An
+     * [upiDirect] build has no method to choose, so it shows only the email / mobile, above the button.
+     */
+    val showPayDetails get() = razorpayPicked
+    /** The user picked Razorpay on Play's choice screen but Razorpay needs details the account lacks. */
+    private var razorpayPicked by mutableStateOf(false)
+    /** "upi" (UPI Autopay) or "card". */
+    var payMethod by mutableStateOf("upi")
+    /** UPI apps on this phone: the payer picks one to pay in ([upiDirect]). */
+    var upiApps by mutableStateOf<List<UpiApp>>(emptyList())
+        private set
+
+    /** Look for UPI apps again: one can be installed while Wander is in the background. */
+    fun checkUpi() {
+        upiApps = UpiApps.find(getApplication())
+    }
+    /** What the gateway needs that the account lacks: an email (phone sign-in), a mobile (Google). */
+    val needEmail get() = user?.email.isNullOrBlank()
+    val needPhone get() = user?.phone.isNullOrBlank()
+    var payerEmail by mutableStateOf(store.payerEmail)
+        private set
+    var payerPhone by mutableStateOf(store.payerPhone)
+        private set
+    /** A non-error outcome to show on the Subscribe screen ("Payment cancelled", "confirming"). */
+    var notice by mutableStateOf<String?>(null)
+        private set
+    var paying by mutableStateOf(false)
+        private set
+    var cancelling by mutableStateOf(false)
+        private set
+    var cancelError by mutableStateOf<String?>(null)
+        private set
+    var deleting by mutableStateOf(false)
+        private set
+    var deleteError by mutableStateOf<String?>(null)
+        private set
+
+    // --- Post-sign-in "Set up your subscription" prompt -----------------------------------
+    /** The account has been loaded from the server this run (so "no plan" is real, not just unknown). */
+    private var accountLoaded by mutableStateOf(false)
+    /** "Maybe later": hidden until the next launch (a new ViewModel) or the next sign-in. */
+    private var promptDismissed by mutableStateOf(false)
+    /**
+     * After sign-in (a new account too) and on each app launch: out of credits, no subscription (an old
+     * free trial doesn't count; a paid trial does), and plans on sale. With Play off nothing is sold in
+     * the app, so no prompt.
+     */
+    val showSubscriptionPrompt: Boolean
+        get() = isLoggedIn && accountLoaded && !promptDismissed && plans.isNotEmpty() && paymentsEnabled &&
+            credits <= 0 && (planId == null || subscriptionProvider == "trial")
+    /** The user's first subscription starts with the paid trial: they never had one and a plan offers it. */
+    val trialOffered: Boolean get() = !trialUsed && plans.any { it.trialEnabled }
+    /** Buying [p] now starts its paid trial. */
+    fun startsTrial(p: Plan): Boolean = !trialUsed && p.trialEnabled
+
+    /** The user's current plan, when it's one of the plans on offer. */
+    val plan: Plan? get() = plans.firstOrNull { it.id == planId }
+    var catalogLoading by mutableStateOf(false)
+        private set
+    var catalogError by mutableStateOf<String?>(null)
+        private set
+
+    /** The signed-in account's creations (kept on this phone, per account). */
+    val creations = mutableStateListOf<Creation>().apply { addAll(store.loadCreations(user?.id)) }
+
+    // --- New-creation draft --------------------------------------------
+    var templateId by mutableStateOf("")
+        private set
+    val template: StyleTemplate get() = Templates.byId(templateId) ?: Templates.trending
+    var ratio by mutableStateOf(OutputRatio.Portrait)
+    var photo by mutableStateOf<Bitmap?>(null)
+        private set
+    var generating by mutableStateOf(false)
+        private set
+
+    // --- Result being viewed -------------------------------------------
+    var current by mutableStateOf<Creation?>(null)
+        private set
+    var currentOriginal by mutableStateOf<Bitmap?>(null)
+        private set
+    var currentResult by mutableStateOf<Bitmap?>(null)
+        private set
+
+    init {
+        Covers.fetch = api::cover
+        Covers.dir = File(app.cacheDir, "covers")
+        viewModelScope.launch {
+            runCatching { api.config() }.onSuccess { config = it }.onFailure { messageFor(it) }
+            configLoaded = true
+            if (paymentsEnabled && config?.paymentProvider == "razorpay") {
+                runCatching { RazorpayCheckout.preload(getApplication()) }
+            }
+            if (isLoggedIn) refresh()
+            loadPlans()
+            if (isLoggedIn && paymentsEnabled && config?.paymentProvider == "razorpay") checkPendingOrder()
+        }
+    }
+
+    fun clearError() { error = null }
+
+    // ---- session ---------------------------------------------------------------------------
+
+    /** Reload the account (balance, plan) and the styles. Call on start and when the app resumes. */
+    fun refresh() {
+        if (!isLoggedIn) return
+        viewModelScope.launch {
+            if (playEnabled) syncPlayPurchases()
+            runCatching { api.me() }.onSuccess(::apply).onFailure(::handleBackground)
+            loadTemplates()
+        }
+    }
+
+    private suspend fun loadTemplates() {
+        catalogLoading = Templates.all.isEmpty()
+        runCatching { api.templates() }
+            .onSuccess {
+                Templates.all = it
+                catalogError = null
+                if (Templates.byId(templateId) == null) templateId = Templates.trending.id
+                val pictures = it.mapNotNull { t -> t.coverUrl } + it.mapNotNull { t -> t.beforeUrl }
+                viewModelScope.launch { Covers.prefetch(pictures) }
+            }
+            .onFailure {
+                handleBackground(it)
+                catalogError = messageFor(it)
+            }
+        catalogLoading = false
+    }
+
+    private suspend fun loadPlans() {
+        val loaded = runCatching { api.plans() }.getOrNull() ?: return
+        if (playEnabled) {
+            val offers = runCatching { playBilling.offers(loaded) }.getOrDefault(emptyMap())
+            playOffers.clear()
+            playOffers.putAll(offers)
+            plans.clear()
+            // Play's price is what the user pays here. Play leaves the trial offer out for a Google account
+            // that already used it: then the plan is sold (and shown) at its full price.
+            plans.addAll(
+                loaded.map { p ->
+                    offers[p.id]?.let {
+                        p.copy(
+                            price = it.price,
+                            trialEnabled = p.trialEnabled && it.trialToken != null,
+                            trialPrice = it.trialPrice ?: p.trialPrice,
+                        )
+                    } ?: p
+                },
+            )
+        } else {
+            plans.clear()
+            plans.addAll(loaded)
+        }
+    }
+
+    private fun apply(a: Account) {
+        user = a.user
+        store.user = a.user
+        credits = a.credits
+        planId = a.planId
+        planName = a.planName
+        onTrial = a.onTrial
+        trialUsed = a.trialUsed
+        periodEnd = a.periodEnd
+        subscriptionProvider = a.provider
+        cancelAtPeriodEnd = a.cancelAtPeriodEnd
+        accountLoaded = true
+    }
+
+    private suspend fun signedIn(s: SignedIn, onSignedIn: () -> Unit) {
+        store.token = s.token
+        promptDismissed = false
+        apply(s.account)
+        creations.clear()
+        creations.addAll(store.loadCreations(s.account.user.id))
+        onSignedIn()
+        loadTemplates()
+    }
+
+    /** A 401 while signed in: the session ended (expired, blocked, signed out elsewhere). */
+    private fun handleBackground(e: Throwable) {
+        if (e is ApiException && e.status == 401 && store.token != null) endSession()
+    }
+
+    private fun endSession() {
+        store.clearSession()
+        firebase.signOut()
+        user = null
+        creations.clear()
+        current = null
+        currentOriginal = null
+        currentResult = null
+        credits = 0
+        planId = null
+        planName = null
+        onTrial = false
+        trialUsed = false
+        periodEnd = null
+        subscriptionProvider = null
+        cancelAtPeriodEnd = false
+        payerEmail = ""
+        payerPhone = ""
+        razorpayPicked = false
+        notice = null
+        accountLoaded = false
+        photo = null
+        Templates.all = emptyList()
+    }
+
+    // ---- phone sign-in -------------------------------------------------------------------------
+
+    fun onPhoneChange(input: String) {
+        phone = input.filter { it.isDigit() }.take(10)
+        error = null
+    }
+
+    val formattedPhone: String get() = formatPhone(phone)
+
+    fun formatPhone(p: String) = if (p.length > 5) p.substring(0, 5) + " " + p.substring(5) else p
+
+    /** "+919876543210" -> "98765 43210" for display next to [countryCode]. */
+    fun displayPhone(e164: String): String = formatPhone(e164.removePrefix(countryCode))
+
+    /** Phone codes come from Firebase rather than Studio (set per app in AppJs Studio). */
+    private val usesFirebase get() = config?.phoneProvider == "firebase"
+
+    /**
+     * Text a code to [phone]. [onSent] opens the code screen; [onSignedIn] runs if Firebase verifies the
+     * number by itself (it can read the SMS). [context] must be the Activity (Firebase may show a check).
+     */
+    fun sendOtp(context: Context, onSent: () -> Unit, onSignedIn: () -> Unit) {
+        if (phone.length != 10 || busy) return
+        if (usesFirebase) return sendFirebaseOtp(context, onSent, onSignedIn)
+        viewModelScope.launch {
+            busy = true
+            error = null
+            runCatching { api.sendOtp(phone) }
+                .onSuccess { challengeId = it; onSent() }
+                .onFailure { error = messageFor(it) }
+            busy = false
+        }
+    }
+
+    fun verifyOtp(code: String, onVerified: () -> Unit) {
+        if (usesFirebase) {
+            val id = verificationId ?: return
+            if (busy) return
+            onFirebaseSignedIn = onVerified
+            return finishFirebase(firebase.credential(id, code))
+        }
+        val id = challengeId ?: return
+        if (busy) return
+        viewModelScope.launch {
+            busy = true
+            error = null
+            runCatching { api.verifyOtp(id, code) }
+                .onSuccess { signedIn(it, onVerified) }
+                .onFailure { error = messageFor(it) }
+            busy = false
+        }
+    }
+
+    private fun sendFirebaseOtp(context: Context, onSent: () -> Unit, onSignedIn: () -> Unit) {
+        val projectId = config?.firebaseProjectId
+        val activity = context as? Activity
+        if (!firebase.configured || projectId.isNullOrBlank() || activity == null) {
+            error = "Phone sign-in isn't set up in this version of the app." +
+                if (googleEnabled) " Continue with Google instead." else ""
+            return
+        }
+        val number = countryCode + phone
+        val resend = resendToken.takeIf { firebasePhone == number }
+        busy = true
+        error = null
+        onFirebaseSignedIn = onSignedIn
+        firebase.start(activity, projectId, number, resend, object : FirebasePhoneAuth.Listener {
+            override fun onCodeSent(verificationId: String, resendToken: PhoneAuthProvider.ForceResendingToken) {
+                this@AppViewModel.verificationId = verificationId
+                this@AppViewModel.resendToken = resendToken
+                firebasePhone = number
+                busy = false
+                onSent()
+            }
+
+            override fun onVerified(credential: PhoneAuthCredential) {
+                firebasePhone = number
+                busy = false
+                finishFirebase(credential)
+            }
+
+            override fun onFailed(e: Exception) {
+                busy = false
+                error = messageFor(e)
+            }
+        })
+    }
+
+    /** Sign in to Firebase with [credential], then trade its ID token for a Studio session. */
+    private fun finishFirebase(credential: PhoneAuthCredential) {
+        val projectId = config?.firebaseProjectId ?: return
+        val number = firebasePhone ?: return
+        // Firebase can read the SMS while the user is typing it: sign in once.
+        if (firebaseSigningIn || isLoggedIn) return
+        firebaseSigningIn = true
+        viewModelScope.launch {
+            busy = true
+            error = null
+            runCatching { api.signInWithFirebase(firebase.idToken(projectId, number, credential)) }
+                .onSuccess {
+                    firebase.signOut()
+                    verificationId = null
+                    resendToken = null
+                    firebasePhone = null
+                    val next = onFirebaseSignedIn ?: {}
+                    onFirebaseSignedIn = null
+                    signedIn(it, next)
+                }
+                .onFailure { error = messageFor(it) }
+            busy = false
+            firebaseSigningIn = false
+        }
+    }
+
+    // ---- Google sign-in ------------------------------------------------------------------------
+
+    /** [activityContext] must be the Activity: the Google account picker shows over it. */
+    fun signInWithGoogle(activityContext: Context, onSignedIn: () -> Unit) {
+        val clientId = config?.googleClientId
+        if (busy || clientId.isNullOrBlank()) return
+        viewModelScope.launch {
+            busy = true
+            error = null
+            when (val r = googleAuth.signIn(activityContext, clientId)) {
+                is GoogleSignInResult.Success ->
+                    runCatching { api.signInWithGoogle(r.idToken) }
+                        .onSuccess { signedIn(it, onSignedIn) }
+                        .onFailure { error = messageFor(it) }
+                GoogleSignInResult.Cancelled -> Unit
+                is GoogleSignInResult.Failed -> error = r.message
+            }
+            busy = false
+        }
+    }
+
+    fun logout(context: Context) {
+        viewModelScope.launch {
+            runCatching { api.logout() }
+            googleAuth.signOut(context)
+            endSession()
+            phone = ""
+            error = null
+        }
+    }
+
+    /** Deletes the account on the server (required by Play), then signs out and clears this device's
+     *  creations. Studio revokes a renewing plan before it deletes the account. */
+    fun deleteAccount(context: Context, onDeleted: () -> Unit) {
+        if (deleting) return
+        viewModelScope.launch {
+            deleting = true
+            deleteError = null
+            runCatching { api.deleteMe() }.onSuccess {
+                googleAuth.signOut(context)
+                user?.id?.let { store.clearCreations(it) }
+                creations.clear()
+                endSession()
+                phone = ""
+                error = null
+                onDeleted()
+            }.onFailure { deleteError = messageFor(it) }
+            deleting = false
+        }
+    }
+
+    // ---- creating ------------------------------------------------------------------------------
+
+    fun selectTemplate(id: String) { templateId = id }
+
+    fun loadPhoto(uri: Uri) {
+        viewModelScope.launch {
+            runCatching { ImageUtils.decode(getApplication(), uri) }
+                .onSuccess { photo = it; error = null }
+                .onFailure { error = "Couldn't open that photo." }
+        }
+    }
+
+    fun clearPhoto() { photo = null }
+
+    fun newCameraUri(): Uri = store.newCameraUri()
+
+    val canAfford get() = credits >= template.credits
+
+    fun generate(onDone: () -> Unit) {
+        val src = photo ?: return
+        if (generating || !canAfford) return
+        val t = template
+        val r = ratio
+        viewModelScope.launch {
+            generating = true
+            error = null
+            runCatching {
+                // the server charged the run: show its new balance now, not after the image is ready
+                val generated = generator.generate(src, t, r) { left -> credits = left }
+                val result = generated.image
+                val original = ImageUtils.cropToRatio(src, r)
+                val c = store.addCreation(original, result, generated.jobId, t, r, user?.id)
+                creations.add(0, c)
+                current = c
+                currentOriginal = original
+                currentResult = result
+            }.onSuccess { onDone() }
+                .onFailure {
+                    handleBackground(it)
+                    error = messageFor(it)
+                }
+            // the server charged (or refunded) the credits: show its balance
+            runCatching { api.me() }.onSuccess(::apply)
+            generating = false
+        }
+    }
+
+    /** Report the open creation's image as harmful, for the app's admins to review (Google Play's
+     *  AI-Generated Content policy). [onDone] gets whether the report was sent. */
+    fun reportCurrent(reason: String, note: String, onDone: (Boolean) -> Unit) {
+        val jobId = current?.jobId ?: return onDone(false)
+        viewModelScope.launch {
+            runCatching { api.reportGeneration(jobId, reason, note) }
+                .onSuccess { onDone(true) }
+                .onFailure { handleBackground(it); onDone(false) }
+        }
+    }
+
+    fun openCreation(c: Creation) {
+        current = c
+        currentOriginal = null
+        currentResult = null
+        viewModelScope.launch {
+            currentResult = store.loadBitmap(c.resultPath)
+            currentOriginal = store.loadBitmap(c.originalPath)
+        }
+    }
+
+    /** "Same photo, next stop" from the result screen: reuse the original photo. */
+    fun reuseCurrentPhoto(templateId: String? = null) {
+        val c = current ?: return
+        templateId?.let { this.templateId = it }
+        ratio = c.ratio
+        currentOriginal?.let { photo = it }
+    }
+
+    fun saveCurrent(onResult: (Boolean) -> Unit) {
+        val c = current ?: return
+        viewModelScope.launch { onResult(store.saveToGallery(c)) }
+    }
+
+    fun shareIntent(): Intent? = current?.let { store.shareIntent(it) }
+
+    // ---- plans ---------------------------------------------------------------------------------
+
+    fun clearNotice() { notice = null }
+
+    fun onPayerEmailChange(v: String) { payerEmail = v.trim(); error = null }
+
+    fun onPayerPhoneChange(v: String) { payerPhone = v.filter { it.isDigit() }.take(10); error = null }
+
+    /**
+     * Buy [p]. With Google Play on (APPS_API.md, "Buying a plan (Google Play)"), Play's purchase flow
+     * runs and Studio verifies the purchase; a Razorpay pick on Play's choice screen goes to
+     * [payWithRazorpay] with Play's token. With Play off, nothing is sold in the app (Play's payments
+     * policy). An [upiDirect] build pays in [upiApp], which the payer picked. [onDone] runs once the plan
+     * is active.
+     */
+    fun subscribe(activity: Activity, p: Plan, upiApp: UpiApp? = null, onDone: () -> Unit) {
+        if (!paymentsEnabled) {
+            error = "The ${p.title} plan isn't on sale in the app yet. It's coming soon."
+            refresh()
+            return
+        }
+        if (paying) return
+        error = null
+        notice = null
+        if (upiDirect) {
+            viewModelScope.launch {
+                paying = true
+                try {
+                    payWithRazorpay(activity, p, onDone, playToken = null, upiApp = upiApp)
+                } finally {
+                    paying = false
+                }
+            }
+            return
+        }
+        if (playEnabled) {
+            val offer = playOffers[p.id]
+            val accountId = user?.id
+            if (offer == null || accountId == null) {
+                error = "The ${p.title} plan isn't available on Google Play right now. Try again later."
+                viewModelScope.launch { loadPlans() }
+                return
+            }
+            viewModelScope.launch {
+                paying = true
+                try {
+                    when (val outcome = playBilling.buy(activity, offer, accountId, trial = startsTrial(p))) {
+                        is PlayOutcome.Purchased -> sendPlayPurchases(outcome.purchases, p, onDone)
+                        is PlayOutcome.ChoseRazorpay -> {
+                            razorpayPicked = true
+                            payWithRazorpay(activity, p, onDone, outcome.externalTransactionToken)
+                        }
+                        PlayOutcome.Cancelled -> notice = "Payment cancelled. Nothing was charged."
+                        is PlayOutcome.Failed -> {
+                            android.util.Log.w("Wander", "Play purchase failed: ${outcome.code} ${outcome.message}")
+                            error = "Google Play couldn't take the payment. Try again."
+                        }
+                    }
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    handleBackground(e)
+                    error = messageFor(e)
+                } finally {
+                    paying = false
+                }
+            }
+        }
+    }
+
+    /** Whether Razorpay has the email and mobile it needs; if not, [error] says what to enter. */
+    fun payerDetailsReady(): Boolean {
+        val next = if (upiDirect) "then tap the button again." else "then tap Subscribe again."
+        error = when {
+            needEmail && !EMAIL.matches(payerEmail) ->
+                "Enter your email address (Razorpay sends the receipt there), $next"
+            needPhone && !MOBILE.matches(payerPhone) -> "Enter your 10-digit mobile number, $next"
+            else -> null
+        }
+        return error == null
+    }
+
+    /**
+     * Pay for [p] through Razorpay: straight in [upiApp] when the payer picked one, otherwise (or if that
+     * app couldn't be opened) in Razorpay Checkout. [playToken] when the user picked Razorpay on Play's
+     * choice screen.
+     */
+    private suspend fun payWithRazorpay(
+        activity: Activity,
+        p: Plan,
+        onDone: () -> Unit,
+        playToken: String?,
+        upiApp: UpiApp? = null,
+    ) {
+        if (!payerDetailsReady()) return
+        if (needEmail) store.payerEmail = payerEmail
+        if (needPhone) store.payerPhone = payerPhone
+        try {
+            val order = api.checkout(
+                p.id,
+                payMethod,
+                email = payerEmail.takeIf { needEmail },
+                phone = payerPhone.takeIf { needPhone },
+                playExternalTransactionToken = playToken,
+            )
+            val rzp = order.razorpay ?: throw IllegalStateException("no Razorpay details on order ${order.id}")
+            var outcome = CheckoutOutcome.NotStarted
+            if (upiApp != null) {
+                notice = "Opening ${upiApp.label}. Approve the autopay there, then come back here."
+                outcome = RazorpayCheckout.openUpiApp(activity, rzp, upiApp)
+                notice = null
+            }
+            if (outcome == CheckoutOutcome.NotStarted) {
+                outcome = RazorpayCheckout.open(activity, rzp, "Wander AI · ${p.title} plan")
+            }
+            // Even a closed or failed Checkout is checked: the mandate may have gone through anyway.
+            val latest = waitForOrder(
+                order.id,
+                when (outcome) {
+                    CheckoutOutcome.Authorised -> 60_000L
+                    CheckoutOutcome.Unknown -> 15_000L
+                    else -> 0L
+                },
+            )
+            when {
+                latest.status == "active" -> {
+                    razorpayPicked = false
+                    runCatching { api.me() }.onSuccess(::apply)
+                    notice = "You're on the ${p.title} plan. You have ${com.appjs.wander.data.creditsLabel(credits)}."
+                    onDone()
+                }
+                latest.status == "failed" -> error = latest.error?.replaceFirstChar { it.uppercase() }
+                    ?: "The payment didn't go through."
+                upiApp != null && outcome != CheckoutOutcome.Authorised ->
+                    notice = "Autopay isn't set up yet. Tap the button to try again. " +
+                        "If you did approve it, your plan appears here in a minute."
+                outcome == CheckoutOutcome.Authorised ->
+                    notice = "We're confirming your payment. Your plan and credits appear here in a minute."
+                outcome == CheckoutOutcome.Unknown ->
+                    notice = "If you paid, we're confirming it; your plan appears in a minute. Otherwise nothing was charged."
+                outcome == CheckoutOutcome.Failed -> error = "The payment didn't go through. Nothing was charged."
+                else -> notice = "Payment cancelled. Nothing was charged."
+            }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            handleBackground(e)
+            error = if (e is IllegalStateException) "The payment couldn't be started. Try again." else messageFor(e)
+        }
+    }
+
+    /** After Play's purchase flow: Studio verifies each purchase with Google and starts the plan. */
+    private suspend fun sendPlayPurchases(purchases: List<Purchase>, p: Plan, onDone: () -> Unit) {
+        if (purchases.any { it.purchaseState == Purchase.PurchaseState.PENDING }) {
+            notice = "Google Play is waiting for your payment. Your plan starts as soon as it's confirmed."
+        }
+        for (purchase in purchases.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }) {
+            val order = api.googlePlayPurchase(purchase.purchaseToken)
+            when (order.status) {
+                "active" -> {
+                    runCatching { api.me() }.onSuccess(::apply)
+                    notice = "You're on the ${p.title} plan. You have ${com.appjs.wander.data.creditsLabel(credits)}."
+                    onDone()
+                }
+                "failed" -> error = order.error?.replaceFirstChar { it.uppercase() } ?: "The purchase didn't go through."
+                else -> notice = "Google Play is confirming your payment. Your plan appears here in a minute."
+            }
+        }
+    }
+
+    /** On launch and resume: purchases Play took that Studio may have missed (app closed mid-way). */
+    private suspend fun syncPlayPurchases() {
+        val missed = runCatching { playBilling.unacknowledged() }.getOrDefault(emptyList())
+        for (purchase in missed) {
+            runCatching { api.googlePlayPurchase(purchase.purchaseToken) }
+                .onFailure { android.util.Log.w("Wander", "couldn't send a Play purchase to Studio", it) }
+        }
+    }
+
+    /** Play subscriptions are managed (cancelled) on Play's own page; null for other plans. */
+    fun manageOnPlayUrl(): String? =
+        if (subscriptionProvider == "google_play") {
+            PlayBilling.manageUrl(BuildConfig.APPLICATION_ID, plan?.playProductId)
+        } else {
+            null
+        }
+
+    /** Poll an order until it leaves `pending`, for up to [timeoutMs]; returns the last state seen. */
+    private suspend fun waitForOrder(id: String, timeoutMs: Long, everyMs: Long = 2_500): PaymentOrder {
+        val until = System.currentTimeMillis() + timeoutMs
+        var order = api.order(id)
+        while (order.status == "pending" && System.currentTimeMillis() < until) {
+            delay(everyMs)
+            order = runCatching { api.order(id) }.getOrDefault(order)
+        }
+        return order
+    }
+
+    /** On launch: a checkout left pending last time is asked about once (Studio checks autorev). */
+    private suspend fun checkPendingOrder() {
+        val pending = runCatching { api.orders() }.getOrNull()?.firstOrNull()?.takeIf { it.status == "pending" } ?: return
+        val latest = runCatching { api.order(pending.id) }.getOrNull() ?: return
+        if (latest.status == "active") runCatching { api.me() }.onSuccess(::apply)
+    }
+
+    /** Stop a paid plan renewing; it stays until the end of the paid period. */
+    fun cancelSubscription() {
+        if (cancelling) return
+        viewModelScope.launch {
+            cancelling = true
+            cancelError = null
+            runCatching { api.cancelSubscription() }
+                .onSuccess(::apply)
+                .onFailure {
+                    handleBackground(it)
+                    cancelError = messageFor(it)
+                }
+            cancelling = false
+        }
+    }
+
+    fun dismissSubscriptionPrompt() {
+        promptDismissed = true
+        error = null
+    }
+
+    /** The prompt's paid choice: payments aren't connected yet (same wording as the web app). */
+    fun paymentsComingSoon(p: Plan) {
+        error = "The ${p.title} plan isn't on sale in the app yet. It's coming soon."
+    }
+
+    private companion object {
+        val PAID = setOf("razorpay", "google_play")
+        val EMAIL = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
+        val MOBILE = Regex("^[6-9]\\d{9}$")
+    }
+
+    // ---- errors ---------------------------------------------------------------------------------
+
+    private fun messageFor(e: Throwable): String {
+        android.util.Log.w("Wander", "API call failed", e)
+        return userMessage(e)
+    }
+
+    private fun userMessage(e: Throwable): String = when {
+        e is IOException || e is FirebaseNetworkException -> "Can't reach the server. Check your connection and try again."
+        e is FirebaseAuthInvalidCredentialsException -> when (e.errorCode) {
+            "ERROR_INVALID_PHONE_NUMBER" -> "Check the mobile number and try again."
+            "ERROR_SESSION_EXPIRED" -> "This code has expired. Tap Resend code."
+            else -> "That code didn't work."
+        }
+        e is FirebaseTooManyRequestsException -> "Too many tries from this phone. Try again later."
+        e is FirebaseAuthException || e is com.google.firebase.FirebaseException ->
+            "We couldn't verify your number. Try again."
+        e !is ApiException -> "Something went wrong. Try again."
+        e.code == "otp_invalid" -> "That code didn't work." +
+            (e.detailInt("attempts_left")?.let { " $it ${if (it == 1) "try" else "tries"} left." } ?: "")
+        e.code == "otp_expired" -> "This code has expired. Tap Resend code."
+        e.code == "invalid_token" -> "We couldn't verify your sign-in. Try again."
+        e.code == "trial_used" -> "You've already used your free trial."
+        e.code == "insufficient_credits" -> "You need more credits for this one."
+        e.code == "content_policy" -> "This photo can't be used. Try a different one. Your credits were refunded."
+        e.code == "provider_unavailable" && e.status == 503 ->
+            "This one isn't available right now. Your credits weren't used."
+        e.status == 200 -> "The image couldn't be made (${e.code}). Your credits were refunded."
+        e.code == "unauthenticated" && store.token != null -> "Your session ended. Sign in again."
+        e.code == "account_blocked" -> "This account is blocked. Contact support."
+        e.code == "app_disabled" -> "Wander AI is under maintenance. Try again later."
+        e.code == "payments_unavailable" -> "Payments aren't available right now. Try again later."
+        e.code == "payment_gateway_error" -> "The payment service isn't responding. Try again in a moment."
+        e.code == "invalid_purchase" -> "Google Play doesn't recognise this purchase. Contact support."
+        else -> e.message.replaceFirstChar { it.uppercase() }
+    }
+}

@@ -1,0 +1,586 @@
+package com.appjs.wander.ui.screens
+
+import android.graphics.Bitmap
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.appjs.wander.AppViewModel
+import com.appjs.wander.data.OutputRatio
+import com.appjs.wander.data.Templates
+import com.appjs.wander.data.creditsLabel
+import com.appjs.wander.ui.components.BeforeAfter
+import com.appjs.wander.ui.components.PhotoShade
+import com.appjs.wander.ui.components.PrimaryButton
+import com.appjs.wander.ui.components.RoundButton
+import com.appjs.wander.ui.components.SecondaryButton
+import com.appjs.wander.ui.components.StyleCover
+import com.appjs.wander.ui.components.StylePreview
+import com.appjs.wander.ui.theme.FootShape
+import com.appjs.wander.ui.theme.StoneShape
+import com.appjs.wander.ui.theme.WColors
+import com.appjs.wander.ui.theme.WIcons
+import kotlin.math.roundToInt
+
+// ---------------------------------------------------------------- 04 Add photo
+
+@Composable
+fun UploadScreen(
+    vm: AppViewModel,
+    onBack: () -> Unit,
+    onGetCredits: () -> Unit,
+    onGenerated: () -> Unit,
+) {
+    val t = vm.template
+    var pendingCameraUri by rememberSaveable { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.clearError() } // not another screen's error
+
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let(vm::loadPhoto)
+    }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val uri = pendingCameraUri
+        if (ok && uri != null) vm.loadPhoto(Uri.parse(uri))
+    }
+
+    BackHandler(enabled = vm.generating) { /* wait for generation to finish */ }
+
+    val openGallery = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    val openCamera = {
+        val uri = vm.newCameraUri()
+        pendingCameraUri = uri.toString()
+        camera.launch(uri)
+    }
+
+    Box(Modifier.fillMaxSize().background(WColors.Background)) {
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            // ---- the photo, or where to get one
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                val photo = vm.photo
+                if (photo == null && t.hasPicture) {
+                    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))) {
+                        StylePreview(t, Modifier.fillMaxSize())
+                        AddPhoto(
+                            openCamera,
+                            openGallery,
+                            onPicture = true,
+                            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(PhotoShade).padding(top = 64.dp, start = 20.dp, end = 20.dp, bottom = 20.dp),
+                        )
+                    }
+                } else if (photo == null) {
+                    AddPhoto(
+                        openCamera,
+                        openGallery,
+                        onPicture = false,
+                        modifier = Modifier.fillMaxSize().statusBarsPadding().padding(top = 60.dp, start = 20.dp, end = 20.dp, bottom = 4.dp).dashedBorder().padding(20.dp),
+                    )
+                } else {
+                    Image(
+                        remember(photo) { photo.asImageBitmap() },
+                        contentDescription = "Your photo",
+                        contentScale = ContentScale.Crop,
+                        alignment = BiasAlignment(0f, -0.4f),
+                        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp)),
+                    )
+                }
+                if (photo != null || t.hasPicture) StatusBarShade()
+                Row(
+                    Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    RoundButton(WIcons.ArrowBack, "Back to places", onBack)
+                    if (photo != null) {
+                        Surface(
+                            onClick = vm::clearPhoto,
+                            enabled = !vm.generating,
+                            shape = FootShape,
+                            color = WColors.Raised,
+                            contentColor = WColors.Ink,
+                            modifier = Modifier.height(44.dp),
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(WIcons.Camera, null, modifier = Modifier.size(18.dp))
+                                Text("Change photo", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---- style, size and the button
+            Column(
+                Modifier
+                    .widthIn(max = 600.dp)
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(top = 20.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(t.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).alignByBaseline())
+                    Text(t.category, fontSize = 14.sp, color = WColors.Muted, modifier = Modifier.alignByBaseline())
+                }
+                StyleStrip(selectedId = t.id, onPick = vm::selectTemplate)
+                RatioPicker(vm.ratio, { vm.ratio = it }, Modifier.padding(horizontal = 20.dp))
+                Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    vm.error?.let { Text(it, fontSize = 13.sp, lineHeight = 18.sp, color = WColors.Error) }
+                    if (vm.canAfford) {
+                        PrimaryButton(
+                            text = "${if (t.category == "My trip") "Make it" else "Take me there"} · ${creditsLabel(t.credits)}",
+                            onClick = { vm.generate(onGenerated) },
+                            enabled = vm.photo != null,
+                        )
+                    } else {
+                        PrimaryButton(text = "Subscribe to travel", onClick = onGetCredits)
+                    }
+                    Text(
+                        if (vm.canAfford) {
+                            "You have ${creditsLabel(vm.credits)}"
+                        } else {
+                            "This one takes ${creditsLabel(t.credits)}. You have ${vm.credits}."
+                        },
+                        fontSize = 13.sp,
+                        color = WColors.Muted,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+
+        if (vm.generating) GeneratingOverlay(if (t.category == "My trip") "Making your ${t.name}…" else "Off to ${t.name}…")
+    }
+}
+
+@Composable
+private fun AddPhoto(onCamera: () -> Unit, onGallery: () -> Unit, onPicture: Boolean, modifier: Modifier = Modifier) {
+    Column(
+        modifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("Add your photo", style = MaterialTheme.typography.titleLarge, color = if (onPicture) Color.White else WColors.Ink)
+        Text(
+            "A clear, well-lit photo of one person works best.",
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            color = if (onPicture) Color.White else WColors.Muted,
+            textAlign = TextAlign.Center,
+        )
+        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SecondaryButton("Camera", onCamera, icon = WIcons.Camera, height = 48.dp)
+            SecondaryButton("Gallery", onGallery, icon = WIcons.Image, height = 48.dp)
+        }
+    }
+}
+
+/** Keeps the dark clock and status icons readable over a picture at the top of the screen. */
+@Composable
+private fun StatusBarShade() {
+    Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.6f), Color.Transparent))).statusBarsPadding().height(24.dp))
+}
+
+private fun Modifier.dashedBorder() = drawBehind {
+    drawRoundRect(
+        color = WColors.BorderStrong,
+        cornerRadius = CornerRadius(28.dp.toPx()),
+        style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 6.dp.toPx()))),
+    )
+}
+
+/** Every style as a small picture; the chosen one is ringed. */
+@Composable
+private fun StyleStrip(selectedId: String, onPick: (String) -> Unit) {
+    val state = rememberLazyListState(Templates.all.indexOfFirst { it.id == selectedId }.coerceAtLeast(0))
+    LazyRow(
+        state = state,
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = Modifier.selectableGroup(),
+    ) {
+        items(Templates.all, key = { it.id }) { t ->
+            val on = t.id == selectedId
+            Column(
+                // wider than the picture, so a long word such as "Pre-Wedding" fits on one line
+                Modifier.width(90.dp).selectable(selected = on, role = Role.RadioButton, onClick = { onPick(t.id) }),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(74.dp, 86.dp)
+                        .border(3.dp, if (on) WColors.Brand else Color.Transparent, StoneShape)
+                        .padding(5.dp)
+                        .clip(StoneShape)
+                        .background(t.color),
+                ) { StyleCover(t, Modifier.fillMaxSize()) }
+                Text(
+                    t.name,
+                    fontSize = 12.sp,
+                    lineHeight = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (on) WColors.Ink else WColors.Muted,
+                    textAlign = TextAlign.Center,
+                    minLines = 2,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RatioPicker(ratio: OutputRatio, onPick: (OutputRatio) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().background(WColors.Surface, FootShape).padding(4.dp).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        OutputRatio.entries.forEach { r ->
+            val on = ratio == r
+            val c = if (on) WColors.OnSelected else WColors.Muted
+            Row(
+                Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (on) WColors.Selected else Color.Transparent)
+                    .selectable(selected = on, role = Role.RadioButton, onClick = { onPick(r) })
+                    .semantics { contentDescription = "${r.hint}, ${r.label}" },
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // the shape itself, 18dp tall at most
+                val h = if (r.h > r.w) 18f else 14f
+                Box(Modifier.size((h * r.w / r.h).dp, h.dp).border(2.dp, c, RoundedCornerShape(3.dp)))
+                Text(r.hint, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GeneratingOverlay(title: String) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(WColors.Background.copy(alpha = 0.92f))
+            .then(Modifier.clickableNoRipple()),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            CircularProgressIndicator(color = WColors.Brand, strokeWidth = 3.dp, modifier = Modifier.size(48.dp))
+            Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+            Text("This usually takes a few seconds.", fontSize = 14.sp, color = WColors.Muted)
+        }
+    }
+}
+
+/** Swallows touches so the screen underneath can't be used during generation. */
+@Composable
+private fun Modifier.clickableNoRipple(): Modifier {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    return this.then(Modifier.selectable(selected = false, interactionSource = source, indication = null, onClick = {}))
+}
+
+// ---------------------------------------------------------------- 05 Result
+
+@Composable
+fun ResultScreen(
+    vm: AppViewModel,
+    onClose: () -> Unit,
+    onRegenerate: () -> Unit,
+    onTryStyle: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val c = vm.current
+    if (c == null) {
+        androidx.compose.runtime.LaunchedEffect(Unit) { onClose() }
+        return
+    }
+    val t = Templates.byId(c.templateId) ?: Templates.trending
+    var saving by remember { mutableStateOf(false) }
+    var reporting by remember { mutableStateOf(false) }
+    val others = Templates.all.filter { it.id != t.id }
+
+    Column(
+        Modifier.fillMaxSize().background(WColors.Background),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .aspectRatio(c.ratio.w.toFloat() / c.ratio.h, matchHeightConstraintsFirst = c.ratio == OutputRatio.Story)
+                    .clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
+                    .background(t.color),
+                contentAlignment = Alignment.Center,
+            ) {
+                val after = vm.currentResult
+                if (after != null) {
+                    CompareSlider(vm.currentOriginal, after, "Your photo in ${t.name}", Modifier.fillMaxSize())
+                } else {
+                    CircularProgressIndicator(color = WColors.Brand, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+                }
+            }
+            StatusBarShade()
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                RoundButton(WIcons.Close, "Close", onClose)
+                if (c.jobId != null) RoundButton(WIcons.Flag, "Report this image", { reporting = true })
+            }
+        }
+
+        Column(
+            Modifier.widthIn(max = 600.dp).navigationBarsPadding().padding(top = 18.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(t.name, style = MaterialTheme.typography.titleLarge)
+                Text("${creditsLabel(vm.credits)} left", fontSize = 14.sp, color = WColors.Muted)
+            }
+            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PrimaryButton(
+                    "Share",
+                    onClick = { vm.shareIntent()?.let(context::startActivity) },
+                    icon = WIcons.Share,
+                    modifier = Modifier.weight(1f),
+                )
+                RoundButton(
+                    WIcons.Download,
+                    if (saving) "Saving" else "Save to phone",
+                    onClick = {
+                        saving = true
+                        vm.saveCurrent { ok ->
+                            saving = false
+                            Toast.makeText(
+                                context,
+                                if (ok) "Saved to Pictures/Wander" else "Couldn't save the image",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    },
+                    size = 56.dp,
+                    enabled = !saving,
+                )
+                RoundButton(WIcons.Refresh, "Make another version", onRegenerate, size = 56.dp)
+            }
+            if (others.isNotEmpty()) {
+                Text("Same photo, next stop", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp))
+                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(others, key = { it.id }) { o ->
+                        Surface(
+                            onClick = { onTryStyle(o.id) },
+                            shape = StoneShape,
+                            color = o.color,
+                            modifier = Modifier.size(70.dp, 82.dp).semantics { contentDescription = "Try ${o.name}" },
+                        ) { StyleCover(o, Modifier.fillMaxSize()) }
+                    }
+                }
+            }
+        }
+
+        if (reporting) {
+            ReportDialog(
+                onDismiss = { reporting = false },
+                onSend = { reason, note ->
+                    reporting = false
+                    vm.reportCurrent(reason, note) { ok ->
+                        Toast.makeText(
+                            context,
+                            if (ok) "Thanks. We'll review this image." else "Couldn't send the report. Try again.",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                },
+            )
+        }
+    }
+}
+
+/**
+ * The result over the original photo, with a line to drag between them. It opens on the photo and wipes
+ * to the result. Until the original has loaded (or if it's gone) it's just the result.
+ */
+@Composable
+private fun CompareSlider(before: Bitmap?, after: Bitmap, description: String, modifier: Modifier = Modifier) {
+    val afterPainter = remember(after) { BitmapPainter(after.asImageBitmap()) }
+    if (before == null) {
+        Image(afterPainter, description, modifier, contentScale = ContentScale.Crop)
+        return
+    }
+    val beforePainter = remember(before) { BitmapPainter(before.asImageBitmap()) }
+    var split by rememberSaveable { mutableFloatStateOf(1f) }
+    var opened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!opened) {
+            animate(1f, SPLIT_MIN, animationSpec = tween(900, delayMillis = 350)) { v, _ -> if (!opened) split = v }
+            opened = true
+        }
+    }
+    fun moveTo(v: Float) {
+        opened = true
+        split = v.coerceIn(SPLIT_MIN, 1f - SPLIT_MIN)
+    }
+    BoxWithConstraints(
+        modifier
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { change, dx ->
+                    change.consume()
+                    moveTo(split + dx / size.width)
+                }
+            }
+            .semantics {
+                contentDescription = "$description. Slide to compare with your photo"
+                progressBarRangeInfo = ProgressBarRangeInfo(split, 0f..1f)
+                setProgress { moveTo(it); true }
+            },
+    ) {
+        BeforeAfter(beforePainter, afterPainter, split, Modifier.fillMaxSize())
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .offset { IntOffset((maxWidth.toPx() * split - 24.dp.toPx()).roundToInt(), (maxHeight.toPx() * 0.22f).roundToInt()) }
+                .size(48.dp)
+                .background(WColors.Brand, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { Icon(WIcons.Compare, null, tint = WColors.OnBrand, modifier = Modifier.size(24.dp)) }
+    }
+}
+
+/** How close to an edge the line stops, so its handle stays in reach. */
+private const val SPLIT_MIN = 0.08f
+
+private val REPORT_REASONS = listOf(
+    "sexual" to "Sexual or nude",
+    "violent" to "Violent or gory",
+    "hateful" to "Hateful or harassing",
+    "illegal" to "Illegal, or misuses someone's likeness",
+    "other" to "Something else",
+)
+
+/** Report a generated image (Google Play's AI-Generated Content policy): a reason and an optional note. */
+@Composable
+private fun ReportDialog(onDismiss: () -> Unit, onSend: (reason: String, note: String) -> Unit) {
+    var reason by rememberSaveable { mutableStateOf<String?>(null) }
+    var note by rememberSaveable { mutableStateOf("") }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Report this image") },
+        text = {
+            Column(Modifier.selectableGroup()) {
+                Text("What's wrong with it?", fontSize = 14.sp, color = WColors.Muted)
+                REPORT_REASONS.forEach { (value, label) ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .selectable(selected = reason == value, role = Role.RadioButton, onClick = { reason = value })
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.RadioButton(selected = reason == value, onClick = null)
+                        Text(label, fontSize = 14.sp, modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
+                androidx.compose.material3.OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it.take(1000) },
+                    placeholder = { Text("Add details (optional)", fontSize = 14.sp) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    minLines = 2,
+                    maxLines = 4,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { reason?.let { onSend(it, note) } }, enabled = reason != null) {
+                Text("Send report", color = if (reason != null) WColors.Error else WColors.Muted)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = WColors.Brand) }
+        },
+        containerColor = WColors.Raised,
+    )
+}

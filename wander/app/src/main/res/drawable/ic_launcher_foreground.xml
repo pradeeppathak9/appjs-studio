@@ -1,0 +1,10 @@
+<!-- A roadside milestone with a W, in front of the hills. Launchers show the middle 72 of 108. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#3FA7CF" android:pathData="M0,66l24,-20 20,16 26,-24 38,30v40H0z" />
+    <path android:fillColor="#0B7A4B" android:pathData="M0,78h108v30h-108z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M34,82V50a20,20 0,0 1,40 0v32z" />
+    <path android:fillColor="#FF5B2E" android:pathData="M34,52V50a20,20 0,0 1,40 0v2z" />
+    <path android:fillColor="#10231F" android:pathData="M41,59h6l3,13 2.6,-13h3l2.6,13 3,-13h6l-5.8,20h-5.4l-2,-9 -2,9h-5.4z" />
+</vector>

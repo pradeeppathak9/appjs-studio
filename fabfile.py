@@ -105,6 +105,7 @@ def _rsync_repo(conn: Connection, cfg: dict) -> None:
         "--exclude 'node_modules' --exclude '.venv' --exclude '__pycache__' "
         "--exclude '.pytest_cache' --exclude 'studio/data' --exclude 'studio/deploy/data' "
         "--exclude 'restyle/build' --exclude 'restyle/app/build' --exclude 'restyle/.gradle' "
+        "--exclude 'wander/build' --exclude 'wander/app/build' --exclude 'wander/.gradle' "
         "--exclude 'backups' "
         f"./ {shlex.quote(dest)}"
     )

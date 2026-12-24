@@ -1,0 +1,8 @@
+<resources>
+    <!-- Android 12+ shows the app icon on this colour while the app starts -->
+    <style name="Theme.Wander" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:windowSplashScreenBackground">@color/background</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/icon_background</item>
+    </style>
+</resources>
