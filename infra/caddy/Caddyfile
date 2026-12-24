@@ -36,3 +36,27 @@
 		reverse_proxy autorev-web:80
 	}
 }
+
+# MarktMakrs: its own repo (github marktmakrs), checked out at ~/marktmakrs on the server. Upstreams are
+# aliases on the marktmakrs-edge network (marktmakrs/deploy/docker-compose.edge.yml). Same routes as the
+# Caddy on its old server (marktmakrs/deploy/caddy/Caddyfile). www is served too, not redirected:
+# FRONTEND_ORIGIN there is https://www.marktmakrs.in.
+{$MARKTMAKRS_DOMAIN}, www.{$MARKTMAKRS_DOMAIN} {
+	encode zstd gzip
+	handle /api/* {
+		reverse_proxy marktmakrs-api:8000
+	}
+	@marktmakrs_docs path /docs /redoc /openapi.json
+	handle @marktmakrs_docs {
+		reverse_proxy marktmakrs-api:8000
+	}
+	handle {
+		reverse_proxy marktmakrs-web:80
+	}
+}
+
+# MarktMakrs's trade app. It does its own sign-in, so nothing here restricts access.
+trade.{$MARKTMAKRS_DOMAIN} {
+	header X-Robots-Tag "noindex, nofollow"
+	reverse_proxy marktmakrs-trade:8200
+}
