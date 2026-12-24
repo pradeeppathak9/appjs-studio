@@ -14,8 +14,7 @@ the environment: APPJS_HOST, APPJS_USER, APPJS_PORT, APPJS_REPO_DIR, APPJS_BRANC
 
 What runs where (see each service's README):
 - infra/                         Postgres, Redis, Caddy (`--profile edge`)
-- studio/deploy/                 Studio api/worker/console + restyle-web, from images on ghcr.io
-                                 (build and push them first with `fab build-studio`)
+- studio/deploy/                 Studio api/worker/console + restyle-web, built from source on the server
 - autorev/                       backend + console, built from source on the server
 - autorev/ (worker compose)      Celery worker, beat, flower
 
@@ -46,8 +45,12 @@ TARGETS: dict[str, dict] = {
 }
 
 REPO_URL = "git@github.com:pradeeppathak9/appjs-studio.git"
-REGISTRY = "ghcr.io/pradeeppathak9"
-PLATFORM = "linux/amd64"  # the server's CPU; linux/arm64 for ARM servers
+# Studio's images (name -> build context). They are built on the server and never pushed to a registry.
+STUDIO_IMAGES = {
+    "appjs-studio-api": "studio",
+    "appjs-studio-web": "studio/web",
+    "restyle-web": "restyle-web",
+}
 
 STUDIO_COMPOSE = "docker compose -f docker-compose.prod.yaml"
 AUTOREV_WORKERS_COMPOSE = "docker compose -f docker-compose.worker.yaml"
@@ -234,31 +237,8 @@ def bootstrap(c, target="prod", sync_local=None):
         f"  {repo}/infra/.env          long random passwords, APP_DB_CREATEDB=false, STUDIO_DOMAIN, RESTYLE_DOMAIN\n"
         f"  {repo}/studio/deploy/.env  STUDIO_DB_PASSWORD (= infra's), SECRETS_KEY, OTP_SECRET, SETUP_TOKEN, keys\n"
         f"  {repo}/autorev/.env        AUTOREV_DATABASE_URL (password = infra's AUTOREV_DB_PASSWORD), AUTOREV_SETUP_TOKEN\n"
-        "  docker login ghcr.io       (to pull Studio's private images)\n"
         "Then: fab deploy"
     )
-
-
-# ── Tasks: build (your machine) ──────────────────────────────────────────────────────────────
-@task(help={"tag": "Image tag (default: YYYY-MM-DD-<short sha>)", "platform": f"default {PLATFORM}"})
-def build_studio(c, tag="", platform=PLATFORM):
-    """Build and push Studio's api and console images and restyle-web's, tagged `tag` and `latest`."""
-    local = c if isinstance(c, Context) and not isinstance(c, Connection) else Context()
-    if not tag:
-        sha = local.run("git rev-parse --short HEAD", hide=True).stdout.strip()
-        tag = f"{datetime.now():%Y-%m-%d}-{sha}"
-    images = {
-        "appjs-studio-api": "studio",
-        "appjs-studio-web": "studio/web",
-        "restyle-web": "restyle-web",
-    }
-    for name, context in images.items():
-        local.run(
-            f"docker buildx build --platform {platform} "
-            f"-t {REGISTRY}/{name}:{tag} -t {REGISTRY}/{name}:latest --push {context}",
-            pty=True,
-        )
-    print(f"\nPushed tag {tag}. Deploy it with: fab studio --tag {tag}")
 
 
 # ── Tasks: deploy (the server) ───────────────────────────────────────────────────────────────
@@ -294,29 +274,30 @@ def infra(c, target="prod", pull=True, edge=None):
 @task(
     help={
         "target": "Server name from TARGETS (default: prod)",
-        "tag": "Image tag to run (default: TAG from studio/deploy/.env, else latest)",
+        "tag": "Image tag to build or run (default: YYYY-MM-DD-<short sha>; with --no-build, TAG from studio/deploy/.env)",
         "pull": "git pull first (default: yes)",
-        "build": "Build images on the server instead of pulling from ghcr.io (default: no)",
+        "build": "Build the images first (default: yes; --no-build runs ones already on the server, e.g. to roll back)",
     }
 )
-def studio(c, target="prod", tag="", pull=True, build=False):
-    """Pull (or build) and restart Studio (migrate, api, worker, console) and restyle-web."""
+def studio(c, target="prod", tag="", pull=True, build=True):
+    """Build and restart Studio (migrate, api, worker, console) and restyle-web."""
     conn, cfg = _conn(c, target)
     if pull:
         _update_code(conn, cfg)
     _require_env(conn, cfg, "studio/deploy/.env")
-    env = {"TAG": tag} if tag else {}
     if build:
         with conn.cd(_repo(cfg)):
-            t = shlex.quote(tag or "latest")
-            conn.run(f"docker build -t {REGISTRY}/appjs-studio-api:{t} -t {REGISTRY}/appjs-studio-api:latest studio")
-            conn.run(f"docker build -t {REGISTRY}/appjs-studio-web:{t} -t {REGISTRY}/appjs-studio-web:latest studio/web")
-            conn.run(f"docker build -t {REGISTRY}/restyle-web:{t} -t {REGISTRY}/restyle-web:latest restyle-web")
+            if not tag:
+                sha = conn.run("git rev-parse --short HEAD", hide=True).stdout.strip()
+                tag = f"{datetime.now():%Y-%m-%d}-{sha}"
+            for name, context in STUDIO_IMAGES.items():
+                conn.run(f"docker build -t {name}:{shlex.quote(tag)} -t {name}:latest {context}")
+    env = {"TAG": tag} if tag else {}
     with conn.cd(_repo(cfg, "studio/deploy")):
-        if not build:
-            conn.run(f"{STUDIO_COMPOSE} pull", env=env)
         conn.run(f"{STUDIO_COMPOSE} up -d --remove-orphans", env=env)  # migrate runs before api/worker
         conn.run(f"{STUDIO_COMPOSE} ps", env=env)
+    if tag:
+        print(f"\nRunning tag {tag}. Set TAG={tag} in studio/deploy/.env so a plain `docker compose up` keeps it.")
 
 
 @task(
@@ -346,11 +327,11 @@ def autorev(c, target="prod", workers=True, pull=True):
     help={
         "target": "Server name from TARGETS (default: prod)",
         "tag": "Studio image tag",
-        "build": "Build Studio images on the server instead of pulling from ghcr.io (default: no)",
+        "build": "Build Studio's images first (default: yes; --no-build runs ones already on the server)",
         "with_autorev": "Also deploy autorev (default: yes; --no-with-autorev skips it)",
     }
 )
-def deploy(c, target="prod", tag="", build=False, with_autorev=True):
+def deploy(c, target="prod", tag="", build=True, with_autorev=True):
     """Infra, then studio, then autorev (payments; it refuses to start with an unsafe .env)."""
     conn, cfg = _conn(c, target)
     _update_code(conn, cfg)
