@@ -1,10 +1,11 @@
-/** App settings: how the app's users sign in, which payment gateway it uses, and its plans.
- * Each section saves on its own (PATCH), so saving one never overwrites another. */
+/** App settings, one tab per kind of setting (`?tab=`): sign-in, plans, payments, Google Play, AI providers.
+ * Each tab saves on its own (PATCH), so saving one never overwrites another. Every tab stays mounted,
+ * so switching keeps what was typed; a dot marks tabs with unsaved changes. */
 import {
   Alert,
   Badge,
+  Box,
   Button,
-  Grid,
   Group,
   List,
   NumberInput,
@@ -13,16 +14,19 @@ import {
   Skeleton,
   Stack,
   Switch,
+  Tabs,
   Text,
   Textarea,
   TextInput,
   Title,
 } from "@mantine/core";
 import { useForm } from "@mantine/form";
+import { useMediaQuery } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
 import {
   IconArrowLeft,
   IconBrandGooglePlay,
+  IconCoins,
   IconCreditCard,
   IconDeviceFloppy,
   IconKey,
@@ -30,7 +34,8 @@ import {
   IconUsers,
 } from "@tabler/icons-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams } from "react-router";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Link, useParams, useSearchParams } from "react-router";
 import { errorMessage } from "../../api/client";
 import {
   keys,
@@ -38,10 +43,13 @@ import {
   testGooglePlay,
   testPayments,
   useAdminApp,
+  usePlans,
   useProviders,
 } from "../../api/queries";
 import type { AppDetail } from "../../api/types";
-import { AppAvatar, Section } from "../../components/ui";
+import { CopyBlock } from "../../components/common";
+import { AppAvatar, Section, StatusDot } from "../../components/ui";
+import { UnsavedGuard } from "../../components/UnsavedGuard";
 import {
   appValues,
   autorevWebhookUrl,
@@ -55,26 +63,38 @@ import {
 import { fieldErrors } from "../../lib/formErrors";
 import { Plans } from "./AppEndUsers";
 
+type SectionProps = { app: AppDetail; onDirty: (dirty: boolean) => void };
+
+/** Tells the page whether a tab has unsaved changes. */
+function useReportDirty(dirty: boolean, onDirty: (dirty: boolean) => void) {
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+}
+
 /** A form over the app's settings that saves `body(values)` with PATCH. */
 function useSectionForm(
-  app: AppDetail,
+  { app, onDirty }: SectionProps,
   body: (v: AppFormValues) => object,
   saved: string,
+  onSaved?: (v: AppFormValues) => void,
 ) {
   const qc = useQueryClient();
   const form = useForm<AppFormValues>({ initialValues: appValues(app) });
   const save = useMutation({
     meta: { quiet: true },
     mutationFn: (v: AppFormValues) => patchApp(app.id, body(v)),
-    onSuccess: (a) => {
+    onSuccess: (a, sent) => {
       qc.setQueryData(keys.adminApp(a.id), a);
       qc.invalidateQueries({ queryKey: keys.admin });
+      // Also blanks the write-only secrets: they are saved, and would otherwise count as unsaved.
+      form.setValues(appValues(a));
       form.resetDirty(appValues(a));
+      onSaved?.(sent);
       notifications.show({ color: "green", message: saved });
     },
     onError: (e) =>
       form.setErrors(fieldErrors(e, (p) => p in form.values).errors),
   });
+  useReportDirty(form.isDirty(), onDirty);
   const rest = fieldErrors(save.error, (p) => p in form.values).rest;
   const problem =
     save.error && (rest.length || !Object.keys(form.errors).length)
@@ -258,9 +278,10 @@ function PhoneProvider({ app, form }: { app: AppDetail; form: SectionForm }) {
   );
 }
 
-function SignInSettings({ app }: { app: AppDetail }) {
+function SignInSettings(props: SectionProps) {
+  const { app } = props;
   const { form, save, problem } = useSectionForm(
-    app,
+    props,
     signInBody,
     "Sign-in settings saved",
   );
@@ -339,9 +360,10 @@ const PROVIDERS: { value: AppFormValues["payment_provider"]; label: string }[] =
     { value: "phonepe", label: "PhonePe" },
   ];
 
-function PaymentSettings({ app }: { app: AppDetail }) {
+function PaymentSettings(props: SectionProps) {
+  const { app } = props;
   const { form, save, problem } = useSectionForm(
-    app,
+    props,
     paymentBody,
     "Payment settings saved",
   );
@@ -482,11 +504,17 @@ function PaymentSettings({ app }: { app: AppDetail }) {
   );
 }
 
-function GooglePlaySettings({ app }: { app: AppDetail }) {
+function GooglePlaySettings(props: SectionProps) {
+  const { app } = props;
+  const [savedToken, setSavedToken] = useState("");
   const { form, save, problem } = useSectionForm(
-    app,
+    props,
     googlePlayBody,
     "Google Play settings saved",
+    (sent) => {
+      const token = sent.google_play_rtdn_token.trim();
+      if (token) setSavedToken(token);
+    },
   );
   const v = form.values;
   const connected =
@@ -555,7 +583,41 @@ function GooglePlaySettings({ app }: { app: AppDetail }) {
                 </Badge>
               )}
             </Group>
-            <Group gap="sm">
+            <Text size="xs" c="dimmed" mb="xs">
+              Play's real-time notifications (renewals, cancellations, refunds)
+              arrive at a URL carrying this token.
+            </Text>
+            {typedToken ? (
+              <Alert
+                color="yellow"
+                title="Not saved yet"
+                data-testid="rtdn-unsaved"
+              >
+                <Stack gap="xs" align="flex-start">
+                  <Text size="sm">
+                    Save the token first. Its URL for the Pub/Sub push
+                    subscription appears here once it works.
+                    {app.google_play_rtdn_token_set &&
+                      " The current URL stops working when you save."}
+                  </Text>
+                  <Group gap="xs">
+                    <Button type="submit" size="xs" loading={save.isPending}>
+                      Save now
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="subtle"
+                      color="gray"
+                      onClick={() =>
+                        form.setFieldValue("google_play_rtdn_token", "")
+                      }
+                    >
+                      Discard
+                    </Button>
+                  </Group>
+                </Stack>
+              </Alert>
+            ) : (
               <Button
                 variant="light"
                 size="compact-sm"
@@ -566,21 +628,28 @@ function GooglePlaySettings({ app }: { app: AppDetail }) {
               >
                 {app.google_play_rtdn_token_set ? "Replace" : "Generate"}
               </Button>
-            </Group>
-            {typedToken ? (
-              <Text size="xs" mt={4} style={{ wordBreak: "break-all" }}>
-                Save, then point the Pub/Sub push subscription for Play's
-                notifications at{" "}
-                <code>
-                  {googlePlayNotificationUrl(window.location.origin, typedToken)}
-                </code>
-                . This is the only time the URL is shown.
-              </Text>
-            ) : (
-              <Text size="xs" c="dimmed" mt={4}>
-                Play's real-time notifications (renewals, cancellations,
-                refunds) arrive at a URL carrying this token.
-              </Text>
+            )}
+            {savedToken && !typedToken && (
+              <Alert
+                color="green"
+                title="Saved. Copy this URL now"
+                mt="sm"
+                data-testid="rtdn-saved"
+              >
+                <Stack gap="xs">
+                  <Text size="sm">
+                    Point the Pub/Sub push subscription for Play's notifications
+                    at it. It can't be shown again after you leave this page.
+                  </Text>
+                  <CopyBlock
+                    value={googlePlayNotificationUrl(
+                      window.location.origin,
+                      savedToken,
+                    )}
+                    testId="rtdn-url"
+                  />
+                </Stack>
+              </Alert>
             )}
             {form.errors.google_play_rtdn_token && (
               <Text size="xs" c="red">
@@ -636,7 +705,7 @@ type KeyField = (typeof PROVIDER_KEYS)[number]["field"];
 
 /** The app's own AI provider keys: its generations are billed to these accounts. A provider without
  * one uses the server's key from .env, if the server has one. */
-function ProviderKeys({ app }: { app: AppDetail }) {
+function ProviderKeys({ app, onDirty }: SectionProps) {
   const qc = useQueryClient();
   const server = useProviders();
   const serverHas = new Set((server.data ?? []).map((p) => p.name));
@@ -648,14 +717,16 @@ function ProviderKeys({ app }: { app: AppDetail }) {
     qc.setQueryData(keys.adminApp(a.id), a);
     qc.invalidateQueries({ queryKey: keys.admin });
     qc.invalidateQueries({ queryKey: keys.appProviders(a.id) });
-    form.reset();
     notifications.show({ color: "green", message });
   };
   const save = useMutation({
     meta: { quiet: true },
     mutationFn: (v: Record<KeyField, string>) =>
       patchApp(app.id, Object.fromEntries(Object.entries(v).filter(([, x]) => x.trim()).map(([k, x]) => [k, x.trim()]))),
-    onSuccess: (a) => done(a, "Provider keys saved"),
+    onSuccess: (a) => {
+      form.reset();
+      done(a, "Provider keys saved");
+    },
     onError: (e) => form.setErrors(fieldErrors(e, (p) => p in form.values).errors),
   });
   const remove = useMutation({
@@ -663,6 +734,7 @@ function ProviderKeys({ app }: { app: AppDetail }) {
     onSuccess: (a) => done(a, "Key removed: the app uses the server's key again"),
   });
   const typed = Object.values(form.values).some((x) => x.trim());
+  useReportDirty(typed, onDirty);
   const problem = save.error && !Object.keys(form.errors).length ? errorMessage(save.error) : null;
 
   return (
@@ -739,6 +811,130 @@ function ProviderKeys({ app }: { app: AppDetail }) {
   );
 }
 
+const TABS = ["sign-in", "plans", "payments", "google-play", "ai-providers"] as const;
+type Tab = (typeof TABS)[number];
+const isTab = (x: string | null): x is Tab => TABS.includes(x as Tab);
+
+/** Each tab's label, icon and current state in a few words. */
+function useTabInfo(
+  app: AppDetail,
+): Record<Tab, { label: string; icon: ReactNode; state: string }> {
+  const plans = usePlans(app.id);
+  const offered = plans.data?.filter((p) => p.status === "active").length;
+  const signIn = [
+    app.auth_phone_enabled && "Phone",
+    app.auth_google_enabled && "Google",
+  ].filter(Boolean);
+  const gateway = PROVIDERS.find((p) => p.value === app.payment_provider);
+  const ownKeys = Object.values(app.provider_keys_set ?? {}).filter(Boolean).length;
+  return {
+    "sign-in": {
+      label: "Sign-in",
+      icon: <IconLogin size={18} stroke={1.6} />,
+      state: signIn.join(" and ") || "Off",
+    },
+    plans: {
+      label: "Plans",
+      icon: <IconCoins size={18} stroke={1.6} />,
+      state: offered === undefined ? "…" : offered ? `${offered} offered` : "None offered",
+    },
+    payments: {
+      label: "Payments",
+      icon: <IconCreditCard size={18} stroke={1.6} />,
+      state:
+        app.payment_provider === "none"
+          ? "No gateway"
+          : `${gateway?.label}${app.autorev_app_id && app.autorev_api_key_set ? "" : ", not connected"}`,
+    },
+    "google-play": {
+      label: "Google Play",
+      icon: <IconBrandGooglePlay size={18} stroke={1.6} />,
+      state: !app.google_play_enabled
+        ? "Off"
+        : app.google_play_package && app.google_play_service_account_email
+          ? "On"
+          : "Incomplete",
+    },
+    "ai-providers": {
+      label: "AI providers",
+      icon: <IconKey size={18} stroke={1.6} />,
+      state: ownKeys ? `${ownKeys} own ${ownKeys === 1 ? "key" : "keys"}` : "Server keys",
+    },
+  };
+}
+
+function SettingsTabs({ app }: { app: AppDetail }) {
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get("tab");
+  const tab: Tab = isTab(wanted) ? wanted : "sign-in";
+  const info = useTabInfo(app);
+  // Beside the content when there is room, else a row above it that scrolls sideways.
+  const wide = useMediaQuery("(min-width: 75em)", true, { getInitialValueInEffect: false });
+  const [dirty, setDirty] = useState<Partial<Record<Tab, boolean>>>({});
+  const report = useCallback(
+    (t: Tab, d: boolean) => setDirty((x) => (!!x[t] === d ? x : { ...x, [t]: d })),
+    [],
+  );
+  const onSignIn = useCallback((d: boolean) => report("sign-in", d), [report]);
+  const onPayments = useCallback((d: boolean) => report("payments", d), [report]);
+  const onGooglePlay = useCallback((d: boolean) => report("google-play", d), [report]);
+  const onAiProviders = useCallback((d: boolean) => report("ai-providers", d), [report]);
+
+  // On a narrow screen the open tab may be off to the side of the row.
+  useEffect(() => {
+    if (!wide) document.getElementById(`settings-tab-${tab}`)?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [tab, wide]);
+
+  return (
+    <>
+      <UnsavedGuard where={TABS.filter((t) => dirty[t]).map((t) => info[t].label)} />
+      <Tabs
+        value={tab}
+        onChange={(t) => t && setParams({ tab: t }, { replace: true })}
+        orientation={wide ? "vertical" : "horizontal"}
+        variant="pills"
+        id="settings"
+        className="settings-tabs"
+      >
+        <Tabs.List aria-label="App settings">
+          {TABS.map((t) => (
+            <Tabs.Tab
+              key={t}
+              value={t}
+              leftSection={info[t].icon}
+              rightSection={dirty[t] ? <StatusDot color="yellow" label="Unsaved changes" /> : undefined}
+            >
+              {info[t].label}
+              {wide && (
+                <Text size="xs" c="dimmed" data-testid={`tab-state-${t}`}>
+                  {info[t].state}
+                </Text>
+              )}
+            </Tabs.Tab>
+          ))}
+        </Tabs.List>
+        <Box className="settings-panels">
+          <Tabs.Panel value="sign-in">
+            <SignInSettings app={app} onDirty={onSignIn} />
+          </Tabs.Panel>
+          <Tabs.Panel value="plans">
+            <Plans app={app} />
+          </Tabs.Panel>
+          <Tabs.Panel value="payments">
+            <PaymentSettings app={app} onDirty={onPayments} />
+          </Tabs.Panel>
+          <Tabs.Panel value="google-play">
+            <GooglePlaySettings app={app} onDirty={onGooglePlay} />
+          </Tabs.Panel>
+          <Tabs.Panel value="ai-providers">
+            <ProviderKeys app={app} onDirty={onAiProviders} />
+          </Tabs.Panel>
+        </Box>
+      </Tabs>
+    </>
+  );
+}
+
 /** Admin → Apps → the app → App settings, and the app dashboard's Settings tab (`inApp`, admins only). */
 export function AdminAppSettingsPage({ inApp = false }: { inApp?: boolean }) {
   const { appId } = useParams();
@@ -767,17 +963,23 @@ export function AdminAppSettingsPage({ inApp = false }: { inApp?: boolean }) {
         </Button>
       )}
       <Group justify="space-between" wrap="wrap">
-        <Group gap="md" wrap="nowrap">
-          <AppAvatar name={a.name} slug={a.slug} size={44} />
-          <div>
-            <Title order={3} fz={20}>
-              App settings
-            </Title>
-            <Text c="dimmed" size="sm">
-              {a.name} · {a.slug}
-            </Text>
-          </div>
-        </Group>
+        {inApp ? (
+          <Title order={3} fz={20}>
+            App settings
+          </Title>
+        ) : (
+          <Group gap="md" wrap="nowrap">
+            <AppAvatar name={a.name} slug={a.slug} size={44} />
+            <div>
+              <Title order={3} fz={20}>
+                App settings
+              </Title>
+              <Text c="dimmed" size="sm">
+                {a.name} · {a.slug}
+              </Text>
+            </div>
+          </Group>
+        )}
         {inApp && (
           <Button
             component={Link}
@@ -790,19 +992,7 @@ export function AdminAppSettingsPage({ inApp = false }: { inApp?: boolean }) {
           </Button>
         )}
       </Group>
-      <Grid gap="lg">
-        <Grid.Col span={{ base: 12, lg: 6 }}>
-          <Stack gap="lg">
-            <SignInSettings app={a} />
-            <PaymentSettings app={a} />
-            <GooglePlaySettings app={a} />
-            <ProviderKeys key={a.updated_at} app={a} />
-          </Stack>
-        </Grid.Col>
-        <Grid.Col span={{ base: 12, lg: 6 }}>
-          <Plans app={a} />
-        </Grid.Col>
-      </Grid>
+      <SettingsTabs key={a.id} app={a} />
     </Stack>
   );
 }

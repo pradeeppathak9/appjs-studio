@@ -99,5 +99,8 @@ docker compose -f docker-compose.prod.yaml up -d --scale worker=3   # more worke
 tar czf data-$(date +%F).tgz data
 ```
 
+With `ASSET_STORE=s3` the files are in the bucket, not in `./data`: see "Backups" in
+[docs/STORAGE.md](../docs/STORAGE.md).
+
 Keep `SECRETS_KEY` and `OTP_SECRET` stable: a new `SECRETS_KEY` makes every saved credential (apps'
 MSG91 and provider keys) unreadable.

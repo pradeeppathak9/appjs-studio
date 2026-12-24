@@ -422,7 +422,7 @@ def revoke_subscription(
     if sub.razorpay_token_id:
         handler = get_handler(_get_razorpay_detail(app.id, db))
         try:
-            handler.cancel_token(sub.razorpay_customer_id, sub.razorpay_token_id)
+            handler.cancel_token(sub.razorpay_customer_id, sub.razorpay_token_id, sub.method)
         except RazorpayException as e:
             raise HTTPException(status_code=502, detail=f"Razorpay error: {e}")
     # Without a token there is no mandate yet; cancelling only stops the setup.

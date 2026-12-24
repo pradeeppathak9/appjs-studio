@@ -78,7 +78,7 @@ def test_webhook_activation_is_announced(db, client, rzp, hooks):
 
 def test_revoke_is_announced(db, client, rzp, hooks):
     sub_id = active_sub(db, client, rzp, due=TODAY + timedelta(days=10))
-    rzp.routes["POST /customers/cust_1/tokens/token_new/cancel"] = {"status": "cancelled"}
+    rzp.routes["PUT /customers/cust_1/tokens/token_new/cancel"] = {"status": "cancelled"}
     assert client.post(f"{BASE}/revoke/{sub_id}", headers=AUTH).json()["state"] == "CANCELLED"
     [d] = deliveries(db, "subscription.revoked")
     assert d.payload["data"]["state"] == "CANCELLED"

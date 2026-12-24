@@ -75,7 +75,7 @@ test("tester changes the temporary password, sees only their app and no admin", 
   await expect(page.getByRole("link", { name: "Admin" })).toHaveCount(0);
 
   await appCard(page).click();
-  await expect(appNav(page)).toHaveText(["Templates", "Test", "Jobs"]);
+  await expect(appNav(page)).toHaveText(["Templates", "Test", "Jobs", "Integration guide"]);
   await page.goto(`${new URL(page.url()).pathname}/free`);
   await expect(page.getByTestId("forbidden")).toBeVisible();
 

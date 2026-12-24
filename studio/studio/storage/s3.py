@@ -55,14 +55,22 @@ class S3AssetStore:
     def temp_dir(self) -> Path:
         return self._tmp
 
+    @staticmethod
+    def _content_type(key: str) -> dict[str, str]:
+        return {"ContentType": mimetypes.guess_type(key)[0] or "application/octet-stream"}
+
+    def copy_in(self, rel_path: str, path: Path) -> None:
+        """Upload a local file to rel_path, leaving the file where it is."""
+        key = self._check(rel_path)
+        self.client.upload_file(str(path), self.bucket, key, ExtraArgs=self._content_type(key))
+
     def _upload(self, key: str, content: bytes | Path) -> int:
-        extra = {"ContentType": mimetypes.guess_type(key)[0] or "application/octet-stream"}
         if isinstance(content, Path):
             size = content.stat().st_size
-            self.client.upload_file(str(content), self.bucket, key, ExtraArgs=extra)
+            self.copy_in(key, content)
             content.unlink(missing_ok=True)
             return size
-        self.client.put_object(Bucket=self.bucket, Key=key, Body=content, **extra)
+        self.client.put_object(Bucket=self.bucket, Key=key, Body=content, **self._content_type(key))
         return len(content)
 
     async def put(self, job_id: str, name: str, content: bytes | Path, ext: str) -> tuple[str, int]:
@@ -121,14 +129,15 @@ class S3AssetStore:
 
     # ---- deletes --------------------------------------------------------------------------------
     def _delete_keys(self, keys: list[str]) -> None:
-        for i in range(0, len(keys), 1000):
-            batch = [{"Key": k} for k in keys[i : i + 1000]]
-            if batch:
-                self.client.delete_objects(Bucket=self.bucket, Delete={"Objects": batch, "Quiet": True})
+        # One request per key (a job has a handful): the batch call, DeleteObjects, needs a checksum that
+        # S3-compatible stores disagree on, and reports failed keys in a 200 response.
+        for key in keys:
+            self.client.delete_object(Bucket=self.bucket, Key=key)
 
     def _delete_prefix(self, prefix: str) -> None:
+        # ListObjects, not V2: every S3-compatible store pages through it
         keys: list[str] = []
-        for page in self.client.get_paginator("list_objects_v2").paginate(Bucket=self.bucket, Prefix=prefix):
+        for page in self.client.get_paginator("list_objects").paginate(Bucket=self.bucket, Prefix=prefix):
             keys += [o["Key"] for o in page.get("Contents", [])]
         self._delete_keys(keys)
 
@@ -150,11 +159,14 @@ class S3AssetStore:
             removed += 1
         return removed
 
-    def exists(self, rel_path: str) -> bool:
+    def size(self, rel_path: str) -> int | None:
+        """The stored file's size in bytes, or None when the bucket doesn't have it."""
         try:
-            self.client.head_object(Bucket=self.bucket, Key=self._check(rel_path))
-            return True
+            return self.client.head_object(Bucket=self.bucket, Key=self._check(rel_path))["ContentLength"]
         except ClientError as e:
             if e.response.get("Error", {}).get("Code") in ("404", "NoSuchKey", "NotFound"):
-                return False
+                return None
             raise
+
+    def exists(self, rel_path: str) -> bool:
+        return self.size(rel_path) is not None

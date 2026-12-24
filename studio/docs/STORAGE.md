@@ -11,7 +11,8 @@ Studio keeps three kinds of files, under the same keys in either store:
 
 `ASSET_STORE=local` (the default) keeps everything under `DATA_DIR`. `ASSET_STORE=s3` puts the first
 three in a bucket (Cloudflare R2, Backblaze B2, AWS S3, MinIO, ...) and keeps only `tmp/` on disk.
-Code: `studio/storage/` (`local.py`, `s3.py`, `make_store` in `__init__.py`).
+Code: `studio/storage/` (`local.py`, `s3.py`, `make_store` in `__init__.py`; `tools.py` is the
+`studio storage` commands).
 
 ## How files are served
 
@@ -41,10 +42,11 @@ Clients:
 
 Done by hand in the Cloudflare dashboard (Studio never creates buckets or keys):
 
-1. R2 → Create bucket, e.g. `appjs-studio` (location hint: Asia-Pacific). Leave public access off.
-2. R2 → Manage API tokens → Create token: **Object Read & Write**, scoped to that bucket only. Note
-   the Access Key ID, Secret Access Key and the S3 endpoint `https://<account id>.r2.cloudflarestorage.com`.
-3. Bucket → Settings → CORS policy (for restyle-web; use your real RESTYLE_DOMAIN):
+1. Storage & databases → R2 → Overview. The first time, complete the R2 checkout.
+2. Create bucket: name `appjs-studio`, location hint Asia-Pacific, default storage class Standard. Don't
+   pick a jurisdiction. Leave the public development URL and custom domains off, so the bucket stays private.
+3. Bucket → Settings → CORS policy → Add CORS policy → JSON (for restyle-web; use your real RESTYLE_DOMAIN,
+   `https://restyle.appjs.tech` in production, without a slash at the end):
 
    ```json
    [
@@ -58,14 +60,16 @@ Done by hand in the Cloudflare dashboard (Studio never creates buckets or keys):
    ```
 
    Add `http://localhost:5180` while testing restyle-web locally against the bucket.
-4. Optional CDN: bucket → Settings → Custom domains → connect e.g. `img.<your domain>`, then set
-   `S3_PUBLIC_BASE_URL=https://img.<your domain>` (see the trade-off above).
-5. In Studio's `.env` (on the server: `studio/deploy/.env`; never commit it):
+4. Bucket → Settings → Object lifecycle rules: the rule under "Lifecycle" below.
+5. R2 → Overview → Account Details → API Tokens → Manage → Create Account API token: **Object Read &
+   Write**, applied to that bucket only. The next page shows the Access Key ID, the Secret Access Key (only
+   this once) and the S3 endpoint.
+6. In Studio's `.env` (on the server: `studio/deploy/.env`; never commit it):
 
    ```bash
-   ASSET_STORE=s3
+   ASSET_STORE=local            # s3 when you switch, see below
    S3_BUCKET=appjs-studio
-   S3_ENDPOINT_URL=https://<account id>.r2.cloudflarestorage.com
+   S3_ENDPOINT_URL=https://<account id>.r2.cloudflarestorage.com   # without the bucket name
    S3_REGION=auto
    S3_ACCESS_KEY_ID=...
    S3_SECRET_ACCESS_KEY=...
@@ -75,37 +79,58 @@ Done by hand in the Cloudflare dashboard (Studio never creates buckets or keys):
 
    Both the api and the worker need these (in prod they share `.env`). Keep the `./data` volume: `tmp/`
    is still there.
+7. Optional CDN, later: bucket → Settings → Custom domains → connect e.g. `img.<your domain>`, then set
+   `S3_PUBLIC_BASE_URL=https://img.<your domain>`. **A custom domain opens the whole bucket**, input photos
+   included, to anyone who has or guesses a key (keys contain random UUIDs); see the trade-off above.
+
+Downloads from R2 are free. Storage is $0.0185 per GB a month after the first 10 GB, and requests are free
+up to 1 million writes and 10 million reads a month (checked December 2026,
+[pricing](https://developers.cloudflare.com/r2/pricing/)).
+
+`s3.py` lists with ListObjects and deletes files one by one, instead of ListObjectsV2 and the batch call,
+because S3-compatible stores differ on those two.
 
 Other providers: AWS S3 → leave `S3_ENDPOINT_URL` unset and set `S3_REGION=ap-south-1`; Backblaze B2 →
 `S3_ENDPOINT_URL=https://s3.<region>.backblazeb2.com`, `S3_REGION=<region>`; MinIO → its URL.
 
-## One-time migration from `data/`
+## Moving from `data/` to the bucket
 
-Run on the server, from `studio/deploy/`, with [rclone](https://rclone.org) installed. Configure a
-remote once with `rclone config` (new remote `r2`, type `s3`, provider `Cloudflare`, the key pair and
-endpoint above, `no_check_bucket = true`), then:
+On the server, in `studio/deploy/`, with an image that has the `studio storage` commands. They use the
+`S3_*` settings whatever `ASSET_STORE` says, so everything up to step 3 leaves the running site alone.
 
 ```bash
-rclone copy ./data r2:appjs-studio --exclude 'tmp/**' --exclude '*.part' --transfers 16 --checksum --progress
+alias dc='docker compose -f docker-compose.prod.yaml'
+
+# 1. try the bucket: write, read, presigned URL, privacy, CORS, delete (its own throwaway files only)
+dc run --rm --no-deps api studio storage check --origin https://restyle.appjs.tech
+
+# 2. copy the files; ./data is not changed
+dc run --rm --no-deps api studio storage upload --dry-run
+dc run --rm --no-deps api studio storage upload
+
+# 3. switch: set ASSET_STORE=s3 in .env, then
+dc up -d api worker
+
+# 4. copy what was written between steps 2 and 3 (skips what is already there)
+dc run --rm --no-deps api studio storage upload
 ```
 
-(Without a saved remote: replace `r2:appjs-studio` with `:s3:appjs-studio` and add `--s3-provider
-Cloudflare --s3-endpoint https://<account id>.r2.cloudflarestorage.com --s3-access-key-id ...
---s3-secret-access-key ... --s3-no-check-bucket`.)
-
-Order, so no file is missed:
-1. `rclone copy` as above while Studio still runs on local disk (copies the bulk).
-2. Set the `ASSET_STORE=s3` settings, redeploy (`fab deploy`, only when you decide to).
-3. Run the same `rclone copy` again: it uploads only what was written between steps 1 and 2.
-4. Check: `rclone check ./data r2:appjs-studio --one-way --exclude 'tmp/**' --exclude '*.part'`,
-   then open a few old generations in the console.
-5. Keep `./data` (and its backups) until you're confident, then remove everything but `tmp/`.
+5. Open a few old generations and template covers in the console and in restyle-web, and make a new one.
+6. Keep `./data` until you're confident, then remove everything in it but `tmp/`. Until then, a photo
+   deleted from the bucket (by a person or the lifecycle rule) still has its old copy in `./data`.
+   Don't run `upload` again after step 4: it would put such files back.
 
 Database rows store keys (`assets.path`, `job_inputs.path`, `uploads.path`), not full paths, so
-nothing in Postgres changes. To go back, copy the bucket into `./data` the same way and set
-`ASSET_STORE=local`. `fab backup` dumps the database and `./data`; once on R2 the files are no longer in
-that backup (R2 is durable, but deletes are final: consider bucket versioning or a periodic
-`rclone sync` to another place).
+nothing in Postgres changes. To go back: copy the bucket into `./data` with [rclone](https://rclone.org)
+(a remote of type `s3`, provider `Cloudflare`, with the keys and endpoint above, then
+`rclone copy r2:appjs-studio ./data`; files owned by 10001:10001), set `ASSET_STORE=local` and run
+`dc up -d api worker`.
+
+## Backups
+
+`fab backup` dumps the database and `./data`; once on a bucket the files are no longer in that backup.
+R2 stores files durably, but a delete is final. Copy `assets/` and `uploads/` somewhere else from time to
+time, e.g. with `rclone sync`; leave out `inputs/`, or the copy keeps users' photos past the 30 days below.
 
 ## Lifecycle: deleting old input photos
 
@@ -125,6 +150,8 @@ action "Delete uploaded objects after **30** days". Or with any S3 API client:
   ]
 }
 ```
+
+Files copied from `./data` count as new on the day they are copied.
 
 Never put `assets/` or `uploads/` in it: uploads are template covers and reference images that live
 until a template stops using them. After 30 days, `inputs[].url` of older jobs returns `404` from the
