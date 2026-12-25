@@ -107,6 +107,14 @@ class RazorpayAPIHandler:
             payload["notes"] = notes
         return self._request("POST", "/orders", json=payload)
 
+    def create_payment_order(self, amount: int, currency: str = "INR", notes: Optional[dict] = None) -> dict:
+        """Order for a single one-time payment, captured automatically. No customer or token:
+        nothing about it can be charged again."""
+        payload = {"amount": amount, "currency": currency, "payment_capture": True}
+        if notes:
+            payload["notes"] = notes
+        return self._request("POST", "/orders", json=payload)
+
     def fetch_order(self, order_id: str) -> dict:
         return self._request("GET", f"/orders/{order_id}")
 

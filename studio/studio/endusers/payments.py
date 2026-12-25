@@ -10,6 +10,7 @@ starts a checkout through it, then turns what autorev reports into subscriptions
   * webhook      autorev's signed events: activated / next_payment_updated / halted / revoked /
                  payment_failed. Each delivery is applied once (payment_events.delivery_id).
   * cancel       revoke the mandate at autorev; the subscription runs to the end of the paid period
+  * top-ups      one-time purchases of credits (studio/endusers/topups.py)
   * reconcile    a periodic sweep (the worker, `studio payments reconcile`, or the admin endpoint) that
                  asks autorev about what its webhooks should have told us: orders still pending, and
                  subscriptions whose paid period is ending or just ended. Abandoned checkouts become
@@ -54,6 +55,7 @@ from studio.endusers.billing import (
 )
 from studio.endusers.google_play import GATEWAY as GOOGLE_PLAY
 from studio.endusers.google_play import GooglePlayBilling
+from studio.endusers.topups import CreditTopUps
 from studio.errors import ConflictError, NotFoundError, ServiceError, ValidationFailed
 
 log = logging.getLogger(__name__)
@@ -128,6 +130,12 @@ class AutorevClient:
     async def razorpay_revoke(self, subscription_id: str) -> dict:
         return await self._call("POST", f"/razorpay/revoke/{subscription_id}")
 
+    async def razorpay_payment(self, body: dict) -> dict:
+        return await self._call("POST", "/razorpay/payments", body)
+
+    async def razorpay_payment_status(self, payment_id: str) -> dict:
+        return await self._call("GET", f"/razorpay/payments/{payment_id}")
+
 
 def sign(secret: str, body: bytes) -> str:
     """autorev's X-Autorev-Signature: sha256=<HMAC-SHA256 of the raw body>."""
@@ -153,6 +161,20 @@ def indian_mobile(raw: str | None) -> str | None:
     return digits if re.fullmatch(r"[6-9]\d{9}", digits) else None
 
 
+def payer_details(
+    user: AppUser, name: str | None, email: str | None, phone: str | None
+) -> tuple[str, str, str]:
+    """The name, email and 10-digit mobile Razorpay needs: what the client sent, else the account's."""
+    name = (name or user.name or "").strip() or "Customer"
+    email = (email or user.email or "").strip()
+    if not EMAIL_RE.match(email):
+        raise ValidationFailed("enter your email address (the payment gateway needs one)", "email")
+    mobile = indian_mobile(phone or user.phone)
+    if mobile is None:
+        raise ValidationFailed("enter your 10-digit mobile number", "phone")
+    return name, email, mobile
+
+
 @dataclass
 class Reconciled:
     """What one reconciliation pass did (for the log, the CLI and the admin endpoint)."""
@@ -164,6 +186,9 @@ class Reconciled:
     subscriptions_checked: int = 0
     subscriptions_renewed: int = 0
     subscriptions_stopped: int = 0
+    topups_checked: int = 0
+    topups_paid: int = 0
+    topups_abandoned: int = 0
     errors: int = 0
     skipped: bool = False  # another worker holds the lock
 
@@ -174,6 +199,8 @@ class Reconciled:
             or self.orders_abandoned
             or self.subscriptions_renewed
             or self.subscriptions_stopped
+            or self.topups_paid
+            or self.topups_abandoned
             or self.errors
         )
 
@@ -199,6 +226,7 @@ class PaymentService:
     ):
         self.settings, self.db, self.http, self.apps, self.billing = settings, sessions, http, apps, billing
         self.play = GooglePlayBilling(self)
+        self.topups = CreditTopUps(self)
 
     def client(self, app: App) -> AutorevClient:
         creds = self.apps.autorev_credentials(app)
@@ -230,13 +258,7 @@ class PaymentService:
         if plan.price_minor <= 0:
             raise ValidationFailed("this plan is free; there is nothing to pay", "plan_id")
 
-        name = (name or user.name or "").strip() or "Customer"
-        email = (email or user.email or "").strip()
-        if not EMAIL_RE.match(email):
-            raise ValidationFailed("enter your email address (the payment gateway needs one)", "email")
-        mobile = indian_mobile(phone or user.phone)
-        if mobile is None:
-            raise ValidationFailed("enter your 10-digit mobile number", "phone")
+        name, email, mobile = payer_details(user, name, email, phone)
 
         async with self.db.begin() as s:
             if await s.scalar(
@@ -471,6 +493,8 @@ class PaymentService:
                 await self._apply_state(app, sub_id, data)
             elif event == "subscription.next_payment_updated":
                 await self._renew(sub_id, data)
+            elif event == "payment.succeeded":
+                await self.topups.apply(app, data)
             elif event == "subscription.payment_failed":
                 log.info("autorev: a payment attempt failed for %s", sub_id)
             return event
@@ -717,6 +741,7 @@ class PaymentService:
                 except Exception:
                     result.errors += 1
                     log.exception("reconcile: subscription %s failed", sub.id)
+            await self.topups.reconcile(now, result)
             await self.play.reconcile(now, result)
         if result.changed():
             log.info("payments reconciled: %s", result)

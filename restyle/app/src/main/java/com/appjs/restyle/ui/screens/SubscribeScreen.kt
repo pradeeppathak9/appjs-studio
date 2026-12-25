@@ -134,7 +134,7 @@ fun SubscribeScreen(
             }
             Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 20.dp)) {
                 Text(
-                    if (trial) "${selected.trialDays} days of Restyle AI for ${selected.trialPrice}" else "Get credits to create",
+                    if (trial) "${selected.trialDays} days of Restyle AI for ${selected.trialPrice}" else "Get coins to create",
                     style = MaterialTheme.typography.displaySmall,
                 )
                 if (!trial || forTemplate != null) Text(
@@ -142,7 +142,7 @@ fun SubscribeScreen(
                         "${forTemplate.name} uses ${creditsLabel(forTemplate.credits)} per image. " +
                             "You have ${creditsLabel(vm.credits)}."
                     } else {
-                        "You have ${creditsLabel(vm.credits)}. Subscribe to get fresh credits every month."
+                        "You have ${creditsLabel(vm.credits)}. Subscribe to get fresh coins every month."
                     },
                     style = MaterialTheme.typography.bodyLarge,
                     color = RColors.Muted,
@@ -314,7 +314,7 @@ private fun PlanCard(plan: Plan, selected: Boolean, onSelect: () -> Unit) {
 
 /** Four covers side by side, the style that sent the user here first. */
 @Composable
-private fun CoverStrip(first: StyleTemplate?) {
+internal fun CoverStrip(first: StyleTemplate?) {
     val styles = (listOfNotNull(first) + Templates.all).distinctBy { it.id }.filter { it.coverUrl != null }.take(4)
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         styles.forEach { t ->
@@ -323,7 +323,7 @@ private fun CoverStrip(first: StyleTemplate?) {
     }
 }
 
-/** "50 credits, enough for 3 images": counted at the price of [forTemplate], else of the dearest style. */
+/** "50 coins, enough for 3 images": counted at the price of [forTemplate], else of the dearest style. */
 private fun creditsBenefit(p: Plan, trial: Boolean, forTemplate: StyleTemplate?): String {
     val credits = if (trial) p.trialCredits else p.creditsPerMonth
     val price = forTemplate?.credits ?: Templates.all.maxOfOrNull { it.credits } ?: 0
@@ -348,7 +348,7 @@ private fun PriceTable(p: Plan, trial: Boolean, modifier: Modifier = Modifier) {
         if (trial) {
             Line("Today", p.trialPrice, strong = true)
             Box(Modifier.fillMaxWidth().height(1.dp).background(RColors.Border))
-            Line("After ${p.trialDays} days, ${p.creditsPerMonth} credits a month", "${p.price}/${p.period}", strong = false)
+            Line("After ${p.trialDays} days, ${creditsLabel(p.creditsPerMonth)} a month", "${p.price}/${p.period}", strong = false)
         } else {
             Line("${p.title} plan", "${p.price}/${p.period}", strong = true)
         }
@@ -394,7 +394,7 @@ private fun PayDetails(vm: AppViewModel, modifier: Modifier = Modifier) {
 
 /** The email / mobile Razorpay needs when the account has none. */
 @Composable
-private fun PayerFields(vm: AppViewModel) {
+internal fun PayerFields(vm: AppViewModel) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (vm.needEmail) {
             PayerField(

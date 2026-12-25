@@ -86,7 +86,7 @@ FREQUENCY_OFFSETS = {
 
 # Razorpay keeps at most 15 notes per entity; autorev's own ids take up to 3 of them.
 MAX_EXTRA_NOTES = 12
-RESERVED_NOTES = ("app_id", "subscription_id", "txn_id")
+RESERVED_NOTES = ("app_id", "subscription_id", "txn_id", "payment_ref")
 
 
 def razorpay_notes(extra: Optional[dict], **ours: str) -> dict:
@@ -135,13 +135,14 @@ def validity_end_date(sub: RazorpaySubscription) -> Optional[str]:
 
 # ── Outbound webhooks ─────────────────────────────────────────────────────────
 
-def announce(db: Session, *, changed=(), advanced=(), failed=()) -> None:
+def announce(db: Session, *, changed=(), advanced=(), failed=(), paid=()) -> None:
     """Send the integration's webhooks for what just happened. Call after the commit.
 
     changed   subscriptions whose state may have moved (activated / halted / revoked;
               the event comes from the state read back, and each is claimed once)
     advanced  (subscription, previous next_payment_date) after a successful collection
     failed    transactions whose collection attempt failed
+    paid      one-time payments that were captured
 
     Never raises: a webhook problem must not undo or fail a billing change. Claims
     are unique, so announcing the same thing twice sends it once.
@@ -157,6 +158,8 @@ def announce(db: Session, *, changed=(), advanced=(), failed=()) -> None:
         failures = [t for t in failed if t.state == "FAILED"]
         if failures:
             webhooks.dispatch_payment_failed(db, failures)
+        if paid:
+            webhooks.dispatch_payment_succeeded(db, [p for p in paid if p.state == "PAID"])
     except Exception as e:
         db.rollback()
         logger.error(f"razorpay webhook dispatch failed: {e}")

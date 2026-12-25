@@ -33,7 +33,8 @@ Call on start, before sign-in, to decide which buttons to show:
     "phone_provider": "msg91", "firebase_project_id": null
   },
   "require_login": true,
-  "payments": {"provider": "razorpay", "google_play": true}
+  "payments": {"provider": "razorpay", "google_play": true,
+               "topup": {"step": 500, "max": 5000, "credit_price_minor": 100, "currency": "INR"}}
 }
 ```
 
@@ -47,6 +48,8 @@ id, order id, …) come with each checkout, not here; see "Buying a plan" below.
 (Google Play)"), and uses Razorpay only when the user picks it on Play's billing choice screen. When it is
 false the Android app sells nothing (Play forbids its own checkout) and shows paid plans as coming soon. The
 web app ignores it.
+
+`payments.topup`: the one-time coin top-ups on sale, or `null` for none; see "Buying coins" below.
 
 `sign_in.phone_provider` (set per app in the console; `null` when phone sign-in is off) picks the phone flow:
 
@@ -132,9 +135,11 @@ A token for another client id, expired, or for an unverified email is 401 `inval
 ```
 
 `PATCH /v1/app/me {"name": "…"}` renames. `GET /v1/app/me/credits` is the credit history, newest first
-(`reason`: `signup`, `subscription_grant`, `generation`, `refund`, `admin_adjust`).
+(`reason`: `signup`, `subscription_grant`, `generation`, `refund`, `admin_adjust`, `topup`).
 
 ## Credits and plans
+
+Restyle AI shows credits to its users as **coins** (since 0.1.7). The API keeps the word `credits`.
 
 - Credits belong to the user **in this app**: a balance and a history (`GET /v1/app/me/credits`) per app account.
 - Each template has a `credit_cost` (in the template list). The server checks the balance and charges it
@@ -142,7 +147,8 @@ A token for another client id, expired, or for an unverified email is 401 `inval
   The 202 response carries `credits`, the balance after the charge: show it at once. If the job
   **fails**, the credits come back automatically (a `refund` entry); refresh `GET /v1/app/me` after a
   failure to show it. Short on credits: 402 `insufficient_credits` with
-  `details: [{"credits": 1, "required": 2}]` → show the Subscribe screen.
+  `details: [{"credits": 1, "required": 2}]` → show the Subscribe screen, or, to a user with an active
+  subscription, the top-ups ("Buying coins").
 - A template that costs credits always needs a signed-in user, even when the app doesn't require sign-in
   (the app key alone can be pulled out of an APK). Without a session it is 401 `unauthenticated`:
   show sign-in. Free templates (`credit_cost` 0) run without one.
@@ -216,6 +222,33 @@ month as usual). **Cancel** with `POST /v1/app/subscriptions/current/cancel` →
 subscription stays active to `current_period_end`, with `cancel_at_period_end: true`, and isn't
 charged again. The same happens if the payer revokes the mandate in their UPI app or renewal payments
 keep failing. Show "Ends on <date>" and offer to subscribe again.
+
+## Buying coins (one-time top-ups)
+
+A user with an active subscription, a trial included, can buy more credits with a single payment; everyone
+else is offered a plan. The app sells them only while `payments.topup` in `GET /v1/app` isn't `null`: offer
+`step`, 2 × `step`, … up to `max` credits, at `credit_price_minor` paise each (100 = ₹1). Set in the console:
+App settings → Payments → Coin top-ups. A Play-installed app selling through Google Play Billing has no
+top-ups yet: they would need in-app products there.
+
+1. **Start:** `POST /v1/app/topups {"credits": 1500}` → 201. Send `"email"` / `"phone"` when the account lacks
+   them, as for a plan:
+   ```json
+   {"id": "…", "status": "pending", "credits": 1500, "amount_minor": 150000, "currency": "INR", "error": null,
+    "created_at": "…",
+    "razorpay": {"key_id": "rzp_test_…", "order_id": "order_…", "amount": 150000, "currency": "INR",
+                 "name": "Priya", "email": "priya@example.com", "phone": "9876543210"}}
+   ```
+   Errors: 409 `subscription_required` (no active plan: show the Subscribe screen), 409
+   `payments_unavailable`, 422 `validation_error` with `field` `credits`, `email` or `phone`, 502
+   `payment_gateway_error`.
+2. **Pay:** open Razorpay Checkout with `key` = `razorpay.key_id`, `order_id` and `prefill`. It is not a
+   mandate: send **no** `customer_id` and no `recurring`.
+3. **Follow:** poll `GET /v1/app/topups/{id}` as for a plan until `status` leaves `pending`. `paid`: the credits
+   are in the balance; refresh `GET /v1/app/me`. `failed`: it couldn't be started. `cancelled`: not paid
+   within a day (it still turns `paid` if the payment does land). `GET /v1/app/topups` lists them, newest first.
+
+Bought credits don't expire and stay when the plan ends.
 
 ## Buying a plan (Google Play)
 
@@ -402,6 +435,7 @@ Every error is JSON: `{"error": {"code": "...", "message": "...", "field": "..."
 | 403 | `account_blocked` | the user was blocked by an admin |
 | 403 | `sign_in_method_disabled` | this sign-in method is off for the app |
 | 404 | `not_found` | template no longer enabled/active, or job not visible; refresh the list |
+| 409 | `subscription_required` | coins are only sold to users with an active plan or trial; show the Subscribe screen |
 | 409 | `app_update_required` | this app version can't run the template; ask the user to update the app |
 | 413 | `payload_too_large` | photo over 10 MB |
 | 422 | `validation_error` | `details[]` has `{field, message}`: `photo` (not an image / missing), `variables.mood`, `model` |

@@ -486,6 +486,37 @@ function PaymentSettings(props: SectionProps) {
               </Group>
             </>
           )}
+          {v.payment_provider === "razorpay" && (
+            <div data-testid="topup-settings">
+              <Text size="sm" fw={500}>
+                Coin top-ups
+              </Text>
+              <Text size="xs" c="dimmed" mb="xs">
+                People on a plan or trial can buy more credits, which the app
+                calls coins, with a one-time payment. 0 coins per step turns it off.
+              </Text>
+              <Group align="flex-start" grow>
+                <NumberInput
+                  label="Coins per step"
+                  min={0}
+                  allowDecimal={false}
+                  {...form.getInputProps("topup_step")}
+                />
+                <NumberInput
+                  label="Most at once"
+                  min={0}
+                  allowDecimal={false}
+                  {...form.getInputProps("topup_max")}
+                />
+                <NumberInput
+                  label="Price per coin (₹)"
+                  min={0.01}
+                  decimalScale={2}
+                  {...form.getInputProps("topup_price")}
+                />
+              </Group>
+            </div>
+          )}
           <Alert color="gray" variant="light">
             {v.payment_provider === "none"
               ? "No gateway: the app shows plans but can't take payments. Give plans to users by hand under Users."

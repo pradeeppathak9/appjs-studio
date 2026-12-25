@@ -1549,6 +1549,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/app/topups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Topups
+         * @description The user's top-ups, newest first.
+         */
+        get: operations["topups_v1_app_topups_get"];
+        put?: never;
+        /**
+         * Buy Credits
+         * @description Start a one-time purchase of credits (coins), offered in `GET /v1/app` as `payments.topup`. Open
+         *     Razorpay Checkout with `razorpay`; when it closes, poll `GET /topups/{id}`. 409
+         *     `subscription_required` without an active plan or trial, 409 `payments_unavailable` if the app sells
+         *     none, 422 for another amount, or an email or mobile number the account doesn't have.
+         */
+        post: operations["buy_credits_v1_app_topups_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/app/topups/{topup_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Topup Status
+         * @description A top-up's status. `paid`: the credits were added (see `GET /me`).
+         */
+        get: operations["topup_status_v1_app_topups__topup_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/webhooks/autorev": {
         parameters: {
             query?: never;
@@ -1754,6 +1801,21 @@ export interface components {
             /** Autorev Webhook Secret */
             autorev_webhook_secret?: string | null;
             /**
+             * Topup Step
+             * @default 0
+             */
+            topup_step: number;
+            /**
+             * Topup Max
+             * @default 0
+             */
+            topup_max: number;
+            /**
+             * Topup Credit Price Minor
+             * @default 100
+             */
+            topup_credit_price_minor: number;
+            /**
              * Google Play Enabled
              * @default false
              */
@@ -1852,6 +1914,24 @@ export interface components {
              * @default false
              */
             autorev_webhook_secret_set: boolean;
+            /**
+             * Topup Step
+             * @description subscribers buy credits in multiples of this; 0 = not sold
+             * @default 0
+             */
+            topup_step: number;
+            /**
+             * Topup Max
+             * @description the most credits one top-up can buy
+             * @default 0
+             */
+            topup_max: number;
+            /**
+             * Topup Credit Price Minor
+             * @description price of one credit, in paise
+             * @default 100
+             */
+            topup_credit_price_minor: number;
             /**
              * Google Play Enabled
              * @description the Android app sells plans through Google Play Billing (with Razorpay beside it)
@@ -1986,6 +2066,21 @@ export interface components {
             autorev_api_key?: string | null;
             /** Autorev Webhook Secret */
             autorev_webhook_secret?: string | null;
+            /**
+             * Topup Step
+             * @default 0
+             */
+            topup_step: number;
+            /**
+             * Topup Max
+             * @default 0
+             */
+            topup_max: number;
+            /**
+             * Topup Credit Price Minor
+             * @default 100
+             */
+            topup_credit_price_minor: number;
             /**
              * Google Play Enabled
              * @default false
@@ -2147,6 +2242,24 @@ export interface components {
              */
             autorev_webhook_secret_set: boolean;
             /**
+             * Topup Step
+             * @description subscribers buy credits in multiples of this; 0 = not sold
+             * @default 0
+             */
+            topup_step: number;
+            /**
+             * Topup Max
+             * @description the most credits one top-up can buy
+             * @default 0
+             */
+            topup_max: number;
+            /**
+             * Topup Credit Price Minor
+             * @description price of one credit, in paise
+             * @default 100
+             */
+            topup_credit_price_minor: number;
+            /**
              * Google Play Enabled
              * @description the Android app sells plans through Google Play Billing (with Razorpay beside it)
              * @default false
@@ -2276,6 +2389,21 @@ export interface components {
             autorev_api_key?: string | null;
             /** Autorev Webhook Secret */
             autorev_webhook_secret?: string | null;
+            /**
+             * Topup Step
+             * @default 0
+             */
+            topup_step: number;
+            /**
+             * Topup Max
+             * @default 0
+             */
+            topup_max: number;
+            /**
+             * Topup Credit Price Minor
+             * @default 100
+             */
+            topup_credit_price_minor: number;
             /**
              * Google Play Enabled
              * @default false
@@ -2669,7 +2797,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "signup" | "subscription_grant" | "generation" | "refund" | "admin_adjust";
+            reason: "signup" | "subscription_grant" | "generation" | "refund" | "admin_adjust" | "topup";
             /** Note */
             note: string | null;
             /** Job Id */
@@ -3077,6 +3205,24 @@ export interface components {
              */
             autorev_webhook_secret_set: boolean;
             /**
+             * Topup Step
+             * @description subscribers buy credits in multiples of this; 0 = not sold
+             * @default 0
+             */
+            topup_step: number;
+            /**
+             * Topup Max
+             * @description the most credits one top-up can buy
+             * @default 0
+             */
+            topup_max: number;
+            /**
+             * Topup Credit Price Minor
+             * @description price of one credit, in paise
+             * @default 100
+             */
+            topup_credit_price_minor: number;
+            /**
              * Google Play Enabled
              * @description the Android app sells plans through Google Play Billing (with Razorpay beside it)
              * @default false
@@ -3195,6 +3341,8 @@ export interface components {
              * @default false
              */
             google_play: boolean;
+            /** @description one-time credit top-ups on sale (POST /v1/app/topups); null = none */
+            topup?: components["schemas"]["TopUpOfferOut"] | null;
         };
         /** PaymentOrderOut */
         PaymentOrderOut: {
@@ -3598,6 +3746,30 @@ export interface components {
             method: "upi" | "card";
         };
         /**
+         * RazorpayPayment
+         * @description Open Razorpay Checkout with these (`key`, `order_id`): a one-time payment, so no `customer_id`
+         *     and no `recurring`.
+         */
+        RazorpayPayment: {
+            /** Key Id */
+            key_id: string;
+            /** Order Id */
+            order_id: string;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /** Name */
+            name: string;
+            /** Email */
+            email: string;
+            /**
+             * Phone
+             * @description 10 digits, as Razorpay Checkout's prefill.contact
+             */
+            phone: string;
+        };
+        /**
          * ReconcileOut
          * @description One reconciliation pass with autorev (it also runs on its own in the worker).
          */
@@ -3619,6 +3791,15 @@ export interface components {
             subscriptions_renewed: number;
             /** Subscriptions Stopped */
             subscriptions_stopped: number;
+            /** Topups Checked */
+            topups_checked: number;
+            /** Topups Paid */
+            topups_paid: number;
+            /**
+             * Topups Abandoned
+             * @description pending past PAYMENT_ORDER_TTL_H, now `cancelled`
+             */
+            topups_abandoned: number;
             /** Errors */
             errors: number;
             /**
@@ -4165,6 +4346,75 @@ export interface components {
             last_used_at: string | null;
             /** Revoked At */
             revoked_at: string | null;
+        };
+        /** TopUpIn */
+        TopUpIn: {
+            /**
+             * Credits
+             * @description a multiple of the offer's `step`, up to its `max`
+             */
+            credits: number;
+            /**
+             * Name
+             * @description defaults to the user's name
+             */
+            name?: string | null;
+            /**
+             * Email
+             * @description needed when the account has none
+             */
+            email?: string | null;
+            /**
+             * Phone
+             * @description needed when the account has none
+             */
+            phone?: string | null;
+        };
+        /**
+         * TopUpOfferOut
+         * @description Credits (coins) a subscriber can buy at once: `step`, 2 x `step`, ... up to `max`.
+         */
+        TopUpOfferOut: {
+            /** Step */
+            step: number;
+            /** Max */
+            max: number;
+            /**
+             * Credit Price Minor
+             * @description price of one credit, in paise: 100 = Rs 1
+             */
+            credit_price_minor: number;
+            /** Currency */
+            currency: string;
+        };
+        /** TopUpOut */
+        TopUpOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Status
+             * @description paid = the credits are in the user's balance
+             * @enum {string}
+             */
+            status: "pending" | "paid" | "failed" | "cancelled";
+            /** Credits */
+            credits: number;
+            /** Amount Minor */
+            amount_minor: number;
+            /** Currency */
+            currency: string;
+            /** Error */
+            error?: string | null;
+            /** @description only in the answer that starts it */
+            razorpay?: components["schemas"]["RazorpayPayment"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /** TrialStartIn */
         TrialStartIn: {
@@ -7395,6 +7645,101 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AppUserOut"];
+                };
+            };
+        };
+    };
+    topups_v1_app_topups_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TopUpOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    buy_credits_v1_app_topups_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TopUpIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TopUpOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    topup_status_v1_app_topups__topup_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                topup_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TopUpOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -4595,6 +4595,138 @@
     }
    }
   },
+  "/v1/app/topups": {
+   "post": {
+    "tags": [
+     "app clients: payments"
+    ],
+    "summary": "Buy Credits",
+    "description": "Start a one-time purchase of credits (coins), offered in `GET /v1/app` as `payments.topup`. Open\nRazorpay Checkout with `razorpay`; when it closes, poll `GET /topups/{id}`. 409\n`subscription_required` without an active plan or trial, 409 `payments_unavailable` if the app sells\nnone, 422 for another amount, or an email or mobile number the account doesn't have.",
+    "operationId": "buy_credits_v1_app_topups_post",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TopUpIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TopUpOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "get": {
+    "tags": [
+     "app clients: payments"
+    ],
+    "summary": "Topups",
+    "description": "The user's top-ups, newest first.",
+    "operationId": "topups_v1_app_topups_get",
+    "parameters": [
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "default": 20,
+       "title": "Limit"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/TopUpOut"
+         },
+         "title": "Response Topups V1 App Topups Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/app/topups/{topup_id}": {
+   "get": {
+    "tags": [
+     "app clients: payments"
+    ],
+    "summary": "Topup Status",
+    "description": "A top-up's status. `paid`: the credits were added (see `GET /me`).",
+    "operationId": "topup_status_v1_app_topups__topup_id__get",
+    "parameters": [
+     {
+      "name": "topup_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "Topup Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TopUpOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/v1/webhooks/autorev": {
    "post": {
     "tags": [
@@ -5040,6 +5172,27 @@
       ],
       "title": "Autorev Webhook Secret"
      },
+     "topup_step": {
+      "type": "integer",
+      "maximum": 100000.0,
+      "minimum": 0.0,
+      "title": "Topup Step",
+      "default": 0
+     },
+     "topup_max": {
+      "type": "integer",
+      "maximum": 1000000.0,
+      "minimum": 0.0,
+      "title": "Topup Max",
+      "default": 0
+     },
+     "topup_credit_price_minor": {
+      "type": "integer",
+      "maximum": 100000.0,
+      "minimum": 1.0,
+      "title": "Topup Credit Price Minor",
+      "default": 100
+     },
      "google_play_enabled": {
       "type": "boolean",
       "title": "Google Play Enabled",
@@ -5261,6 +5414,24 @@
       "title": "Autorev Webhook Secret Set",
       "description": "autorev's webhook signing secret is saved (write-only)",
       "default": false
+     },
+     "topup_step": {
+      "type": "integer",
+      "title": "Topup Step",
+      "description": "subscribers buy credits in multiples of this; 0 = not sold",
+      "default": 0
+     },
+     "topup_max": {
+      "type": "integer",
+      "title": "Topup Max",
+      "description": "the most credits one top-up can buy",
+      "default": 0
+     },
+     "topup_credit_price_minor": {
+      "type": "integer",
+      "title": "Topup Credit Price Minor",
+      "description": "price of one credit, in paise",
+      "default": 100
      },
      "google_play_enabled": {
       "type": "boolean",
@@ -5586,6 +5757,27 @@
        }
       ],
       "title": "Autorev Webhook Secret"
+     },
+     "topup_step": {
+      "type": "integer",
+      "maximum": 100000.0,
+      "minimum": 0.0,
+      "title": "Topup Step",
+      "default": 0
+     },
+     "topup_max": {
+      "type": "integer",
+      "maximum": 1000000.0,
+      "minimum": 0.0,
+      "title": "Topup Max",
+      "default": 0
+     },
+     "topup_credit_price_minor": {
+      "type": "integer",
+      "maximum": 100000.0,
+      "minimum": 1.0,
+      "title": "Topup Credit Price Minor",
+      "default": 100
      },
      "google_play_enabled": {
       "type": "boolean",
@@ -5965,6 +6157,24 @@
       "description": "autorev's webhook signing secret is saved (write-only)",
       "default": false
      },
+     "topup_step": {
+      "type": "integer",
+      "title": "Topup Step",
+      "description": "subscribers buy credits in multiples of this; 0 = not sold",
+      "default": 0
+     },
+     "topup_max": {
+      "type": "integer",
+      "title": "Topup Max",
+      "description": "the most credits one top-up can buy",
+      "default": 0
+     },
+     "topup_credit_price_minor": {
+      "type": "integer",
+      "title": "Topup Credit Price Minor",
+      "description": "price of one credit, in paise",
+      "default": 100
+     },
      "google_play_enabled": {
       "type": "boolean",
       "title": "Google Play Enabled",
@@ -6294,6 +6504,27 @@
        }
       ],
       "title": "Autorev Webhook Secret"
+     },
+     "topup_step": {
+      "type": "integer",
+      "maximum": 100000.0,
+      "minimum": 0.0,
+      "title": "Topup Step",
+      "default": 0
+     },
+     "topup_max": {
+      "type": "integer",
+      "maximum": 1000000.0,
+      "minimum": 0.0,
+      "title": "Topup Max",
+      "default": 0
+     },
+     "topup_credit_price_minor": {
+      "type": "integer",
+      "maximum": 100000.0,
+      "minimum": 1.0,
+      "title": "Topup Credit Price Minor",
+      "default": 100
      },
      "google_play_enabled": {
       "type": "boolean",
@@ -7349,7 +7580,8 @@
        "subscription_grant",
        "generation",
        "refund",
-       "admin_adjust"
+       "admin_adjust",
+       "topup"
       ],
       "title": "Reason"
      },
@@ -8365,6 +8597,24 @@
       "description": "autorev's webhook signing secret is saved (write-only)",
       "default": false
      },
+     "topup_step": {
+      "type": "integer",
+      "title": "Topup Step",
+      "description": "subscribers buy credits in multiples of this; 0 = not sold",
+      "default": 0
+     },
+     "topup_max": {
+      "type": "integer",
+      "title": "Topup Max",
+      "description": "the most credits one top-up can buy",
+      "default": 0
+     },
+     "topup_credit_price_minor": {
+      "type": "integer",
+      "title": "Topup Credit Price Minor",
+      "description": "price of one credit, in paise",
+      "default": 100
+     },
      "google_play_enabled": {
       "type": "boolean",
       "title": "Google Play Enabled",
@@ -8586,6 +8836,17 @@
       "title": "Google Play",
       "description": "Android: sell plans through Google Play Billing (POST /v1/app/subscriptions/google-play), the plans that have a google_play_product_id; Razorpay only when the user picks it on Play's billing choice screen",
       "default": false
+     },
+     "topup": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/TopUpOfferOut"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "one-time credit top-ups on sale (POST /v1/app/topups); null = none"
      }
     },
     "type": "object",
@@ -9446,6 +9707,51 @@
     "title": "RazorpayCheckout",
     "description": "Open Razorpay Checkout with these (`key`, `order_id`, `customer_id`, `recurring: \"1\"`)."
    },
+   "RazorpayPayment": {
+    "properties": {
+     "key_id": {
+      "type": "string",
+      "title": "Key Id"
+     },
+     "order_id": {
+      "type": "string",
+      "title": "Order Id"
+     },
+     "amount": {
+      "type": "integer",
+      "title": "Amount"
+     },
+     "currency": {
+      "type": "string",
+      "title": "Currency"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "email": {
+      "type": "string",
+      "title": "Email"
+     },
+     "phone": {
+      "type": "string",
+      "title": "Phone",
+      "description": "10 digits, as Razorpay Checkout's prefill.contact"
+     }
+    },
+    "type": "object",
+    "required": [
+     "key_id",
+     "order_id",
+     "amount",
+     "currency",
+     "name",
+     "email",
+     "phone"
+    ],
+    "title": "RazorpayPayment",
+    "description": "Open Razorpay Checkout with these (`key`, `order_id`): a one-time payment, so no `customer_id`\nand no `recurring`."
+   },
    "ReconcileOut": {
     "properties": {
      "orders_checked": {
@@ -9477,6 +9783,19 @@
       "type": "integer",
       "title": "Subscriptions Stopped"
      },
+     "topups_checked": {
+      "type": "integer",
+      "title": "Topups Checked"
+     },
+     "topups_paid": {
+      "type": "integer",
+      "title": "Topups Paid"
+     },
+     "topups_abandoned": {
+      "type": "integer",
+      "title": "Topups Abandoned",
+      "description": "pending past PAYMENT_ORDER_TTL_H, now `cancelled`"
+     },
      "errors": {
       "type": "integer",
       "title": "Errors"
@@ -9496,6 +9815,9 @@
      "subscriptions_checked",
      "subscriptions_renewed",
      "subscriptions_stopped",
+     "topups_checked",
+     "topups_paid",
+     "topups_abandoned",
      "errors",
      "skipped"
     ],
@@ -10852,6 +11174,159 @@
      "revoked_at"
     ],
     "title": "TokenOut"
+   },
+   "TopUpIn": {
+    "properties": {
+     "credits": {
+      "type": "integer",
+      "minimum": 1.0,
+      "title": "Credits",
+      "description": "a multiple of the offer's `step`, up to its `max`"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 200
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name",
+      "description": "defaults to the user's name"
+     },
+     "email": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 320
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Email",
+      "description": "needed when the account has none"
+     },
+     "phone": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 20
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Phone",
+      "description": "needed when the account has none"
+     }
+    },
+    "type": "object",
+    "required": [
+     "credits"
+    ],
+    "title": "TopUpIn"
+   },
+   "TopUpOfferOut": {
+    "properties": {
+     "step": {
+      "type": "integer",
+      "title": "Step"
+     },
+     "max": {
+      "type": "integer",
+      "title": "Max"
+     },
+     "credit_price_minor": {
+      "type": "integer",
+      "title": "Credit Price Minor",
+      "description": "price of one credit, in paise: 100 = Rs 1"
+     },
+     "currency": {
+      "type": "string",
+      "title": "Currency"
+     }
+    },
+    "type": "object",
+    "required": [
+     "step",
+     "max",
+     "credit_price_minor",
+     "currency"
+    ],
+    "title": "TopUpOfferOut",
+    "description": "Credits (coins) a subscriber can buy at once: `step`, 2 x `step`, ... up to `max`."
+   },
+   "TopUpOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid",
+      "title": "Id"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "pending",
+       "paid",
+       "failed",
+       "cancelled"
+      ],
+      "title": "Status",
+      "description": "paid = the credits are in the user's balance"
+     },
+     "credits": {
+      "type": "integer",
+      "title": "Credits"
+     },
+     "amount_minor": {
+      "type": "integer",
+      "title": "Amount Minor"
+     },
+     "currency": {
+      "type": "string",
+      "title": "Currency"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "razorpay": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RazorpayPayment"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "only in the answer that starts it"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Created At"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "status",
+     "credits",
+     "amount_minor",
+     "currency",
+     "created_at"
+    ],
+    "title": "TopUpOut"
    },
    "TrialStartIn": {
     "properties": {

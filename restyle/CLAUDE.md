@@ -17,7 +17,7 @@ which pieces still use fakes before assuming either way.
   `payments.google_play` is on, plans are bought through Play and a Razorpay pick on Play's choice screen
   runs Razorpay Checkout with Play's token; with it off the app sells nothing and shows "coming soon",
   because Play's payments policy forbids an in-app checkout of its own), `MetaEvents.kt` (Meta app events for ads: install, sign-up, checkout, StartTrial / Subscribe; needs `meta.appId`), `LocalStore.kt`, `Models.kt` (plans, placeholder prices)
-- `ui/screens/`: `AuthScreens`, `HomeScreen`, `CreateScreens`, `SplashScreen`, `SubscribeScreen` · `ui/components/`, `ui/theme/`
+- `ui/screens/`: `AuthScreens`, `HomeScreen`, `CreateScreens`, `SplashScreen`, `SubscribeScreen`, `TopUpScreen` (coins, for people on a plan) · `ui/components/`, `ui/theme/`
 
 A new photo style needs no app release: its name, price, category, photo slots, options and tags come from Studio
 (`Templates.fromApi`). Don't add per-style code or slugs. The app sends `X-App-Features: inputs` and acts on the tags
@@ -75,6 +75,9 @@ testing track, installed by a license tester. Elsewhere Subscribe says the plan 
 
 ## Rules
 
+- People see **coins**; the API and the code say `credits`. Anything shown on screen says coins
+  (`creditsLabel(n)` does). Someone on a plan or trial gets "Top up coins" (`vm.topUpOffer`, a one-time Razorpay
+  payment, UPI build only); without a plan the app offers the subscription.
 - Keep the UI behind the `data/` interfaces. Backend changes shouldn't touch screens.
 - If the API shape has to change, change appjs-studio (routes + `APPS_API.md`) first, then this client.
 - Toolchain: minSdk 29, compile/target 37, AGP 9.4.1, Gradle 9.8.2, Kotlin 2.4.21. Don't bump these

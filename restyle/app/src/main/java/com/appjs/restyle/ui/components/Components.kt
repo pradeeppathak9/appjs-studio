@@ -144,7 +144,7 @@ fun NavIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifie
     }
 }
 
-/** Small rounded label, e.g. "Trending", "2 credits". */
+/** Small rounded label, e.g. "Trending", "2 coins". */
 @Composable
 fun Pill(
     text: String,
@@ -190,7 +190,7 @@ fun RoundButton(
     }
 }
 
-/** The balance; opens the plans. */
+/** The balance in coins; opens the top-ups or the plans. */
 @Composable
 fun CreditsChip(credits: Int, modifier: Modifier = Modifier, onClick: () -> Unit = {}) {
     Surface(
@@ -206,7 +206,7 @@ fun CreditsChip(credits: Int, modifier: Modifier = Modifier, onClick: () -> Unit
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.padding(horizontal = 14.dp),
         ) {
-            Icon(RIcons.Bolt, null, tint = RColors.Brand, modifier = Modifier.size(16.dp))
+            Icon(RIcons.Coin, null, tint = RColors.Brand, modifier = Modifier.size(16.dp))
             Text("$credits", fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
     }

@@ -380,6 +380,9 @@ class AppOut(BaseModel):
     autorev_webhook_secret_set: bool = Field(
         False, description="autorev's webhook signing secret is saved (write-only)"
     )
+    topup_step: int = Field(0, description="subscribers buy credits in multiples of this; 0 = not sold")
+    topup_max: int = Field(0, description="the most credits one top-up can buy")
+    topup_credit_price_minor: int = Field(100, description="price of one credit, in paise")
     google_play_enabled: bool = Field(
         False, description="the Android app sells plans through Google Play Billing (with Razorpay beside it)"
     )
@@ -478,6 +481,15 @@ class SignInMethods(BaseModel):
     )
 
 
+class TopUpOfferOut(BaseModel):
+    """Credits (coins) a subscriber can buy at once: `step`, 2 x `step`, ... up to `max`."""
+
+    step: int
+    max: int
+    credit_price_minor: int = Field(description="price of one credit, in paise: 100 = Rs 1")
+    currency: str
+
+
 class PaymentConfig(BaseModel):
     provider: Literal["none", "razorpay", "phonepe"] = Field(
         description="the gateway purchases go through (POST /v1/app/subscriptions); none = payments "
@@ -489,6 +501,9 @@ class PaymentConfig(BaseModel):
         "(POST /v1/app/subscriptions/google-play), the plans that have a google_play_product_id; "
         "Razorpay only when the user picks it on Play's "
         "billing choice screen",
+    )
+    topup: TopUpOfferOut | None = Field(
+        None, description="one-time credit top-ups on sale (POST /v1/app/topups); null = none"
     )
 
 
@@ -585,7 +600,7 @@ class MeUpdate(BaseModel):
 class CreditEntryOut(BaseModel):
     id: UUID
     delta: int
-    reason: Literal["signup", "subscription_grant", "generation", "refund", "admin_adjust"]
+    reason: Literal["signup", "subscription_grant", "generation", "refund", "admin_adjust", "topup"]
     note: str | None
     job_id: UUID | None
     created_at: datetime
@@ -763,6 +778,39 @@ class PaymentOrderOut(BaseModel):
     created_at: datetime
 
 
+class TopUpIn(BaseModel):
+    credits: int = Field(ge=1, description="a multiple of the offer's `step`, up to its `max`")
+    name: str | None = Field(None, max_length=200, description="defaults to the user's name")
+    email: str | None = Field(None, max_length=320, description="needed when the account has none")
+    phone: str | None = Field(None, max_length=20, description="needed when the account has none")
+
+
+class RazorpayPayment(BaseModel):
+    """Open Razorpay Checkout with these (`key`, `order_id`): a one-time payment, so no `customer_id`
+    and no `recurring`."""
+
+    key_id: str
+    order_id: str
+    amount: int
+    currency: str
+    name: str
+    email: str
+    phone: str = Field(description="10 digits, as Razorpay Checkout's prefill.contact")
+
+
+class TopUpOut(BaseModel):
+    id: UUID
+    status: Literal["pending", "paid", "failed", "cancelled"] = Field(
+        description="paid = the credits are in the user's balance"
+    )
+    credits: int
+    amount_minor: int
+    currency: str
+    error: str | None = None
+    razorpay: RazorpayPayment | None = Field(None, description="only in the answer that starts it")
+    created_at: datetime
+
+
 class PaymentTestOut(BaseModel):
     ok: bool
     detail: str
@@ -784,6 +832,9 @@ class ReconcileOut(BaseModel):
     subscriptions_checked: int
     subscriptions_renewed: int
     subscriptions_stopped: int
+    topups_checked: int
+    topups_paid: int
+    topups_abandoned: int = Field(description="pending past PAYMENT_ORDER_TTL_H, now `cancelled`")
     errors: int
     skipped: bool = Field(description="another worker was reconciling; nothing was done")
 

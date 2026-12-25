@@ -30,7 +30,8 @@ enum class CheckoutOutcome {
 }
 
 /**
- * Razorpay's Android Checkout for a recurring order (APPS_API.md, "Buying a plan", step 2).
+ * Razorpay's Android Checkout for a plan's recurring order, or for a one-time payment (an order with no
+ * customer). See APPS_API.md, "Buying a plan" and "Buying coins".
  * Razorpay reports to the Activity it was opened from, which must implement
  * `PaymentResultWithDataListener` and pass the calls to [deliver] (see MainActivity).
  * The outcome is only a hint: whether the plan started is always read back from Studio.
@@ -58,8 +59,7 @@ object RazorpayCheckout {
         leftForCheckout = false
         val options = JSONObject()
             .put("order_id", r.orderId)
-            .put("customer_id", r.customerId)
-            .put("recurring", "1")
+            .apply { r.customerId?.let { put("customer_id", it).put("recurring", "1") } }
             .put("amount", r.amount)
             .put("currency", r.currency)
             // The heading on the checkout. Razorpay still names the account's business (APPJS Technologies) in the mandate text.
@@ -86,7 +86,7 @@ object RazorpayCheckout {
     }
 
     /**
-     * Send the order's UPI Autopay request straight to the UPI app [app], with no Razorpay screen,
+     * Send the order's UPI Autopay (or one-time payment) request straight to the UPI app [app], with no Razorpay screen,
      * and wait until the payer comes back. Razorpay's custom UI SDK works through a web page, which stays
      * behind the app's own screen. The Activity must pass [onActivityResult] on.
      */
@@ -99,8 +99,7 @@ object RazorpayCheckout {
         leftForCheckout = false
         val payload = JSONObject()
             .put("order_id", r.orderId)
-            .put("customer_id", r.customerId)
-            .put("recurring", "1")
+            .apply { r.customerId?.let { put("customer_id", it).put("recurring", "1") } }
             .put("amount", r.amount)
             .put("currency", r.currency)
             .put("method", "upi")
@@ -156,7 +155,7 @@ object RazorpayCheckout {
 
     /**
      * What Razorpay's payment page calls. Everything goes on to the SDK except opening the UPI app: the SDK
-     * knows only `upi://mandate`, which an app with no linked bank account doesn't take ([UpiApps.mandateIntent]).
+     * knows only `upi://mandate`, which an app with no linked bank account doesn't take ([UpiApps.payIntent]).
      */
     internal class UpiBridge(
         private val activity: Activity,
@@ -174,7 +173,7 @@ object RazorpayCheckout {
         fun callNativeIntent(url: String?) {
             activity.runOnUiThread {
                 if (!current()) return@runOnUiThread
-                val intent = url?.let { UpiApps.mandateIntent(activity, app, it) }
+                val intent = url?.let { UpiApps.payIntent(activity, app, it) }
                 try {
                     if (intent == null) throw IllegalStateException("no link opens ${app.packageName}")
                     @Suppress("DEPRECATION")

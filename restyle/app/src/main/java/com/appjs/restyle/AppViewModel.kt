@@ -35,6 +35,8 @@ import com.appjs.restyle.data.PlayBilling
 import com.appjs.restyle.data.PlayOffer
 import com.appjs.restyle.data.PlayOutcome
 import com.appjs.restyle.data.RazorpayCheckout
+import com.appjs.restyle.data.TopUpOffer
+import com.appjs.restyle.data.creditsLabel
 import com.appjs.restyle.data.UpiApp
 import com.appjs.restyle.data.UpiApps
 import com.appjs.restyle.data.ShareApp
@@ -130,6 +132,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * An [upiDirect] build isn't a Play app, so it opens Razorpay's checkout itself.
      */
     val paymentsEnabled get() = playEnabled || upiDirect
+    /**
+     * Coins on sale to this person: only on an active plan or trial (everyone else is offered a plan), and only
+     * in an [upiDirect] build, since on Play they would have to be in-app products.
+     */
+    val topUpOffer: TopUpOffer? get() = config?.topUp?.takeIf { upiDirect && planId != null }
     /** A paid plan that will renew: nothing to buy, cancel from the profile. */
     val hasRenewingPlan get() = subscriptionProvider in PAID && !cancelAtPeriodEnd
     /**
@@ -188,6 +195,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Buying [p] now starts its paid trial. */
     fun startsTrial(p: Plan): Boolean = !trialUsed && p.trialEnabled
 
+    /** On a plan or trial, whether or not that plan is still on offer. */
+    val hasPlan: Boolean get() = planId != null
     /** The user's current plan, when it's one of the plans on offer. */
     val plan: Plan? get() = plans.firstOrNull { it.id == planId }
     var catalogLoading by mutableStateOf(false)
@@ -746,20 +755,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 outcome = RazorpayCheckout.open(activity, rzp, "Restyle AI · ${p.title} plan")
             }
             // Even a closed or failed Checkout is checked: the mandate may have gone through anyway.
-            val latest = waitForOrder(
-                order.id,
-                when (outcome) {
-                    CheckoutOutcome.Authorised -> 60_000L
-                    CheckoutOutcome.Unknown -> 15_000L
-                    else -> 0L
-                },
-            )
+            val latest = pollWhile(waitFor(outcome), { it.status == "pending" }) { api.order(order.id) }
             meta.settled(latest)
             when {
                 latest.status == "active" -> {
                     razorpayPicked = false
                     runCatching { api.me() }.onSuccess(::apply)
-                    notice = "You're on the ${p.title} plan. You have ${com.appjs.restyle.data.creditsLabel(credits)}."
+                    notice = "You're on the ${p.title} plan. You have ${creditsLabel(credits)}."
                     onDone()
                 }
                 latest.status == "failed" -> error = latest.error?.replaceFirstChar { it.uppercase() }
@@ -768,7 +770,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     notice = "Autopay isn't set up yet. Tap the button to try again. " +
                         "If you did approve it, your plan appears here in a minute."
                 outcome == CheckoutOutcome.Authorised ->
-                    notice = "We're confirming your payment. Your plan and credits appear here in a minute."
+                    notice = "We're confirming your payment. Your plan and coins appear here in a minute."
                 outcome == CheckoutOutcome.Unknown ->
                     notice = "If you paid, we're confirming it; your plan appears in a minute. Otherwise nothing was charged."
                 outcome == CheckoutOutcome.Failed -> error = "The payment didn't go through. Nothing was charged."
@@ -791,7 +793,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             when (order.status) {
                 "active" -> {
                     runCatching { api.me() }.onSuccess(::apply)
-                    notice = "You're on the ${p.title} plan. You have ${com.appjs.restyle.data.creditsLabel(credits)}."
+                    notice = "You're on the ${p.title} plan. You have ${creditsLabel(credits)}."
                     onDone()
                 }
                 "failed" -> error = order.error?.replaceFirstChar { it.uppercase() } ?: "The purchase didn't go through."
@@ -817,19 +819,84 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             null
         }
 
-    /** Poll an order until it leaves `pending`, for up to [timeoutMs]; returns the last state seen. */
-    private suspend fun waitForOrder(id: String, timeoutMs: Long, everyMs: Long = 2_500): PaymentOrder {
-        val until = System.currentTimeMillis() + timeoutMs
-        var order = api.order(id)
-        while (order.status == "pending" && System.currentTimeMillis() < until) {
-            delay(everyMs)
-            order = runCatching { api.order(id) }.getOrDefault(order)
+    /**
+     * Buy [credits] coins with a one-time UPI payment: in [upiApp], or in Razorpay Checkout when there is none
+     * or it couldn't be opened. [onDone] runs once they're in the balance.
+     */
+    fun topUp(activity: Activity, credits: Int, upiApp: UpiApp?, onDone: () -> Unit) {
+        if (paying || topUpOffer == null) return
+        error = null
+        notice = null
+        if (!payerDetailsReady()) return
+        if (needEmail) store.payerEmail = payerEmail
+        if (needPhone) store.payerPhone = payerPhone
+        viewModelScope.launch {
+            paying = true
+            try {
+                val topUp = api.buyCredits(credits, payerEmail.takeIf { needEmail }, payerPhone.takeIf { needPhone })
+                val rzp = topUp.razorpay ?: throw IllegalStateException("no Razorpay details on top-up ${topUp.id}")
+                var outcome = CheckoutOutcome.NotStarted
+                if (upiApp != null) {
+                    notice = "Opening ${upiApp.label}. Pay there, then come back here."
+                    outcome = RazorpayCheckout.openUpiApp(activity, rzp, upiApp)
+                    notice = null
+                }
+                if (outcome == CheckoutOutcome.NotStarted) {
+                    outcome = RazorpayCheckout.open(activity, rzp, "Restyle AI · ${creditsLabel(credits)}")
+                }
+                // Even a closed or failed Checkout is checked: the payment may have gone through anyway.
+                val latest = pollWhile(waitFor(outcome), { it.status == "pending" }) { api.topUp(topUp.id) }
+                when {
+                    latest.status == "paid" -> {
+                        runCatching { api.me() }.onSuccess(::apply)
+                        notice = "${creditsLabel(credits)} added. You have ${creditsLabel(this@AppViewModel.credits)}."
+                        onDone()
+                    }
+                    latest.status == "failed" -> error = "The payment didn't go through."
+                    outcome == CheckoutOutcome.Authorised ->
+                        notice = "We're confirming your payment. Your coins appear here in a minute."
+                    outcome == CheckoutOutcome.Dismissed && upiApp == null -> notice = "Payment cancelled. Nothing was charged."
+                    outcome == CheckoutOutcome.Failed && upiApp == null ->
+                        error = "The payment didn't go through. Nothing was charged."
+                    else -> notice = "The payment isn't confirmed. If you paid, your coins appear here in a minute. " +
+                        "Otherwise nothing was charged."
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                handleBackground(e)
+                // The plan ended since the account was last loaded: reload it, so the screen offers the plans instead
+                if (e is ApiException && e.code == "subscription_required") runCatching { api.me() }.onSuccess(::apply)
+                error = if (e is IllegalStateException) "The payment couldn't be started. Try again." else messageFor(e)
+            } finally {
+                paying = false
+            }
         }
-        return order
+    }
+
+    /** How long to wait for the server to confirm a payment, given what Checkout said. */
+    private fun waitFor(outcome: CheckoutOutcome): Long = when (outcome) {
+        CheckoutOutcome.Authorised -> 60_000L
+        CheckoutOutcome.Unknown -> 15_000L
+        else -> 0L
+    }
+
+    /** [fetch] every [everyMs] while the result is [pending], for up to [timeoutMs]; returns the last one seen. */
+    private suspend fun <T> pollWhile(timeoutMs: Long, pending: (T) -> Boolean, everyMs: Long = 2_500, fetch: suspend () -> T): T {
+        val until = System.currentTimeMillis() + timeoutMs
+        var latest = fetch()
+        while (pending(latest) && System.currentTimeMillis() < until) {
+            delay(everyMs)
+            latest = runCatching { fetch() }.getOrDefault(latest)
+        }
+        return latest
     }
 
     /** On launch: a checkout left pending last time is asked about once (Studio checks autorev). */
     private suspend fun checkPendingOrder() {
+        val topUp = runCatching { api.lastTopUp() }.getOrNull()?.takeIf { it.status == "pending" }
+        if (topUp != null && runCatching { api.topUp(topUp.id) }.getOrNull()?.status == "paid") {
+            runCatching { api.me() }.onSuccess(::apply)
+        }
         val pending = runCatching { api.orders() }.getOrNull()?.firstOrNull()?.takeIf { it.status == "pending" } ?: return
         val latest = runCatching { api.order(pending.id) }.getOrNull() ?: return
         if (latest.status == "active") runCatching { api.me() }.onSuccess(::apply)
@@ -896,12 +963,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         e.code == "otp_expired" -> "This code has expired. Tap Resend code."
         e.code == "invalid_token" -> "We couldn't verify your sign-in. Try again."
         e.code == "trial_used" -> "You've already used your free trial."
-        e.code == "insufficient_credits" -> "You need more credits for this style."
+        e.code == "insufficient_credits" -> "You need more coins for this style."
+        e.code == "subscription_required" -> "Your plan has ended. Subscribe again to get coins."
         e.code == "app_update_required" -> "Update Restyle AI on Google Play to use this style."
-        e.code == "content_policy" -> "This photo can't be styled. Try a different one. Your credits were refunded."
+        e.code == "content_policy" -> "This photo can't be styled. Try a different one. Your coins were refunded."
         e.code == "provider_unavailable" && e.status == 503 ->
-            "This style isn't available right now. Your credits weren't used."
-        e.status == 200 -> "The image couldn't be made (${e.code}). Your credits were refunded."
+            "This style isn't available right now. Your coins weren't used."
+        e.status == 200 -> "The image couldn't be made (${e.code}). Your coins were refunded."
         e.code == "unauthenticated" && store.token != null -> "Your session ended. Sign in again."
         e.code == "account_blocked" -> "This account is blocked. Contact support."
         e.code == "app_disabled" -> "Restyle AI is under maintenance. Try again later."

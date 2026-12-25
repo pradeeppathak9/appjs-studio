@@ -1,5 +1,6 @@
 import time
 import logging
+from datetime import datetime, timezone
 from typing import Optional
 from uuid import uuid4
 
@@ -10,9 +11,10 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import App, RazorpayApp, RazorpaySubscription, RazorpayTransaction
+from app.models import App, RazorpayApp, RazorpayPayment, RazorpaySubscription, RazorpayTransaction
 from app.api_handler.razorpay import RazorpayAPIHandler, RazorpayException, get_handler
 from app import razorpay_billing as billing
+from app import webhooks
 
 logger = logging.getLogger("autorev")
 
@@ -45,24 +47,15 @@ def _get_razorpay_detail(app_id: str, db: Session) -> RazorpayApp:
 
 # ── Request schema ─────────────────────────────────────────────────────────────
 
-class RazorpaySetupPayload(BaseModel):
+class RazorpayPayer(BaseModel):
+    """What every checkout says about who is paying, and the integration's own labels."""
+
     name: str
     # Required: Razorpay will not create a recurring payment without the
     # customer's email, so a subscription set up without one could be
     # authorised and then never collected.
     email: EmailStr
     phone_number: str
-    amount: Optional[int] = None
-    max_amount: int
-    amount_type: Optional[str] = "VARIABLE"
-    frequency: Optional[str] = "ON_DEMAND"
-    method: Optional[str] = "upi"          # upi | emandate | card
-    trail_days: Optional[int] = None
-    # A paid trial (e.g. Rs 49 for 7 days, then Rs 499 monthly): the authorisation payment charges
-    # `first_amount` instead of `amount`, and the first collection of `amount` is due `trial_days`
-    # after setup. Revoking during the trial means `amount` is never charged.
-    first_amount: Optional[int] = Field(None, ge=100)
-    trial_days: Optional[int] = Field(None, ge=1, le=365)
     # The integration's own reference, echoed in status responses and webhooks.
     external_ref: Optional[str] = Field(None, max_length=200)
     # Labels shown on the Razorpay dashboard with every customer, order and payment of
@@ -98,6 +91,20 @@ class RazorpaySetupPayload(BaseModel):
         if not v.isdigit() or len(v) != 10:
             raise ValueError("Phone number must be exactly 10 digits")
         return v
+
+
+class RazorpaySetupPayload(RazorpayPayer):
+    amount: Optional[int] = None
+    max_amount: int
+    amount_type: Optional[str] = "VARIABLE"
+    frequency: Optional[str] = "ON_DEMAND"
+    method: Optional[str] = "upi"          # upi | emandate | card
+    trail_days: Optional[int] = None
+    # A paid trial (e.g. Rs 49 for 7 days, then Rs 499 monthly): the authorisation payment charges
+    # `first_amount` instead of `amount`, and the first collection of `amount` is due `trial_days`
+    # after setup. Revoking during the trial means `amount` is never charged.
+    first_amount: Optional[int] = Field(None, ge=100)
+    trial_days: Optional[int] = Field(None, ge=1, le=365)
 
     @field_validator("amount")
     @classmethod
@@ -136,6 +143,10 @@ class RazorpaySetupPayload(BaseModel):
         if v not in allowed:
             raise ValueError(f"method must be one of {allowed}")
         return v
+
+
+class RazorpayPaymentPayload(RazorpayPayer):
+    amount: int = Field(..., ge=100)       # paise; Razorpay's minimum is Rs 1
 
 
 # ── Endpoints ──────────────────────────────────────────────────────────────────
@@ -291,6 +302,79 @@ def _paid_up(sub: RazorpaySubscription) -> dict:
         "last_payment_status": sub.last_payment_status,
         "subscription_validity_end_date": billing.validity_end_date(sub),
     }
+
+
+# ── One-time payments ──────────────────────────────────────────────────────────
+
+@router.post("/payments")
+def create_payment(
+    body: RazorpayPaymentPayload = Body(...),
+    app: App = Depends(get_app),
+    db: Session = Depends(get_db),
+):
+    """Start a one-time payment: a Razorpay order the payer pays once in Checkout. No mandate."""
+    detail = _get_razorpay_detail(app.id, db)
+    handler = get_handler(detail)
+    payment_id = uuid4().hex[:24]
+    try:
+        order = handler.create_payment_order(
+            amount=body.amount,
+            notes=billing.razorpay_notes(body.notes, app_id=app.id, payment_ref=payment_id),
+        )
+    except RazorpayException as e:
+        logger.error(f"razorpay create_payment_order failed for app {app.id}: {e}")
+        raise HTTPException(status_code=502, detail=f"Razorpay error: {e}")
+    payment = RazorpayPayment(
+        id=payment_id,
+        app_id=app.id,
+        phone_number=body.phone_number,
+        name=body.name,
+        email=body.email,
+        external_ref=body.external_ref,
+        notes=body.notes,
+        amount=body.amount,
+        state="PENDING",
+        razorpay_order_id=order["id"],
+    )
+    db.add(payment)
+    db.commit()
+    return {**webhooks.razorpay_payment_payload(payment), "razorpay_key_id": detail.razorpay_key_id}
+
+
+@router.get("/payments/{payment_id}")
+def payment_status(
+    payment_id: str,
+    app: App = Depends(get_app),
+    db: Session = Depends(get_db),
+):
+    """A one-time payment's state; while PENDING, Razorpay is asked first."""
+    payment = db.query(RazorpayPayment).filter(
+        RazorpayPayment.id == payment_id, RazorpayPayment.app_id == app.id
+    ).first()
+    if not payment:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    if payment.state == "PENDING":
+        handler = get_handler(_get_razorpay_detail(app.id, db))
+        try:
+            order = handler.fetch_order(payment.razorpay_order_id)
+            if order.get("status") == "paid":
+                items = handler.fetch_order_payments(payment.razorpay_order_id).get("items", [])
+                captured = next((i.get("id") for i in items if i.get("status") == "captured"), None)
+                _mark_paid(db, payment, captured)
+        except RazorpayException as e:
+            raise HTTPException(status_code=502, detail=f"Razorpay error: {e}")
+    return webhooks.razorpay_payment_payload(payment)
+
+
+def _mark_paid(db: Session, payment: RazorpayPayment, razorpay_payment_id: Optional[str]) -> None:
+    """Record the capture and announce it. Safe to repeat: the webhook claim is unique."""
+    if payment.state != "PAID":
+        payment.state = "PAID"
+        payment.paid_at = datetime.now(timezone.utc)
+    if razorpay_payment_id and not payment.razorpay_payment_id:
+        payment.razorpay_payment_id = razorpay_payment_id
+    db.commit()
+    billing.announce(db, paid=[payment])
 
 
 @router.get("/{phone_number}/subscriptions")
@@ -468,7 +552,15 @@ async def razorpay_webhook(
     payment = payload.get("payment", {}).get("entity", {})
     order_id = payment.get("order_id") or payload.get("order", {}).get("entity", {}).get("id")
 
-    if event_type in ("payment.authorized", "order.paid", "payment.captured", "payment.failed") and order_id:
+    one_time = db.query(RazorpayPayment).filter(
+        RazorpayPayment.app_id.in_(account_apps), RazorpayPayment.razorpay_order_id == order_id
+    ).first() if order_id else None
+    if one_time:
+        # authorized is followed by captured (orders auto-capture); after failed the payer can retry
+        if event_type in ("payment.captured", "order.paid"):
+            _mark_paid(db, one_time, payment.get("id"))
+
+    elif event_type in ("payment.authorized", "order.paid", "payment.captured", "payment.failed") and order_id:
         txn = (
             db.query(RazorpayTransaction)
             .join(RazorpaySubscription)

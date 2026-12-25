@@ -143,6 +143,17 @@ is already `CANCELLED`/`FAILED`.
 Returns the current transaction state and `razorpay_payment_id` without
 calling Razorpay again.
 
+### 9. One-time payments — `POST /payments`, `GET /payments/{payment_id}`
+
+A single payment with no mandate (e.g. AppJs Studio's coin top-ups). `POST /payments`
+takes `name`, `email`, `phone_number`, `amount` (paise), `external_ref` and `notes`,
+creates an auto-captured Razorpay order and returns `payment_id`, `razorpay_order_id`
+and `razorpay_key_id`: open Checkout with those, without `recurring` or a customer id.
+It turns `PAID` when `payment.captured` / `order.paid` arrives or when
+`GET /payments/{payment_id}` finds the order paid, and `payment.succeeded` is sent to
+the integration once. A failed attempt leaves it `PENDING`: the payer can retry the
+same order. Refunds are made in the Razorpay dashboard and don't change it.
+
 ## Endpoint reference
 
 | Method | Path | Purpose |
@@ -155,6 +166,8 @@ calling Razorpay again.
 | POST | `/execute-redemption/{merchant_order_id}` | Withdrawn (410): AutoRev collects |
 | GET | `/redemption-order-status/{merchant_order_id}` | Check a specific charge's state |
 | POST | `/revoke/{subscription_id}` | Cancel the token; subscription `CANCELLED` |
+| POST | `/payments` | Start a one-time payment |
+| GET | `/payments/{payment_id}` | A one-time payment's state |
 | POST | `/webhook` | Razorpay event receiver (signature-verified) |
 
 Note: unlike Razorpay, the PhonePe flow (`router/phonepe_router.py`) has no

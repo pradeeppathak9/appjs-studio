@@ -86,6 +86,10 @@ class AppFields(BaseModel):
     autorev_app_id: str | None = Field(None, max_length=64)
     autorev_api_key: str | None = Field(None, max_length=200)
     autorev_webhook_secret: str | None = Field(None, max_length=200)
+    # credit top-ups for subscribers: steps of topup_step up to topup_max, priced per credit; 0 = not sold
+    topup_step: int = Field(0, ge=0, le=100_000)
+    topup_max: int = Field(0, ge=0, le=1_000_000)
+    topup_credit_price_minor: int = Field(100, ge=1, le=100_000)
     # Google Play Billing: the Android app sells plans as Play subscriptions (Razorpay beside Play
     # through user choice billing). The service account's JSON key and the notifications token are
     # write-only like msg91_auth_key.
@@ -398,6 +402,13 @@ class AppService:
             app = await s.get(App, app_id, with_for_update=True)
             if app is None or app.deleted_at is not None:
                 raise NotFoundError("app not found")
+            step = changes.get("topup_step", app.topup_step)
+            most = changes.get("topup_max", app.topup_max)
+            price = changes.get("topup_credit_price_minor", app.topup_credit_price_minor)
+            if step and (most < step or most % step):
+                raise ValidationFailed(f"the most must be a multiple of {step}", "topup_max")
+            if step and step * price < 100:  # Razorpay's smallest payment
+                raise ValidationFailed("the smallest top-up must cost at least Rs 1", "topup_step")
             await s.execute(update(App).where(App.id == app_id).values(**changes, updated_at=func.now()))
         return await self.get(app_id)
 

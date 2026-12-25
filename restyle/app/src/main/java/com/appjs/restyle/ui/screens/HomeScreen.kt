@@ -98,6 +98,7 @@ fun HomeScreen(
     onPickTemplate: (StyleTemplate) -> Unit,
     onOpenCreation: (Creation) -> Unit,
     onGetCredits: () -> Unit,
+    onSubscribe: () -> Unit,
     onLogout: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize().background(RColors.Background)) {
@@ -105,7 +106,7 @@ fun HomeScreen(
             when (tab) {
                 HomeTab.Templates -> TemplatesTab(vm, onPickTemplate, onGetCredits)
                 HomeTab.Creations -> CreationsTab(vm, onOpenCreation, onBrowse = { onTabChange(HomeTab.Templates) })
-                HomeTab.Profile -> ProfileTab(vm, onGetCredits, onCreations = { onTabChange(HomeTab.Creations) }, onLogout)
+                HomeTab.Profile -> ProfileTab(vm, onGetCredits, onSubscribe, onCreations = { onTabChange(HomeTab.Creations) }, onLogout)
             }
         }
         // the lists fade out under the floating tabs
@@ -312,7 +313,7 @@ private fun CreditCost(credits: Int, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Icon(RIcons.Bolt, null, tint = RColors.Brand, modifier = Modifier.size(14.dp))
+        Icon(RIcons.Coin, null, tint = RColors.Brand, modifier = Modifier.size(14.dp))
         Text("$credits", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
     }
 }
@@ -450,7 +451,13 @@ private fun CreationTile(c: Creation, onClick: () -> Unit) {
 // ---------------------------------------------------------------- Profile
 
 @Composable
-private fun ProfileTab(vm: AppViewModel, onGetCredits: () -> Unit, onCreations: () -> Unit, onLogout: () -> Unit) {
+private fun ProfileTab(
+    vm: AppViewModel,
+    onGetCredits: () -> Unit,
+    onSubscribe: () -> Unit,
+    onCreations: () -> Unit,
+    onLogout: () -> Unit,
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var confirmingCancel by remember { mutableStateOf(false) }
     var confirmingDelete by remember { mutableStateOf(false) }
@@ -482,7 +489,19 @@ private fun ProfileTab(vm: AppViewModel, onGetCredits: () -> Unit, onCreations: 
         BalanceCard(vm, Modifier.padding(top = 20.dp, bottom = 12.dp))
 
         ProfileRow(RIcons.Image, "My creations", value = "${vm.creations.size}", onClick = onCreations)
-        ProfileRow(RIcons.Bolt, if (vm.planName == null) "Subscribe for credits" else "Get more credits", onClick = onGetCredits)
+        // On a plan or trial, more coins are always a tap away, whatever the balance
+        if (vm.topUpOffer != null) ProfileRow(RIcons.Coin, "Top up coins", onClick = onGetCredits)
+        if (vm.topUpOffer == null || !vm.hasRenewingPlan) {
+            ProfileRow(
+                RIcons.Refresh,
+                when {
+                    vm.planName == null -> "Subscribe for coins"
+                    vm.cancelAtPeriodEnd -> "Subscribe again"
+                    else -> "Get more coins"
+                },
+                onClick = onSubscribe,
+            )
+        }
         val playUrl = vm.manageOnPlayUrl()
         if (playUrl != null) {
             // Play subscriptions are cancelled (and their payment method changed) on Play's page
@@ -520,7 +539,7 @@ private fun ProfileTab(vm: AppViewModel, onGetCredits: () -> Unit, onCreations: 
         AlertDialog(
             onDismissRequest = { confirmingCancel = false },
             title = { Text("Cancel your subscription?") },
-            text = { Text("It won't renew. Your plan and credits stay until ${longDate(vm.periodEnd)}.") },
+            text = { Text("It won't renew. Your plan and coins stay until ${longDate(vm.periodEnd)}.") },
             confirmButton = {
                 TextButton(onClick = { confirmingCancel = false; vm.cancelSubscription() }) {
                     Text("Cancel subscription", color = RColors.Error)
@@ -538,7 +557,7 @@ private fun ProfileTab(vm: AppViewModel, onGetCredits: () -> Unit, onCreations: 
             title = { Text("Delete your account?") },
             text = {
                 Text(
-                    "Your credits and creations are removed, and this can't be undone." +
+                    "Your coins and creations are removed, and this can't be undone." +
                         if (vm.hasRenewingPlan) " Your subscription is cancelled too." else "",
                 )
             },
@@ -555,7 +574,7 @@ private fun ProfileTab(vm: AppViewModel, onGetCredits: () -> Unit, onCreations: 
     }
 }
 
-/** The plan and what's left of its credits, on the accent colour. */
+/** The plan and the coins left, on the accent colour. */
 @Composable
 private fun BalanceCard(vm: AppViewModel, modifier: Modifier = Modifier) {
     Surface(color = RColors.Brand, contentColor = RColors.OnBrand, shape = RoundedCornerShape(28.dp), modifier = modifier.fillMaxWidth()) {
@@ -580,7 +599,7 @@ private fun BalanceCard(vm: AppViewModel, modifier: Modifier = Modifier) {
                     modifier = Modifier.alignByBaseline(),
                 )
                 Text(
-                    if (vm.credits == 1) "credit left" else "credits left",
+                    if (vm.credits == 1) "coin left" else "coins left",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.alignByBaseline(),

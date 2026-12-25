@@ -35,7 +35,7 @@ from sqlalchemy.orm.exc import ObjectDeletedError, StaleDataError
 
 from app.config import settings
 from app.models.app import App
-from app.models.razorpay import RazorpaySubscription
+from app.models.razorpay import RazorpayPayment, RazorpaySubscription
 from app.models.webhook import WebhookDelivery
 
 logger = logging.getLogger("autorev.webhooks")
@@ -74,6 +74,10 @@ EVENTS: dict[str, str] = {
         "day, up to 3 attempts per cycle, then halts the subscription. Fires once "
         "per failed attempt and carries the attempt in data.payment."
     ),
+    "payment.succeeded": (
+        "Razorpay: a one-time payment (POST /razorpay/payments) was captured. No "
+        "subscription is involved. Fires once per payment."
+    ),
 }
 
 NEXT_PAYMENT_EVENT = "subscription.next_payment_updated"
@@ -100,6 +104,7 @@ RAZORPAY_STATE_EVENTS: dict[str, str] = {
 }
 
 PAYMENT_FAILED_EVENT = "subscription.payment_failed"
+PAYMENT_SUCCEEDED_EVENT = "payment.succeeded"
 
 TEST_EVENT = "webhook.test"
 
@@ -262,6 +267,21 @@ def razorpay_subscription_payload(sub) -> dict:
     }
 
 
+def razorpay_payment_payload(p) -> dict:
+    """The body of payment.succeeded, and of GET /razorpay/payments/{id}."""
+    return {
+        "gateway": "razorpay",
+        "payment_id": p.id,
+        "external_ref": p.external_ref,
+        "state": p.state,
+        "amount": p.amount,
+        "currency": "INR",
+        "razorpay_order_id": p.razorpay_order_id,
+        "razorpay_payment_id": p.razorpay_payment_id,
+        "paid_at": p.paid_at.astimezone(IST).isoformat() if p.paid_at else None,
+    }
+
+
 def subscription_payload(sub) -> dict:
     """The subscription body sent with every subscription.* event.
 
@@ -331,12 +351,24 @@ _RAZORPAY_SAMPLE_STATE = {
     NEXT_PAYMENT_EVENT: "ACTIVE",
 }
 
-RAZORPAY_ONLY_EVENTS = {"subscription.halted", PAYMENT_FAILED_EVENT}
+RAZORPAY_ONLY_EVENTS = {"subscription.halted", PAYMENT_FAILED_EVENT, PAYMENT_SUCCEEDED_EVENT}
 PHONEPE_ONLY_EVENTS = {"subscription.paused"}
 
 
 def _razorpay_sample(event: str, app_id: str, app_name: str | None) -> dict:
     now = datetime.now(IST)
+    if event == PAYMENT_SUCCEEDED_EVENT:
+        payment = RazorpayPayment(
+            id="2f8d6b4a1c3e5f7a9b0d2c4e",
+            external_ref="studio-topup:0b6f3c1e-8a2d-4f5b-9c7e-1d2a3b4c5d6e",
+            state="PAID",
+            amount=50000,
+            razorpay_order_id="order_N5bJ2pL7vC5x6Y",
+            razorpay_payment_id="pay_N5bJ3sK6uB7z8W",
+            paid_at=now,
+        )
+        data = razorpay_payment_payload(payment)
+        return envelope(event, "7a1b9c3d5e7f41a2b3c4d5e6f7a8b9c0", app_id, app_name, data)
     due = (now + timedelta(days=30)).date()
     sub = SimpleNamespace(
         gateway="razorpay",
@@ -593,6 +625,12 @@ def dispatch_payment_failed(db: Session, txns: list) -> None:
         }
         items.append((sub.app_id, txn.id, data))
     enqueue(claim(db, PAYMENT_FAILED_EVENT, items))
+
+
+def dispatch_payment_succeeded(db: Session, payments: list) -> None:
+    """Announce captured one-time payments, once each however many paths see the capture."""
+    items = [(p.app_id, p.id, razorpay_payment_payload(p)) for p in payments]
+    enqueue(claim(db, PAYMENT_SUCCEEDED_EVENT, items))
 
 
 # ── Sending ────────────────────────────────────────────────────────────────────

@@ -17,7 +17,10 @@ from studio.api.schemas import (
     PaymentTestOut,
     PlanRef,
     RazorpayCheckout,
+    RazorpayPayment,
     ReconcileOut,
+    TopUpIn,
+    TopUpOut,
 )
 from studio.apps.service import AppPrincipal
 from studio.deps import AppState, admin, get_state, public, signed_in_app_user
@@ -106,6 +109,49 @@ async def cancel_subscription(
     `current_period_end` (`cancel_at_period_end` turns true). 404 if there is no paid subscription."""
     await state.payments.cancel(a.app, a.user)
     return await me_out(state, await state.endusers.get(a.app.id, a.user.id))
+
+
+def topup_out(t, razorpay: dict | None = None) -> TopUpOut:
+    return TopUpOut(
+        id=t.id,
+        status=t.status,
+        credits=t.credits,
+        amount_minor=t.amount_minor,
+        currency=t.currency,
+        error=t.error,
+        razorpay=RazorpayPayment(**razorpay) if razorpay else None,
+        created_at=t.created_at,
+    )
+
+
+@app_router.post("/topups", response_model=TopUpOut, status_code=201)
+async def buy_credits(
+    body: TopUpIn, a: AppPrincipal = Depends(signed_in_app_user), state: AppState = Depends(get_state)
+):
+    """Start a one-time purchase of credits (coins), offered in `GET /v1/app` as `payments.topup`. Open
+    Razorpay Checkout with `razorpay`; when it closes, poll `GET /topups/{id}`. 409
+    `subscription_required` without an active plan or trial, 409 `payments_unavailable` if the app sells
+    none, 422 for another amount, or an email or mobile number the account doesn't have."""
+    topup, razorpay = await state.payments.topups.checkout(
+        a.app, a.user, body.credits, name=body.name, email=body.email, phone=body.phone
+    )
+    return topup_out(topup, razorpay)
+
+
+@app_router.get("/topups/{topup_id}", response_model=TopUpOut)
+async def topup_status(
+    topup_id: UUID, a: AppPrincipal = Depends(signed_in_app_user), state: AppState = Depends(get_state)
+):
+    """A top-up's status. `paid`: the credits were added (see `GET /me`)."""
+    return topup_out(await state.payments.topups.get(a.app, a.user, topup_id))
+
+
+@app_router.get("/topups", response_model=list[TopUpOut])
+async def topups(
+    limit: int = 20, a: AppPrincipal = Depends(signed_in_app_user), state: AppState = Depends(get_state)
+):
+    """The user's top-ups, newest first."""
+    return [topup_out(t) for t in await state.payments.topups.list(a.app, a.user, limit)]
 
 
 @hooks.post("/v1/webhooks/autorev", status_code=200)

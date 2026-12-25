@@ -14,6 +14,7 @@ data class UpiApp(val label: String, val packageName: String)
 object UpiApps {
     private const val MAX = 3
     private const val MANDATE = "upi://mandate"
+    private const val PAY = "upi://pay"
 
     /** [mandateLink]: the app's own address for an autopay request, used in place of [MANDATE]. */
     private class Known(val packageName: String, val label: String, val mandateLink: String?)
@@ -40,13 +41,15 @@ object UpiApps {
     }
 
     /**
-     * What opens [app] on the autopay request [url] from Razorpay: `upi://mandate` where the app takes it,
-     * else the same request on the app's own link. Null when [url] isn't such a request or nothing opens it.
+     * What opens [app] on the request [url] from Razorpay: `upi://mandate` where the app takes it,
+     * else the same request on the app's own link. A one-time payment (`upi://pay`) works the same way: each
+     * app's own link for it ends in `pay` in place of `mandate`. Null when [url] is neither or nothing opens it.
      */
-    fun mandateIntent(context: Context, app: UpiApp, url: String): Intent? {
-        if (!url.startsWith("$MANDATE?")) return null
+    fun payIntent(context: Context, app: UpiApp, url: String): Intent? {
+        val base = listOf(MANDATE, PAY).firstOrNull { url.startsWith("$it?") } ?: return null
         val own = known.firstOrNull { it.packageName == app.packageName }?.mandateLink
-        return listOfNotNull(url, own?.let { it + url.removePrefix(MANDATE) })
+            ?.let { if (base == PAY) it.removeSuffix("mandate") + "pay" else it }
+        return listOfNotNull(url, own?.let { it + url.removePrefix(base) })
             .map { link(it, app.packageName) }
             .firstOrNull { opens(context, it) }
     }

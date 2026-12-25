@@ -8,7 +8,11 @@ from tests.test_provider_keys import secrets_key  # noqa: F401
 
 async def test_new_apps_have_no_payment_gateway(app, state):
     c = await app_client(app, state)
-    assert (await c.get("/v1/app")).json()["payments"] == {"provider": "none", "google_play": False}
+    assert (await c.get("/v1/app")).json()["payments"] == {
+        "provider": "none",
+        "google_play": False,
+        "topup": None,
+    }
 
 
 @pytest.mark.usefixtures("secrets_key")
@@ -18,7 +22,11 @@ async def test_payments_go_through_autorev(app, state, admin):
     # the gateway alone isn't enough: the app takes payments once it is connected to autorev
     r = await admin.patch(url, json={"payment_provider": "razorpay"})
     assert r.status_code == 200, r.text
-    assert (await c.get("/v1/app")).json()["payments"] == {"provider": "none", "google_play": False}
+    assert (await c.get("/v1/app")).json()["payments"] == {
+        "provider": "none",
+        "google_play": False,
+        "topup": None,
+    }
 
     r = await admin.patch(
         url,
@@ -35,12 +43,20 @@ async def test_payments_go_through_autorev(app, state, admin):
     assert "autorev_api_key" not in body and "autorev_webhook_secret" not in body  # write-only
     # a partial update leaves the sign-in settings alone
     assert body["require_login"] is True and body["auth_phone_enabled"] is True
-    assert (await c.get("/v1/app")).json()["payments"] == {"provider": "razorpay", "google_play": False}
+    assert (await c.get("/v1/app")).json()["payments"] == {
+        "provider": "razorpay",
+        "google_play": False,
+        "topup": None,
+    }
 
     # null removes the key, and payments are off again
     r = await admin.patch(url, json={"autorev_api_key": None})
     assert r.json()["autorev_api_key_set"] is False
-    assert (await c.get("/v1/app")).json()["payments"] == {"provider": "none", "google_play": False}
+    assert (await c.get("/v1/app")).json()["payments"] == {
+        "provider": "none",
+        "google_play": False,
+        "topup": None,
+    }
 
 
 @pytest.mark.usefixtures("secrets_key")
