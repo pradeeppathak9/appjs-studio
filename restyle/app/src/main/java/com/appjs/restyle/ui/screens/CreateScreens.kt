@@ -13,10 +13,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -37,7 +34,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
@@ -66,19 +62,14 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.painter.BitmapPainter
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -88,16 +79,16 @@ import com.appjs.restyle.data.ShareApp
 import com.appjs.restyle.data.ShareApps
 import com.appjs.restyle.data.Templates
 import com.appjs.restyle.data.creditsLabel
-import com.appjs.restyle.ui.components.BeforeAfter
 import com.appjs.restyle.ui.components.PhotoShade
 import com.appjs.restyle.ui.components.PrimaryButton
 import com.appjs.restyle.ui.components.RoundButton
+import com.appjs.restyle.ui.components.SPLIT_MIN
 import com.appjs.restyle.ui.components.SecondaryButton
+import com.appjs.restyle.ui.components.SplitSlider
 import com.appjs.restyle.ui.components.StyleCover
 import com.appjs.restyle.ui.components.StylePreview
 import com.appjs.restyle.ui.theme.RColors
 import com.appjs.restyle.ui.theme.RIcons
-import kotlin.math.roundToInt
 
 // ---------------------------------------------------------------- 04 Add photo
 
@@ -527,46 +518,16 @@ private fun CompareSlider(before: Bitmap?, after: Bitmap, description: String, m
         return
     }
     val beforePainter = remember(before) { BitmapPainter(before.asImageBitmap()) }
-    var split by rememberSaveable { mutableFloatStateOf(1f) }
+    val split = rememberSaveable { mutableFloatStateOf(1f) }
     var opened by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (!opened) {
-            animate(1f, SPLIT_MIN, animationSpec = tween(900, delayMillis = 350)) { v, _ -> if (!opened) split = v }
+            animate(1f, SPLIT_MIN, animationSpec = tween(900, delayMillis = 350)) { v, _ -> if (!opened) split.floatValue = v }
             opened = true
         }
     }
-    fun moveTo(v: Float) {
-        opened = true
-        split = v.coerceIn(SPLIT_MIN, 1f - SPLIT_MIN)
-    }
-    BoxWithConstraints(
-        modifier
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures { change, dx ->
-                    change.consume()
-                    moveTo(split + dx / size.width)
-                }
-            }
-            .semantics {
-                contentDescription = "$description. Slide to compare with your photo"
-                progressBarRangeInfo = ProgressBarRangeInfo(split, 0f..1f)
-                setProgress { moveTo(it); true }
-            },
-    ) {
-        BeforeAfter(beforePainter, afterPainter, split, Modifier.fillMaxSize())
-        Box(
-            Modifier
-                .align(Alignment.CenterStart)
-                .offset { IntOffset((maxWidth.toPx() * split - 24.dp.toPx()).roundToInt(), (maxHeight.toPx() * 0.22f).roundToInt()) }
-                .size(48.dp)
-                .background(RColors.Brand, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) { Icon(RIcons.Compare, null, tint = RColors.OnBrand, modifier = Modifier.size(24.dp)) }
-    }
+    SplitSlider(beforePainter, afterPainter, split, "$description. Slide to compare with your photo", modifier) { opened = true }
 }
-
-/** How close to an edge the line stops, so its handle stays in reach. */
-private const val SPLIT_MIN = 0.08f
 
 private val REPORT_REASONS = listOf(
     "sexual" to "Sexual or nude",
