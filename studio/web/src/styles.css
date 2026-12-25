@@ -35,8 +35,20 @@ table,
   }
 }
 
+/* The running-jobs icon turns while something is running. */
+.spin {
+  animation: spin 1.6s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .status-dot[data-pulse] {
+  .status-dot[data-pulse],
+  .spin {
     animation: none;
   }
 }

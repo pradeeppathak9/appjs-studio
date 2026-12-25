@@ -21,6 +21,7 @@ import {
   IconBrandApple,
   IconDeviceDesktop,
   IconDevices,
+  IconLoader2,
   IconMoon,
   IconSun,
   IconWorld,
@@ -303,6 +304,41 @@ export function SystemStatus() {
         </Stack>
       </HoverCard.Dropdown>
     </HoverCard>
+  );
+}
+
+/** Jobs in progress across all apps, in the header: "2 running", plus "· 3 queued" when some wait.
+ * On phones the words shrink to an icon and the number. */
+export function RunningJobs() {
+  const { data, error } = useHealth();
+  // After a failed check the last numbers may be wrong, and SystemStatus already says so.
+  if (error || !data) return null;
+  const running = data.jobs.running ?? 0;
+  const queued = data.jobs.queued ?? 0;
+  const label = `${running} ${running === 1 ? "job" : "jobs"} running, ${queued} queued, across all apps`;
+  return (
+    <Tooltip label={label}>
+      <Badge
+        variant="light"
+        color={running > 0 ? "blue" : queued > 0 ? "yellow" : "gray"}
+        size="lg"
+        tt="none"
+        fw={600}
+        className="tabular"
+        leftSection={<IconLoader2 size={14} stroke={2} className={running > 0 ? "spin" : undefined} />}
+        role="img"
+        aria-label={label}
+        tabIndex={0}
+        style={{ flexShrink: 0, cursor: "default" }}
+        data-testid="running-jobs"
+      >
+        {running}
+        <Box component="span" visibleFrom="xs">
+          {" running"}
+          {queued > 0 && ` · ${queued} queued`}
+        </Box>
+      </Badge>
+    </Tooltip>
   );
 }
 
