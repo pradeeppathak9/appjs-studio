@@ -4,8 +4,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
@@ -29,9 +32,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
@@ -48,12 +55,17 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.appjs.restyle.R
@@ -62,6 +74,7 @@ import com.appjs.restyle.data.StyleTemplate
 import com.appjs.restyle.data.creditsLabel
 import com.appjs.restyle.ui.theme.RColors
 import com.appjs.restyle.ui.theme.RIcons
+import kotlin.math.roundToInt
 import kotlinx.coroutines.async
 
 private val ButtonShape = RoundedCornerShape(50)
@@ -216,12 +229,12 @@ fun AppMark(size: Dp, modifier: Modifier = Modifier) {
  * Both pictures fill the same box.
  */
 @Composable
-fun BeforeAfter(before: Painter, after: Painter, split: Float, modifier: Modifier = Modifier, description: String? = null) {
+private fun BeforeAfter(before: Painter, after: Painter, split: Float, modifier: Modifier = Modifier) {
     Box(modifier.clipToBounds()) {
         Image(before, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = SplitAlignment)
         Image(
             after,
-            description,
+            null,
             Modifier.fillMaxSize().drawWithContent {
                 clipRect(left = size.width * split) { this@drawWithContent.drawContent() }
             },
@@ -235,17 +248,66 @@ fun BeforeAfter(before: Painter, after: Painter, split: Float, modifier: Modifie
     }
 }
 
+/**
+ * [BeforeAfter] with a handle to drag the line sideways, from anywhere on the picture. It moves [split]
+ * itself; [onMove] says the person has done so. [handleAt] is how far down the handle sits (0 to 1): by
+ * default below the face.
+ */
+@Composable
+fun SplitSlider(
+    before: Painter,
+    after: Painter,
+    split: MutableFloatState,
+    description: String,
+    modifier: Modifier = Modifier,
+    handleAt: Float = 0.72f,
+    onMove: () -> Unit = {},
+) {
+    val moved by rememberUpdatedState(onMove)
+    fun moveTo(v: Float) {
+        moved()
+        split.floatValue = v.coerceIn(SPLIT_MIN, 1f - SPLIT_MIN)
+    }
+    BoxWithConstraints(
+        modifier
+            .pointerInput(split) {
+                detectHorizontalDragGestures { change, dx ->
+                    change.consume()
+                    moveTo(split.floatValue + dx / size.width)
+                }
+            }
+            .semantics {
+                contentDescription = description
+                progressBarRangeInfo = ProgressBarRangeInfo(split.floatValue, 0f..1f)
+                setProgress { moveTo(it); true }
+            },
+    ) {
+        BeforeAfter(before, after, split.floatValue, Modifier.fillMaxSize())
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .offset { IntOffset((maxWidth.toPx() * split.floatValue - 24.dp.toPx()).roundToInt(), (maxHeight.toPx() * (handleAt - 0.5f)).roundToInt()) }
+                .size(48.dp)
+                .background(RColors.Brand, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { Icon(RIcons.Compare, null, tint = RColors.OnBrand, modifier = Modifier.size(24.dp)) }
+    }
+}
+
+/** How close to an edge the line stops, so its handle stays in reach. */
+const val SPLIT_MIN = 0.08f
+
 /** Keeps faces in view when the box is wider than the picture. */
 private val SplitAlignment = BiasAlignment(0f, -0.4f)
 
 /** The example photo that ships with the app and what the Anime Film style made of it. */
 @Composable
-fun SampleBeforeAfter(modifier: Modifier = Modifier) = BeforeAfter(
+fun SampleBeforeAfter(modifier: Modifier = Modifier) = SplitSlider(
     painterResource(R.drawable.sample_before),
     painterResource(R.drawable.sample_after),
-    split = 0.5f,
+    split = rememberSaveable { mutableFloatStateOf(0.5f) },
+    description = "A portrait photo and the same photo in Anime Film. Slide to compare",
     modifier = modifier,
-    description = "A portrait photo, half of it in Anime Film",
 )
 
 /** The sun-and-hills illustration used on the Anime Watercolor cards. */
@@ -313,12 +375,13 @@ fun StylePreview(t: StyleTemplate, modifier: Modifier = Modifier) {
         when {
             after == null -> Unit
             before == null -> Image(after, t.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = SplitAlignment)
-            t.samePose -> BeforeAfter(
+            t.samePose -> SplitSlider(
                 remember(before) { BitmapPainter(before) },
                 remember(after) { BitmapPainter(after) },
-                split = 0.5f,
+                split = rememberSaveable(t.id) { mutableFloatStateOf(0.5f) },
+                description = "A photo, and the same photo in ${t.name}. Slide to compare",
                 modifier = Modifier.fillMaxSize(),
-                description = "A photo, half of it in ${t.name}",
+                handleAt = 0.54f, // between the mouth and "Add your photo"
             )
             else -> SideBySide(before, after, "A photo, and the same photo in ${t.name}")
         }

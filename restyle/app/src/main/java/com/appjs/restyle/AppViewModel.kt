@@ -27,6 +27,7 @@ import com.appjs.restyle.data.GoogleSignInResult
 import com.appjs.restyle.data.ImageGenerator
 import com.appjs.restyle.data.ImageUtils
 import com.appjs.restyle.data.LocalStore
+import com.appjs.restyle.data.MetaEvents
 import com.appjs.restyle.data.OutputRatio
 import com.appjs.restyle.data.PaymentOrder
 import com.appjs.restyle.data.Plan
@@ -36,7 +37,9 @@ import com.appjs.restyle.data.PlayOutcome
 import com.appjs.restyle.data.RazorpayCheckout
 import com.appjs.restyle.data.UpiApp
 import com.appjs.restyle.data.UpiApps
+import com.appjs.restyle.data.ShareApp
 import com.appjs.restyle.data.SignedIn
+import com.appjs.restyle.data.StyleOption
 import com.appjs.restyle.data.StyleTemplate
 import com.appjs.restyle.data.Templates
 import com.android.billingclient.api.Purchase
@@ -56,6 +59,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val store = LocalStore(app)
     private val api = ApiClient(BuildConfig.APPJS_BASE_URL, BuildConfig.APPJS_APP_KEY, store.deviceId) { store.token }
     private val googleAuth = GoogleAuth()
+    private val meta = MetaEvents(app, store)
     private val firebase = FirebasePhoneAuth(app, BuildConfig.FIREBASE_API_KEY, BuildConfig.FIREBASE_APP_ID)
     private val generator: ImageGenerator = ApiImageGenerator(api)
 
@@ -199,8 +203,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     val template: StyleTemplate get() = Templates.byId(templateId) ?: Templates.trending
     var ratio by mutableStateOf(OutputRatio.Portrait)
-    var photo by mutableStateOf<Bitmap?>(null)
-        private set
+    /** The photos picked, by slot position (see [selectTemplate] for what a change of style keeps). */
+    private val photos = mutableStateMapOf<Int, Bitmap>()
+    /** Option values the person changed, by "style/option". */
+    private val optionValues = mutableStateMapOf<String, String>()
+    /** The creation the [photos] beyond the main one belong to. */
+    private var photosFor: String? = null
     var generating by mutableStateOf(false)
         private set
 
@@ -227,6 +235,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** There's something to show on the first screen: the styles (or why there are none), or sign-in. */
+    val firstScreenReady: Boolean
+        get() = if (isLoggedIn) Templates.all.isNotEmpty() || catalogError != null else configLoaded
+
     fun clearError() { error = null }
 
     // ---- session ---------------------------------------------------------------------------
@@ -236,6 +248,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!isLoggedIn) return
         viewModelScope.launch {
             if (playEnabled) syncPlayPurchases()
+            if (!paying) reportOrder()
             runCatching { api.me() }.onSuccess(::apply).onFailure(::handleBackground)
             loadTemplates()
         }
@@ -300,6 +313,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun signedIn(s: SignedIn, onSignedIn: () -> Unit) {
         store.token = s.token
+        if (s.isNew) meta.signedUp()
         promptDismissed = false
         apply(s.account)
         creations.clear()
@@ -334,7 +348,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         razorpayPicked = false
         notice = null
         accountLoaded = false
-        photo = null
+        photos.clear()
+        optionValues.clear()
         Templates.all = emptyList()
     }
 
@@ -505,38 +520,66 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- creating ------------------------------------------------------------------------------
 
-    fun selectTemplate(id: String) { templateId = id }
+    fun selectTemplate(id: String) {
+        val old = template
+        templateId = id
+        val new = template
+        if (new.id == old.id) return
+        // the main photo moves to the new style; another only to a slot of the same name, so nobody's photo
+        // is sent somewhere it wasn't picked for
+        val kept = new.slots.indices.mapNotNull { i ->
+            val from = if (i == new.mainSlot) old.mainSlot else old.slots.indexOfFirst { it.name == new.slots[i].name }
+            photos[from].takeIf { i == new.mainSlot || from != old.mainSlot }?.let { i to it }
+        }
+        photos.clear()
+        photos.putAll(kept)
+    }
 
-    fun loadPhoto(uri: Uri) {
+    fun photo(slot: Int): Bitmap? = photos[slot]
+
+    /** Every photo the style can't do without is there (and at least one). */
+    val photosReady: Boolean
+        get() = template.slots.let { slots ->
+            slots.indices.any { it in photos } && slots.indices.all { it in photos || !slots[it].required }
+        }
+
+    fun option(o: StyleOption): String = optionValues["${template.id}/${o.name}"] ?: o.initial
+
+    fun setOption(o: StyleOption, value: String) { optionValues["${template.id}/${o.name}"] = value.take(o.maxLength) }
+
+    fun loadPhoto(uri: Uri, slot: Int) {
         viewModelScope.launch {
             runCatching { ImageUtils.decode(getApplication(), uri) }
-                .onSuccess { photo = it; error = null }
+                .onSuccess { photos[slot] = it; error = null }
                 .onFailure { error = "Couldn't open that photo." }
         }
     }
 
-    fun clearPhoto() { photo = null }
+    fun clearPhoto(slot: Int) { photos.remove(slot) }
 
     fun newCameraUri(): Uri = store.newCameraUri()
 
     val canAfford get() = credits >= template.credits
 
     fun generate(onDone: () -> Unit) {
-        val src = photo ?: return
-        if (generating || !canAfford) return
+        if (generating || !canAfford || !photosReady) return
         val t = template
+        val sent = t.slots.mapIndexedNotNull { i, slot -> photos[i]?.let { slot.name to it } }
+        val main = photos[t.mainSlot] ?: sent.first().second
+        val options = t.options.associate { it.name to option(it) }
         val r = ratio
         viewModelScope.launch {
             generating = true
             error = null
             runCatching {
                 // the server charged the run: show its new balance now, not after the image is ready
-                val generated = generator.generate(src, t, r) { left -> credits = left }
+                val generated = generator.generate(sent, t, r, options) { left -> credits = left }
                 val result = generated.image
-                val original = ImageUtils.cropToRatio(src, r)
+                val original = ImageUtils.cropToRatio(main, r)
                 val c = store.addCreation(original, result, generated.jobId, t, r, user?.id)
                 creations.add(0, c)
                 current = c
+                photosFor = c.id
                 currentOriginal = original
                 currentResult = result
             }.onSuccess { onDone() }
@@ -574,9 +617,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** "Try another style" from the result screen: reuse the original photo. */
     fun restyleCurrent(templateId: String? = null) {
         val c = current ?: return
-        templateId?.let { this.templateId = it }
+        if (c.id != photosFor) photos.clear() // the others were for another creation
+        selectTemplate(templateId ?: c.templateId)
         ratio = c.ratio
-        currentOriginal?.let { photo = it }
+        currentOriginal?.let { photos[template.mainSlot] = it }
     }
 
     fun saveCurrent(onResult: (Boolean) -> Unit) {
@@ -584,7 +628,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { onResult(store.saveToGallery(c)) }
     }
 
-    fun shareIntent(): Intent? = current?.let { store.shareIntent(it) }
+    fun shareIntent(app: ShareApp? = null): Intent? = current?.let { store.shareIntent(it, app) }
 
     // ---- plans ---------------------------------------------------------------------------------
 
@@ -691,6 +735,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 playExternalTransactionToken = playToken,
             )
             val rzp = order.razorpay ?: throw IllegalStateException("no Razorpay details on order ${order.id}")
+            meta.checkoutStarted(order)
             var outcome = CheckoutOutcome.NotStarted
             if (upiApp != null) {
                 notice = "Opening ${upiApp.label}. Approve the autopay there, then come back here."
@@ -709,6 +754,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     else -> 0L
                 },
             )
+            meta.settled(latest)
             when {
                 latest.status == "active" -> {
                     razorpayPicked = false
@@ -789,6 +835,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (latest.status == "active") runCatching { api.me() }.onSuccess(::apply)
     }
 
+    /** A checkout can go through after the app stopped watching it (closed, or confirmed late): tell Meta then. */
+    private suspend fun reportOrder() {
+        val id = store.unreportedOrder ?: return
+        runCatching { api.order(id) }.onSuccess(meta::settled)
+    }
+
     /** Stop a paid plan renewing; it stays until the end of the paid period. */
     fun cancelSubscription() {
         if (cancelling) return
@@ -845,6 +897,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         e.code == "invalid_token" -> "We couldn't verify your sign-in. Try again."
         e.code == "trial_used" -> "You've already used your free trial."
         e.code == "insufficient_credits" -> "You need more credits for this style."
+        e.code == "app_update_required" -> "Update Restyle AI on Google Play to use this style."
         e.code == "content_policy" -> "This photo can't be styled. Try a different one. Your credits were refunded."
         e.code == "provider_unavailable" && e.status == 503 ->
             "This style isn't available right now. Your credits weren't used."

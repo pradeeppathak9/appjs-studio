@@ -1,6 +1,7 @@
 package com.appjs.restyle
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -30,6 +31,7 @@ import com.appjs.restyle.ui.screens.HomeTab
 import com.appjs.restyle.ui.screens.LoginScreen
 import com.appjs.restyle.ui.screens.OtpScreen
 import com.appjs.restyle.ui.screens.ResultScreen
+import com.appjs.restyle.ui.screens.SplashScreen
 import com.appjs.restyle.ui.screens.UploadScreen
 import com.appjs.restyle.ui.theme.RestyleTheme
 import com.razorpay.PaymentData
@@ -43,6 +45,8 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        // Android 12+ would fade its icon out before SplashScreen shows the same one: swap them at once instead
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) splashScreen.setOnExitAnimationListener { it.remove() }
         setContent { RestyleTheme { RestyleApp() } }
     }
 
@@ -88,6 +92,7 @@ private object Routes {
 fun RestyleApp(vm: AppViewModel = viewModel()) {
     val nav = rememberNavController()
     var homeTab by rememberSaveable { mutableStateOf(HomeTab.Templates) }
+    var splash by rememberSaveable { mutableStateOf(true) }
 
     fun NavHostController.toHome() = navigate(Routes.Home) {
         popUpTo(Routes.Home) { inclusive = true }
@@ -109,7 +114,7 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
 
     // After sign-in, while there's no subscription: offer the paid trial or the plans (over Home).
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
-    if (route == Routes.Home && vm.showSubscriptionPrompt) {
+    if (route == Routes.Home && vm.showSubscriptionPrompt && !splash) {
         SubscriptionPrompt(vm, onSubscribe = { p ->
             vm.dismissSubscriptionPrompt()
             nav.navigate(Routes.subscribe(planSlug = p.slug, pay = true))
@@ -208,4 +213,6 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
             )
         }
     }
+
+    if (splash) SplashScreen(ready = vm.firstScreenReady, onDone = { splash = false })
 }

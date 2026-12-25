@@ -16,8 +16,12 @@ which pieces still use fakes before assuming either way.
   its result listener), `PlayBilling.kt` (Google Play Billing with user choice billing: when Studio's
   `payments.google_play` is on, plans are bought through Play and a Razorpay pick on Play's choice screen
   runs Razorpay Checkout with Play's token; with it off the app sells nothing and shows "coming soon",
-  because Play's payments policy forbids an in-app checkout of its own), `LocalStore.kt`, `Models.kt` (plans, placeholder prices)
-- `ui/screens/`: `AuthScreens`, `HomeScreen`, `CreateScreens`, `SubscribeScreen` · `ui/components/`, `ui/theme/`
+  because Play's payments policy forbids an in-app checkout of its own), `MetaEvents.kt` (Meta app events for ads: install, sign-up, checkout, StartTrial / Subscribe; needs `meta.appId`), `LocalStore.kt`, `Models.kt` (plans, placeholder prices)
+- `ui/screens/`: `AuthScreens`, `HomeScreen`, `CreateScreens`, `SplashScreen`, `SubscribeScreen` · `ui/components/`, `ui/theme/`
+
+A new photo style needs no app release: its name, price, category, photo slots, options and tags come from Studio
+(`Templates.fromApi`). Don't add per-style code or slugs. The app sends `X-App-Features: inputs` and acts on the tags
+`before-after-split` and `new`; a new kind of behaviour means a new tag or feature in `../studio/docs/APPS_API.md` first.
 
 ## Config: `local.properties` (not in VCS, holds secrets)
 
@@ -35,7 +39,13 @@ release.keyPassword=...
 # Firebase project Studio names; google-services.json's mobilesdk_app_id and current_key
 firebase.appId=1:1234567890:android:abc123
 firebase.apiKey=AIza...
+# Meta app events, release builds only (blank = off; developers.facebook.com, the Restyle AI app)
+meta.appId=1234567890
+meta.clientToken=...
 ```
+
+With Meta events on, Play Console must say the app uses an advertising ID (for advertising) and the Data safety form must
+list device IDs, app interactions and purchase history as shared with Meta; `../website/privacy.html` section 5 says what Meta gets.
 
 Google sign-in has no build setting: the Web client id comes from Studio (`GET /v1/app`). Firebase is
 set up in code (no google-services.json or its Gradle plugin): app id and API key from the build, project

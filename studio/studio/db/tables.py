@@ -243,6 +243,8 @@ class TemplateVersion(Base):
     reference_uploads: Mapped[list[UUID]] = mapped_column(ARRAY(PgUUID(as_uuid=True)), server_default="{}")
     cover_upload: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True), ForeignKey("uploads.id"))
     before_upload: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True), ForeignKey("uploads.id"))
+    category: Mapped[str] = mapped_column(String(40), server_default="")
+    tags: Mapped[list[str]] = mapped_column(ARRAY(String(40)), server_default="{}")
     note: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), ForeignKey("users.id"))
     created_at: Mapped[datetime] = _ts(default_now=True)

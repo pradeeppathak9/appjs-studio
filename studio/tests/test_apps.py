@@ -338,6 +338,44 @@ async def test_template_before_image(app, admin, creator, tester, ws):
     assert r.status_code == 422 and "before_upload" in r.text
 
 
+async def test_template_category_and_tags(app, admin, creator, ws):
+    async def upload():
+        files = {"file": ("x", image_bytes(fmt="PNG"), "image/png")}
+        return (await creator.post(creator.ws + "/uploads", files=files)).json()["id"]
+
+    pair = {"cover_upload": await upload(), "before_upload": await upload()}
+    url = creator.ws + "/manage/templates"
+    r = await creator.post(
+        url,
+        json={**GHIBLI, **pair, "category": " Anime ", "tags": ["Before-After-Split ", "before-after-split"]},
+    )
+    assert r.status_code == 201 and r.json()["warnings"] == []
+    t = r.json()["template"]
+    assert t["current"]["tags"] == ["before-after-split"]
+    await creator.post(f"{url}/{t['id']}/status", json={"status": "active"})
+    await create_template(creator, {**GHIBLI, "slug": "untagged"})
+
+    # an app that sends no features still gets a tagged template: tags are only hints
+    android = await key_client(app, admin, ws.id)
+    listed = (await android.get("/v1/app/templates")).json()["templates"]
+    assert {x["slug"]: (x["category"], x["tags"]) for x in listed} == {
+        "ghibli-fake": ("Anime", ["before-after-split"]),
+        "untagged": ("", []),
+    }
+
+    # versioned: dropped by the next save, back with a restore
+    r = await creator.put(f"{url}/{t['id']}", json={**GHIBLI, **pair, "base_version": 1})
+    assert r.status_code == 200 and r.json()["template"]["current"]["tags"] == []
+    r = await creator.post(f"{url}/{t['id']}/versions/1/restore")
+    assert r.json()["template"]["current"]["tags"] == ["before-after-split"]
+
+    r = await creator.post(url, json={**GHIBLI, "slug": "odd", "tags": ["before-after-split", "glitter"]})
+    assert r.status_code == 201
+    assert "glitter" in r.json()["warnings"][0] and "before photo" in r.json()["warnings"][1]
+    r = await creator.post(url, json={**GHIBLI, "slug": "bad", "tags": ["two words"]})
+    assert r.status_code == 422 and "tags" in r.text
+
+
 async def test_copy_carries_cover_and_reference_images(app, state, creator):
     other = await make_app(state, slug="other-app", name="Other")
     await join(state, other.id, creator.user, "editor")
@@ -346,7 +384,14 @@ async def test_copy_carries_cover_and_reference_images(app, state, creator):
     before = (await creator.post(creator.ws + "/uploads", files=png)).json()["id"]
     ref = (await creator.post(creator.ws + "/uploads", files=png)).json()["id"]
     t = await create_template(
-        creator, {**GHIBLI, "cover_upload": cover, "before_upload": before, "reference_uploads": [ref]}
+        creator,
+        {
+            **GHIBLI,
+            "cover_upload": cover,
+            "before_upload": before,
+            "reference_uploads": [ref],
+            "tags": ["before-after-split"],
+        },
     )
     r = await creator.post(
         f"{creator.ws}/manage/templates/{t['id']}/copy", json={"target_app_id": str(other.id)}
@@ -355,6 +400,7 @@ async def test_copy_carries_cover_and_reference_images(app, state, creator):
     copy = r.json()["template"]
     assert copy["current"]["cover_upload"] not in (None, cover)
     assert copy["current"]["before_upload"] not in (None, before, copy["current"]["cover_upload"])
+    assert copy["current"]["tags"] == ["before-after-split"]
     assert len(copy["current"]["reference_uploads"]) == 1 and copy["current"]["reference_uploads"][0] != ref
     other_base = f"/v1/apps/{other.id}"
     got = await creator.get(f"{other_base}/uploads/{copy['current']['cover_upload']}")

@@ -3,16 +3,24 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- No ads: drop the advertising ID permission a library may merge in (Play's "Advertising ID" declaration says no). -->
-    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
+    <!-- Meta's SDK matches installs and trials to our ads by advertising ID (data/MetaEvents.kt): Play's
+         "Advertising ID" declaration says yes, for advertising. The app itself shows no ads. -->
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
-    <!-- UPI apps the Subscribe screen can open to finish setting up UPI (data/UpiApps.kt) -->
+    <!-- UPI apps the Subscribe screen can open to finish setting up UPI (data/UpiApps.kt), then
+         the apps the Result screen shares to (data/ShareApps.kt) -->
     <queries>
         <package android:name="com.phonepe.app" />
         <package android:name="com.google.android.apps.nbu.paisa.user" />
         <package android:name="net.one97.paytm" />
         <package android:name="in.org.npci.upiapp" />
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+        <package android:name="com.instagram.android" />
+        <package android:name="com.snapchat.android" />
+        <package android:name="com.facebook.katana" />
+        <package android:name="org.telegram.messenger" />
     </queries>
 
     <application
@@ -33,6 +41,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Meta app events. The SDK starts itself from these; with a blank app id (debug builds) it doesn't.
+             Screen titles, links and layout samples stay off: only installs, opens and MetaEvents' events are sent. -->
+        <meta-data android:name="com.facebook.sdk.ApplicationId" android:value="fb${metaAppId}" />
+        <meta-data android:name="com.facebook.sdk.ClientToken" android:value="${metaClientToken}" />
+        <meta-data android:name="com.facebook.sdk.AutoLogMetaDataEnabled" android:value="false" />
+        <meta-data android:name="com.facebook.sdk.AutoLogProductImprovementEnabled" android:value="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

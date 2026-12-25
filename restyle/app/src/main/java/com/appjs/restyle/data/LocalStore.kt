@@ -148,8 +148,13 @@ class LocalStore(private val context: Context) {
     fun clearSession() {
         user = null
         token = null
-        prefs.edit().remove("payer.email").remove("payer.phone").apply()
+        prefs.edit().remove("payer.email").remove("payer.phone").remove("meta.order").apply()
     }
+
+    /** The checkout whose outcome Meta hasn't been told yet (see [MetaEvents]), or null. */
+    var unreportedOrder: String?
+        get() = prefs.getString("meta.order", null)
+        set(v) = prefs.edit().putString("meta.order", v).apply()
 
     /** The email / mobile typed for an earlier checkout (when the account has none), to fill in again. */
     var payerEmail: String
@@ -174,7 +179,8 @@ class LocalStore(private val context: Context) {
         }.getOrDefault(false)
     }
 
-    fun shareIntent(creation: Creation): Intent {
+    /** Sends the result to [app], or without one shows Android's own list of apps. */
+    fun shareIntent(creation: Creation, app: ShareApp? = null): Intent {
         val shareDir = File(context.cacheDir, "share").apply { mkdirs() }
         val file = File(shareDir, "Restyle_${creation.createdAt}.jpg")
         File(creation.resultPath).copyTo(file, overwrite = true)
@@ -184,7 +190,7 @@ class LocalStore(private val context: Context) {
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        return Intent.createChooser(send, "Share your creation")
+        return if (app != null) send.setPackage(app.packageName) else Intent.createChooser(send, "Share your creation")
     }
 
     /** A fresh content:// URI the camera app can write a photo into. */

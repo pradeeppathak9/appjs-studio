@@ -10002,6 +10002,20 @@
       ],
       "title": "Before Upload"
      },
+     "category": {
+      "type": "string",
+      "maxLength": 40,
+      "title": "Category",
+      "default": ""
+     },
+     "tags": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "maxItems": 10,
+      "title": "Tags"
+     },
      "note": {
       "anyOf": [
        {
@@ -10299,6 +10313,19 @@
       "title": "Before Url",
       "description": "the photo the cover was made from, for a before/after view"
      },
+     "category": {
+      "type": "string",
+      "title": "Category",
+      "description": "the group to list it under; empty when none is set"
+     },
+     "tags": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Tags",
+      "description": "how to show it, such as `before-after-split`; ignore unknown ones"
+     },
      "credit_cost": {
       "type": "integer",
       "title": "Credit Cost",
@@ -10326,6 +10353,8 @@
      "model",
      "allowed_models",
      "has_reference_images",
+     "category",
+     "tags",
      "credit_cost",
      "requires"
     ],
@@ -10474,6 +10503,20 @@
       ],
       "title": "Before Upload"
      },
+     "category": {
+      "type": "string",
+      "maxLength": 40,
+      "title": "Category",
+      "default": ""
+     },
+     "tags": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "maxItems": 10,
+      "title": "Tags"
+     },
      "note": {
       "anyOf": [
        {
@@ -10611,6 +10654,17 @@
       ],
       "title": "Before Upload"
      },
+     "category": {
+      "type": "string",
+      "title": "Category"
+     },
+     "tags": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Tags"
+     },
      "note": {
       "anyOf": [
        {
@@ -10646,6 +10700,8 @@
      "inputs",
      "variables",
      "reference_uploads",
+     "category",
+     "tags",
      "note",
      "created_by",
      "created_at"

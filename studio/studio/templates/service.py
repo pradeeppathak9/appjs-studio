@@ -27,6 +27,7 @@ from studio.storage.base import AssetStore
 from studio.templates.features import check_features, required_features
 from studio.templates.models import TemplateCreate, TemplateFields, TemplateUpdate, Variable
 from studio.templates.render import placeholders, render, resolve_values
+from studio.templates.tags import tag_warnings
 
 VERSION_FIELDS = (
     "title",
@@ -43,6 +44,8 @@ VERSION_FIELDS = (
     "reference_uploads",
     "cover_upload",
     "before_upload",
+    "category",
+    "tags",
     "note",
 )
 
@@ -72,6 +75,8 @@ def _version_row(template_id: UUID, version: int, f: TemplateFields, actor: User
         reference_uploads=[UUID(u) for u in f.reference_uploads],
         cover_upload=UUID(f.cover_upload) if f.cover_upload else None,
         before_upload=UUID(f.before_upload) if f.before_upload else None,
+        category=f.category.strip(),
+        tags=f.tags,
         note=f.note,
         created_by=actor.id,
     )
@@ -131,6 +136,7 @@ class TemplateService:
                 err(f"variables.{v.name}.default", "must be one of the choices")
             if len(v.default) > v.max_length:
                 err(f"variables.{v.name}.default", "longer than max_length")
+        warnings += tag_warnings(f.tags, has_pair=bool(f.cover_upload and f.before_upload))
         wanted = {("reference_uploads", u) for u in f.reference_uploads}
         if f.cover_upload:
             wanted.add(("cover_upload", f.cover_upload))

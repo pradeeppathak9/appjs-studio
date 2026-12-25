@@ -2,6 +2,8 @@ import re
 
 from pydantic import BaseModel, Field, field_validator
 
+from studio.templates.tags import clean_tags
+
 SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{1,62}[a-z0-9])$")
 NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,39}$")
 
@@ -58,7 +60,14 @@ class TemplateFields(BaseModel):
     reference_uploads: list[str] = Field(default_factory=list, max_length=8)
     cover_upload: str | None = None  # an upload shown as the template's picture in apps and the console
     before_upload: str | None = None  # an upload shown next to the cover as the photo it was made from
+    category: str = Field("", max_length=40)  # the group apps list it under, such as "Retro"
+    tags: list[str] = Field(default_factory=list, max_length=10)  # how apps show it (see tags.py)
     note: str | None = Field(None, max_length=500)
+
+    @field_validator("tags")
+    @classmethod
+    def _tags(cls, v: list[str]) -> list[str]:
+        return clean_tags(v)
 
 
 class TemplateCreate(TemplateFields):

@@ -12,10 +12,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,8 +22,9 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -36,12 +36,14 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -65,35 +68,36 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.painter.BitmapPainter
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.appjs.restyle.AppViewModel
 import com.appjs.restyle.data.OutputRatio
+import com.appjs.restyle.data.PhotoSlot
+import com.appjs.restyle.data.ShareApp
+import com.appjs.restyle.data.ShareApps
+import com.appjs.restyle.data.StyleOption
 import com.appjs.restyle.data.Templates
 import com.appjs.restyle.data.creditsLabel
-import com.appjs.restyle.ui.components.BeforeAfter
 import com.appjs.restyle.ui.components.PhotoShade
 import com.appjs.restyle.ui.components.PrimaryButton
 import com.appjs.restyle.ui.components.RoundButton
+import com.appjs.restyle.ui.components.SPLIT_MIN
 import com.appjs.restyle.ui.components.SecondaryButton
+import com.appjs.restyle.ui.components.SplitSlider
 import com.appjs.restyle.ui.components.StyleCover
 import com.appjs.restyle.ui.components.StylePreview
 import com.appjs.restyle.ui.theme.RColors
 import com.appjs.restyle.ui.theme.RIcons
-import kotlin.math.roundToInt
 
 // ---------------------------------------------------------------- 04 Add photo
 
@@ -105,32 +109,51 @@ fun UploadScreen(
     onGenerated: () -> Unit,
 ) {
     val t = vm.template
+    val single = t.slots.size == 1
     var pendingCameraUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingSlot by rememberSaveable { mutableIntStateOf(0) } // the slot the gallery or camera is open for
+    var choosing by rememberSaveable { mutableStateOf<Int?>(null) } // the slot tapped in a style with several
     androidx.compose.runtime.LaunchedEffect(Unit) { vm.clearError() } // not another screen's error
 
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        uri?.let(vm::loadPhoto)
+        uri?.let { vm.loadPhoto(it, pendingSlot) }
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val uri = pendingCameraUri
-        if (ok && uri != null) vm.loadPhoto(Uri.parse(uri))
+        if (ok && uri != null) vm.loadPhoto(Uri.parse(uri), pendingSlot)
     }
 
     BackHandler(enabled = vm.generating) { /* wait for generation to finish */ }
 
-    val openGallery = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-    val openCamera = {
+    val openGalleryFor = { slot: Int ->
+        pendingSlot = slot
+        gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+    val openCameraFor = { slot: Int ->
+        pendingSlot = slot
         val uri = vm.newCameraUri()
         pendingCameraUri = uri.toString()
         camera.launch(uri)
     }
+    val openGallery = { openGalleryFor(0) }
+    val openCamera = { openCameraFor(0) }
 
     Box(Modifier.fillMaxSize().background(RColors.Background)) {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             // ---- the photo, or where to get one
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                val photo = vm.photo
-                if (photo == null && t.coverUrl != null) {
+                val photo = if (single) vm.photo(0) else null
+                if (!single) {
+                    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)).background(t.color)) {
+                        StylePreview(t, Modifier.fillMaxSize())
+                        PhotoSlots(
+                            t.slots,
+                            vm::photo,
+                            onTap = { if (!vm.generating) choosing = it },
+                            Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(PhotoShade).padding(top = 64.dp, bottom = 20.dp),
+                        )
+                    }
+                } else if (photo == null && t.coverUrl != null) {
                     Box(Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))) {
                         StylePreview(t, Modifier.fillMaxSize())
                         AddPhoto(
@@ -154,15 +177,15 @@ fun UploadScreen(
                         modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)),
                     )
                 }
-                if (photo != null || t.coverUrl != null) StatusBarShade()
+                if (photo != null || t.coverUrl != null || !single) StatusBarShade()
                 Row(
                     Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    RoundButton(RIcons.ArrowBack, "Back to styles", onBack, onPhoto = photo != null || t.coverUrl != null)
+                    RoundButton(RIcons.ArrowBack, "Back to styles", onBack, onPhoto = photo != null || t.coverUrl != null || !single)
                     if (photo != null) {
                         Surface(
-                            onClick = vm::clearPhoto,
+                            onClick = { vm.clearPhoto(0) },
                             enabled = !vm.generating,
                             shape = RoundedCornerShape(50),
                             color = RColors.Scrim,
@@ -182,13 +205,14 @@ fun UploadScreen(
                 }
             }
 
-            // ---- style, size and the button
+            // ---- style, its options and size: scrolls when there's a lot, so the picture and the button stay in view
+            val share = if (t.options.isEmpty()) 0.42f else 0.5f // room for about two options before it scrolls
             Column(
                 Modifier
                     .widthIn(max = 600.dp)
+                    .heightIn(max = (LocalConfiguration.current.screenHeightDp * share).dp)
                     .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding()
-                    .padding(top = 20.dp, bottom = 16.dp),
+                    .padding(top = 20.dp, bottom = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -196,14 +220,19 @@ fun UploadScreen(
                     Text(t.category, fontSize = 14.sp, color = RColors.Muted, modifier = Modifier.alignByBaseline())
                 }
                 StyleStrip(selectedId = t.id, onPick = vm::selectTemplate)
+                t.options.forEach { o -> OptionPicker(o, vm.option(o)) { vm.setOption(o, it) } }
                 RatioPicker(vm.ratio, { vm.ratio = it }, Modifier.padding(horizontal = 20.dp))
+            }
+
+            // ---- the button
+            Box(Modifier.widthIn(max = 600.dp).navigationBarsPadding().imePadding().padding(bottom = 16.dp)) {
                 Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     vm.error?.let { Text(it, fontSize = 13.sp, lineHeight = 18.sp, color = RColors.Error) }
                     if (vm.canAfford) {
                         PrimaryButton(
                             text = "Restyle · ${creditsLabel(t.credits)}",
                             onClick = { vm.generate(onGenerated) },
-                            enabled = vm.photo != null,
+                            enabled = vm.photosReady,
                         )
                     } else {
                         PrimaryButton(text = "Subscribe to restyle", onClick = onGetCredits)
@@ -223,6 +252,16 @@ fun UploadScreen(
             }
         }
 
+        choosing?.let { slot ->
+            PhotoSourceSheet(
+                title = t.slots.getOrNull(slot)?.label.orEmpty(),
+                hasPhoto = vm.photo(slot) != null,
+                onCamera = { choosing = null; openCameraFor(slot) },
+                onGallery = { choosing = null; openGalleryFor(slot) },
+                onRemove = { choosing = null; vm.clearPhoto(slot) },
+                onDismiss = { choosing = null },
+            )
+        }
         if (vm.generating) GeneratingOverlay(t.name)
     }
 }
@@ -245,6 +284,119 @@ private fun AddPhoto(onCamera: () -> Unit, onGallery: () -> Unit, modifier: Modi
         Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SecondaryButton("Camera", onCamera, icon = RIcons.Camera, height = 48.dp)
             SecondaryButton("Gallery", onGallery, icon = RIcons.Image, height = 48.dp)
+        }
+    }
+}
+
+/** One tile per photo the style takes, each with its label; tapping one asks where to get it. */
+@Composable
+private fun PhotoSlots(slots: List<PhotoSlot>, photo: (Int) -> Bitmap?, onTap: (Int) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Add your photos", style = MaterialTheme.typography.titleLarge)
+        LazyRow(
+            Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        ) {
+            items(slots.size) { i ->
+                val picture = photo(i)
+                val label = slots[i].label
+                val shape = RoundedCornerShape(20.dp)
+                Column(
+                    Modifier
+                        .width(108.dp)
+                        .clip(shape)
+                        .clickable(role = Role.Button) { onTap(i) }
+                        .semantics(mergeDescendants = true) { contentDescription = "$label, ${if (picture == null) "add photo" else "change photo"}" },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        Modifier.size(width = 108.dp, height = 120.dp).clip(shape).background(RColors.Surface).border(1.5.dp, if (picture == null) RColors.BorderStrong else RColors.Brand, shape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (picture == null) {
+                            Icon(RIcons.Plus, null, tint = RColors.Ink, modifier = Modifier.size(28.dp))
+                        } else {
+                            Image(
+                                remember(picture) { picture.asImageBitmap() },
+                                null,
+                                Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                                alignment = BiasAlignment(0f, -0.4f),
+                            )
+                        }
+                    }
+                    Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (slots.any { !it.required }) {
+                        Text(if (slots[i].required) "Needed" else "Optional", fontSize = 12.sp, color = RColors.Muted)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Where to get the photo for one slot. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PhotoSourceSheet(
+    title: String,
+    hasPhoto: Boolean,
+    onCamera: () -> Unit,
+    onGallery: () -> Unit,
+    onRemove: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = RColors.Surface) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.headlineSmall)
+            Text("A clear, well-lit photo of a face works best.", fontSize = 14.sp, color = RColors.Muted)
+            SecondaryButton("Camera", onCamera, Modifier.fillMaxWidth(), icon = RIcons.Camera)
+            SecondaryButton("Gallery", onGallery, Modifier.fillMaxWidth(), icon = RIcons.Image)
+            if (hasPhoto) TextButton(onClick = onRemove, Modifier.fillMaxWidth()) { Text("Remove photo", color = RColors.Error) }
+        }
+    }
+}
+
+/** One of the style's options: a row of choices, or a text field when it has none. */
+@Composable
+private fun OptionPicker(option: StyleOption, value: String, onChange: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(option.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp))
+        if (option.choices.isEmpty()) {
+            OutlinedTextField(
+                value = value,
+                onValueChange = onChange,
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).semantics { contentDescription = option.label },
+            )
+        } else {
+            LazyRow(
+                Modifier.selectableGroup(),
+                contentPadding = PaddingValues(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(option.choices) { choice ->
+                    val on = choice == value
+                    Box(
+                        Modifier
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (on) RColors.Ink else Color.Transparent)
+                            .border(1.dp, if (on) RColors.Ink else RColors.Border, RoundedCornerShape(50))
+                            .selectable(selected = on, role = Role.RadioButton, onClick = { onChange(choice) })
+                            .padding(horizontal = 18.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(choice, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (on) RColors.OnBrand else RColors.Ink)
+                    }
+                }
+            }
         }
     }
 }
@@ -377,6 +529,12 @@ fun ResultScreen(
     var saving by remember { mutableStateOf(false) }
     var reporting by remember { mutableStateOf(false) }
     val others = Templates.all.filter { it.id != t.id }
+    // looked up again on coming back, in case one was installed or removed
+    var shareApps by remember { mutableStateOf(emptyList<ShareApp>()) }
+    LifecycleResumeEffect(Unit) {
+        shareApps = ShareApps.find(context)
+        onPauseOrDispose {}
+    }
 
     Column(
         Modifier.fillMaxSize().background(RColors.Background),
@@ -393,7 +551,8 @@ fun ResultScreen(
             ) {
                 val after = vm.currentResult
                 if (after != null) {
-                    CompareSlider(vm.currentOriginal, after, "Your photo in ${t.name}", Modifier.fillMaxSize())
+                    // made from several photos: one of them is no "before"
+                    CompareSlider(vm.currentOriginal.takeIf { t.slots.size == 1 }, after, "Your photo in ${t.name}", Modifier.fillMaxSize())
                 } else {
                     CircularProgressIndicator(color = RColors.Brand, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
                 }
@@ -442,6 +601,13 @@ fun ResultScreen(
                 )
                 RoundButton(RIcons.Refresh, "Make another version", onRegenerate, size = 56.dp)
             }
+            if (shareApps.isNotEmpty()) {
+                ShareRow(shareApps) { app ->
+                    // an app that was removed or won't take the picture: Android's own list instead
+                    runCatching { vm.shareIntent(app)?.let(context::startActivity) }
+                        .onFailure { vm.shareIntent()?.let(context::startActivity) }
+                }
+            }
             if (others.isNotEmpty()) {
                 Text("Same photo, new style", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp))
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -475,6 +641,29 @@ fun ResultScreen(
     }
 }
 
+/** One tap to each app on this phone that takes pictures; the Share button above has the rest. */
+@Composable
+private fun ShareRow(apps: List<ShareApp>, onShare: (ShareApp) -> Unit) {
+    val context = LocalContext.current
+    LazyRow(contentPadding = PaddingValues(horizontal = 12.dp)) {
+        items(apps, key = { it.packageName }) { app ->
+            val icon = remember(app.packageName) { appIcon(context, app.packageName) }
+            Column(
+                Modifier
+                    .width(76.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(onClickLabel = "Share to ${app.label}", role = Role.Button) { onShare(app) }
+                    .padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                icon?.let { Image(it, null, Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))) }
+                Text(app.label, fontSize = 12.sp, color = RColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
 /**
  * The result over the original photo, with a line to drag between them. It opens on the photo and wipes
  * to the result. Until the original has loaded (or if it's gone) it's just the result.
@@ -487,46 +676,16 @@ private fun CompareSlider(before: Bitmap?, after: Bitmap, description: String, m
         return
     }
     val beforePainter = remember(before) { BitmapPainter(before.asImageBitmap()) }
-    var split by rememberSaveable { mutableFloatStateOf(1f) }
+    val split = rememberSaveable { mutableFloatStateOf(1f) }
     var opened by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (!opened) {
-            animate(1f, SPLIT_MIN, animationSpec = tween(900, delayMillis = 350)) { v, _ -> if (!opened) split = v }
+            animate(1f, SPLIT_MIN, animationSpec = tween(900, delayMillis = 350)) { v, _ -> if (!opened) split.floatValue = v }
             opened = true
         }
     }
-    fun moveTo(v: Float) {
-        opened = true
-        split = v.coerceIn(SPLIT_MIN, 1f - SPLIT_MIN)
-    }
-    BoxWithConstraints(
-        modifier
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures { change, dx ->
-                    change.consume()
-                    moveTo(split + dx / size.width)
-                }
-            }
-            .semantics {
-                contentDescription = "$description. Slide to compare with your photo"
-                progressBarRangeInfo = ProgressBarRangeInfo(split, 0f..1f)
-                setProgress { moveTo(it); true }
-            },
-    ) {
-        BeforeAfter(beforePainter, afterPainter, split, Modifier.fillMaxSize())
-        Box(
-            Modifier
-                .align(Alignment.CenterStart)
-                .offset { IntOffset((maxWidth.toPx() * split - 24.dp.toPx()).roundToInt(), (maxHeight.toPx() * 0.22f).roundToInt()) }
-                .size(48.dp)
-                .background(RColors.Brand, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) { Icon(RIcons.Compare, null, tint = RColors.OnBrand, modifier = Modifier.size(24.dp)) }
-    }
+    SplitSlider(beforePainter, afterPainter, split, "$description. Slide to compare with your photo", modifier) { opened = true }
 }
-
-/** How close to an edge the line stops, so its handle stays in reach. */
-private const val SPLIT_MIN = 0.08f
 
 private val REPORT_REASONS = listOf(
     "sexual" to "Sexual or nude",
@@ -559,7 +718,7 @@ private fun ReportDialog(onDismiss: () -> Unit, onSend: (reason: String, note: S
                         Text(label, fontSize = 14.sp, modifier = Modifier.padding(start = 8.dp))
                     }
                 }
-                androidx.compose.material3.OutlinedTextField(
+                OutlinedTextField(
                     value = note,
                     onValueChange = { note = it.take(1000) },
                     placeholder = { Text("Add details (optional)", fontSize = 14.sp) },
