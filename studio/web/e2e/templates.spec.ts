@@ -75,12 +75,18 @@ test("editor sees only their app and builds a draft with a cover and a {{variabl
   }
   await page.getByTestId("cover-picker").locator('input[type="file"]').setInputFiles(PHOTO);
   await expect(page.getByTestId("cover-preview")).toBeVisible();
+  await page.getByLabel("Category").fill("Cartoon");
+  await page.getByRole("combobox", { name: "Tags" }).click();
+  await page.getByRole("option", { name: "before-after-split" }).click();
+  await page.keyboard.press("Escape");
   await page.getByLabel("Change note").fill("first draft");
   await page.getByRole("button", { name: "Create template" }).click();
 
   await expect(page).toHaveURL(new RegExp(`/apps/${appId}/templates/[0-9a-f-]{36}$`));
   templateUrl = page.url();
   await expect(page.getByTestId("template-status")).toHaveText("draft");
+  await expect(page.getByLabel("Category")).toHaveValue("Cartoon");
+  await expect(page.locator("form").getByText("before-after-split", { exact: true })).toBeVisible();
 
   const panel = page.getByTestId("test-run");
   await panel.locator('input[type="file"]').setInputFiles(PHOTO);
