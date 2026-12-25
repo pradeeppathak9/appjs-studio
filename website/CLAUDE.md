@@ -5,8 +5,9 @@ entity behind Restyle AI and MarktMakrs.
 
 - `index.html` holds the whole home page: inline CSS (tokens on `:root`: navy, blue accent, Inter), schema.org
   Organization JSON-LD in `<head>`, sections `#apps`, `#about`, `#company`, `#contact`. No build, no JS framework.
-  `assets/` has the app icons and the MarktMakrs screenshot (copied from `../restyle-web/public` and
-  `~/Work/marktmakrs/frontend/public`); the Restyle phone in the hero is drawn in HTML/CSS.
+  `assets/` has the app icons and one screenshot per app: MarktMakrs's from `~/Work/marktmakrs/frontend/public`;
+  Restyle AI's icon is the Android launcher icon (`../restyle`) and `restyle-screen.webp` is the Play listing's first
+  screenshot at 600 px wide. When an asset changes under the same name, bump its `?v=` in `index.html`.
 - The company's offering is "apps" (not "software" or "products") in copy, nav, footer and Company information.
 - `privacy.html`, `terms.html` and `delete-account.html` (served at `/privacy`, `/terms` and `/delete-account` by Caddy's `try_files {path}.html`) are the
   company's privacy policy and terms of service. They cover Restyle AI (whose login page links to them) and are
