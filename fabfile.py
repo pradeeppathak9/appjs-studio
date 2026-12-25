@@ -14,7 +14,7 @@ the environment: APPJS_HOST, APPJS_USER, APPJS_PORT, APPJS_REPO_DIR, APPJS_BRANC
 
 What runs where (see each service's README):
 - infra/                         Postgres, Redis, Caddy (`--profile edge`)
-- studio/deploy/                 Studio api/worker/console + restyle-web, built from source on the server
+- studio/deploy/                 Studio api/worker/console, built from source on the server
 - autorev/                       backend + console, built from source on the server
 - autorev/ (worker compose)      Celery worker, beat, flower
 
@@ -49,7 +49,6 @@ REPO_URL = "git@github.com:pradeeppathak9/appjs-studio.git"
 STUDIO_IMAGES = {
     "appjs-studio-api": "studio",
     "appjs-studio-web": "studio/web",
-    "restyle-web": "restyle-web",
 }
 
 STUDIO_COMPOSE = "docker compose -f docker-compose.prod.yaml"
@@ -280,7 +279,7 @@ def infra(c, target="prod", pull=True, edge=None):
     }
 )
 def studio(c, target="prod", tag="", pull=True, build=True):
-    """Build and restart Studio (migrate, api, worker, console) and restyle-web."""
+    """Build and restart Studio (migrate, api, worker, console)."""
     conn, cfg = _conn(c, target)
     if pull:
         _update_code(conn, cfg)

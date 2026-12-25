@@ -5,8 +5,9 @@ entity behind Restyle AI and MarktMakrs.
 
 - `index.html` holds the whole home page: inline CSS (tokens on `:root`: navy, blue accent, Inter), schema.org
   Organization JSON-LD in `<head>`, sections `#apps`, `#about`, `#company`, `#contact`. No build, no JS framework.
-  `assets/` has the app icons and the MarktMakrs screenshot (copied from `../restyle-web/public` and
-  `~/Work/marktmakrs/frontend/public`); the Restyle phone in the hero is drawn in HTML/CSS.
+  `assets/` has the app icons and one screenshot per app: MarktMakrs's from `~/Work/marktmakrs/frontend/public`;
+  Restyle AI's icon is the Android launcher icon (`../restyle`) and `restyle-screen.webp` is the Play listing's first
+  screenshot at 600 px wide. When an asset changes under the same name, bump its `?v=` in `index.html`.
 - The company's offering is "apps" (not "software" or "products") in copy, nav, footer and Company information.
 - `privacy.html`, `terms.html` and `delete-account.html` (served at `/privacy`, `/terms` and `/delete-account` by Caddy's `try_files {path}.html`) are the
   company's privacy policy and terms of service. They cover Restyle AI (whose login page links to them) and are
@@ -16,7 +17,9 @@ entity behind Restyle AI and MarktMakrs.
 - Apps (Restyle AI, MarktMakrs) are named only where apps are listed: the `#apps` cards, the hero mockups, the
   "Apps" row in Company information, the footer's Apps list and the JSON-LD `owns`. The rest of
   the site, and `privacy.html` / `terms.html`, don't mention MarktMakrs or link to its policies.
-- The company contact email (JSON-LD, Company information, Contact) is `contactappdojs@gmail.com`.
+- Restyle AI is Android only: link it to its Play Store listing
+  (`https://play.google.com/store/apps/details?id=com.appjs.restyle`), not `restyle.appjs.tech` (redirects there).
+- The company contact email (JSON-LD, Company information, Contact) is `contact@appjs.tech`.
 - `<head>` carries the `facebook-domain-verification` meta tag for Meta Business: don't remove it.
 - The canonical link is `https://appjs.tech/` (served by Caddy in `../infra`).
 - Company details (name, CIN, address, founding year) appear in both the JSON-LD and the page body:

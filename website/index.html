@@ -29,12 +29,12 @@
     "legalName": "APPJS Technologies Private Limited",
     "url": "https://appjs.tech/",
     "foundingDate": "2023",
-    "email": "contactappdojs@gmail.com",
+    "email": "contact@appjs.tech",
     "address": { "@type": "PostalAddress", "addressRegion": "Delhi", "addressCountry": "IN" },
     "identifier": { "@type": "PropertyValue", "propertyID": "CIN", "value": "U62011DL2023PTC423950" },
     "owns": [
       { "@type": "WebApplication", "name": "MarktMakrs", "url": "https://marktmakrs.in" },
-      { "@type": "WebApplication", "name": "Restyle AI", "url": "https://restyle.appjs.tech" }
+      { "@type": "MobileApplication", "name": "Restyle AI", "operatingSystem": "Android", "url": "https://play.google.com/store/apps/details?id=com.appjs.restyle" }
     ]
   }
   </script>
@@ -112,19 +112,7 @@
     .browser .bar span { margin-left: 14px; flex: 1; max-width: 240px; height: 20px; border-radius: 6px; background: #1b1b1d; color: #9a9aa2; font-size: 11px; line-height: 20px; padding: 0 10px; }
     .browser img { width: 100%; height: 340px; object-fit: cover; object-position: top left; }
     .phone { position: absolute; right: 0; bottom: -10px; width: 210px; background: #0d0f14; border-radius: 34px; padding: 9px; box-shadow: 0 30px 60px -18px rgb(11 21 48 / .55); }
-    .phone .screen { background: #fff; border-radius: 26px; overflow: hidden; padding: 14px 12px 12px; }
-    .phone .top { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: var(--ink); }
-    .phone .top img { width: 18px; height: 18px; border-radius: 5px; }
-    .phone .top em { margin-left: auto; white-space: nowrap; font-style: normal; font-size: 9px; font-weight: 600; color: #4f46e5; background: #eeedfd; padding: 3px 7px; border-radius: 999px; }
-    .phone .hi { font-size: 8px; color: var(--muted); margin-top: 12px; }
-    .phone .t { font-size: 14px; font-weight: 800; color: var(--ink); letter-spacing: -0.02em; }
-    .phone .feat { margin-top: 8px; height: 66px; border-radius: 12px; background: linear-gradient(160deg, #47704a, #22392a); position: relative; }
-    .phone .feat b { position: absolute; left: 9px; bottom: 8px; color: #fff; font-size: 10px; }
-    .phone .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
-    .phone .tiles i { display: block; aspect-ratio: 4 / 5; border-radius: 10px; }
-    .phone .tabs { display: flex; justify-content: space-around; margin-top: 10px; padding-top: 8px; border-top: 1px solid #ececf0; }
-    .phone .tabs i { width: 22px; height: 6px; border-radius: 3px; background: #e5e7eb; }
-    .phone .tabs i:first-child { background: #c7c5f8; }
+    .phone img { width: 100%; height: auto; border-radius: 12px; }
 
     /* sections */
     section.block { padding: 104px 0; }
@@ -157,10 +145,10 @@
     .app .visual { position: relative; min-height: 360px; display: grid; place-items: center; padding: 36px; overflow: hidden; }
     .app.mm .visual { background: radial-gradient(120% 90% at 80% 0%, #2a2d36 0%, #111214 70%); }
     .app.mm .visual img { width: 100%; border-radius: 10px; box-shadow: 0 24px 48px -16px rgb(0 0 0 / .7), 0 0 0 1px rgb(255 255 255 / .06); }
-    .app.rs .visual { background: radial-gradient(110% 90% at 20% 0%, #6d63f5 0%, #4338ca 55%, #312e81 100%); }
-    .app.rs .phone { position: relative; right: auto; bottom: auto; width: 220px; box-shadow: 0 30px 60px -18px rgb(10 8 40 / .7); }
+    .app.rs .visual { background: linear-gradient(160deg, #ffdc5e 0%, #ffd02e 60%, #f7bf0a 100%); }
+    .app.rs .phone { position: relative; right: auto; bottom: auto; width: 220px; box-shadow: 0 30px 60px -18px rgb(16 19 31 / .55); }
     .app.rs .styles { position: absolute; left: 28px; top: 28px; display: grid; gap: 8px; }
-    .app.rs .styles span { font-size: 12px; font-weight: 600; color: #fff; background: rgb(255 255 255 / .14); border: 1px solid rgb(255 255 255 / .2); padding: 5px 11px; border-radius: 999px; backdrop-filter: blur(4px); }
+    .app.rs .styles span { font-size: 12px; font-weight: 600; color: #10131f; background: rgb(255 255 255 / .55); border: 1px solid rgb(16 19 31 / .12); padding: 5px 11px; border-radius: 999px; backdrop-filter: blur(4px); }
     .app.soon { grid-template-columns: 1fr; border-style: dashed; box-shadow: none; background: transparent; }
     .app.soon .body { flex-direction: row; align-items: center; gap: 22px; padding: 30px 36px; }
     .app.soon .ic { flex: none; width: 52px; height: 52px; border-radius: 14px; border: 1px dashed #cbd2dc; display: grid; place-items: center; color: var(--muted); }
@@ -239,8 +227,7 @@
       .browser { right: 24px; }
       .browser img { height: 250px; }
       .phone { width: 160px; border-radius: 28px; padding: 7px; }
-      .phone .screen { border-radius: 22px; padding: 10px 9px 9px; }
-      .phone .feat { height: 48px; }
+      .phone img { border-radius: 9px; }
       .foot-grid { grid-template-columns: 1fr; gap: 32px; }
       .app.rs .styles { display: none; }
     }
@@ -289,19 +276,7 @@
             <img src="/assets/marktmakrs-screen.webp" alt="" width="960" height="600">
           </div>
           <div class="phone">
-            <div class="screen">
-              <div class="top"><img src="/assets/restyle-icon.svg" alt="">Restyle<em>✦ 12 credits</em></div>
-              <div class="hi">Good evening</div>
-              <div class="t">Pick a style</div>
-              <div class="feat"><b>Ghibli Style</b></div>
-              <div class="tiles">
-                <i style="background:linear-gradient(160deg,#5b3a8c,#2e1a52)"></i>
-                <i style="background:linear-gradient(160deg,#2f5a74,#1d3347)"></i>
-                <i style="background:linear-gradient(160deg,#a5603a,#6f3a1e)"></i>
-                <i style="background:linear-gradient(160deg,#3e6a55,#22392f)"></i>
-              </div>
-              <div class="tabs"><i></i><i></i><i></i></div>
-            </div>
+            <img src="/assets/restyle-screen.webp" alt="" width="600" height="1200">
           </div>
         </div>
       </div>
@@ -312,17 +287,17 @@
         <div class="head">
           <span class="eyebrow">Our apps</span>
           <h2>Focused apps that do one job well.</h2>
-          <p>Each app has its own brand and website, and states the terms of use and privacy policy that apply to it.</p>
+          <p>Each app has its own brand, and states the terms of use and privacy policy that apply to it.</p>
         </div>
 
         <div class="apps">
           <article class="app rs">
             <div class="body">
               <div class="id">
-                <img src="/assets/restyle-icon.svg" alt="" width="52" height="52">
+                <img src="/assets/restyle-icon.svg?v=2" alt="" width="52" height="52">
                 <div><h3>Restyle AI</h3><div class="cat">Consumer · AI photo styles</div></div>
               </div>
-              <div class="chips"><span class="chip live">Live</span><span class="chip">Web</span><span class="chip">Android</span></div>
+              <div class="chips"><span class="chip live">Live</span><span class="chip">Android</span></div>
               <p class="desc">Turn any photo into a styled post. Pick a look such as anime, watercolour, pixel art or clay figure, upload a photo, and get a styled image to download and share.</p>
               <ul class="checks">
                 <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>A growing library of AI styles</li>
@@ -330,26 +305,14 @@
                 <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>Free credits to start, with paid credit plans</li>
               </ul>
               <div class="cta">
-                <a class="btn btn-primary" href="https://restyle.appjs.tech" target="_blank" rel="noopener">Open Restyle AI</a>
+                <a class="btn btn-primary" href="https://play.google.com/store/apps/details?id=com.appjs.restyle" target="_blank" rel="noopener">Get it on Google Play</a>
               </div>
               <p class="fine">Covered by our <a href="/privacy">privacy policy</a> and <a href="/terms">terms of service</a>.</p>
             </div>
             <div class="visual" aria-hidden="true">
               <div class="styles"><span>Anime</span><span>Watercolour</span><span>Pixel art</span><span>Clay figure</span></div>
               <div class="phone">
-                <div class="screen">
-                  <div class="top"><img src="/assets/restyle-icon.svg" alt="">Restyle<em>✦ 12 credits</em></div>
-                  <div class="hi">Good evening</div>
-                  <div class="t">Pick a style</div>
-                  <div class="feat"><b>Ghibli Style</b></div>
-                  <div class="tiles">
-                    <i style="background:linear-gradient(160deg,#5b3a8c,#2e1a52)"></i>
-                    <i style="background:linear-gradient(160deg,#2f5a74,#1d3347)"></i>
-                    <i style="background:linear-gradient(160deg,#a5603a,#6f3a1e)"></i>
-                    <i style="background:linear-gradient(160deg,#3e6a55,#22392f)"></i>
-                  </div>
-                  <div class="tabs"><i></i><i></i><i></i></div>
-                </div>
+                <img src="/assets/restyle-screen.webp" alt="" width="600" height="1200">
               </div>
             </div>
           </article>
@@ -442,8 +405,8 @@
           <!-- EDIT: uncomment once the GSTIN is issued.
           <div><dt>GSTIN</dt><dd><code>07XXXXXXXXXXXXX</code></dd></div>
           -->
-          <div><dt>Apps</dt><dd><a href="https://restyle.appjs.tech" target="_blank" rel="noopener">Restyle AI</a> (restyle.appjs.tech)<br><a href="https://marktmakrs.in" target="_blank" rel="noopener">MarktMakrs</a> (marktmakrs.in)</dd></div>
-          <div><dt>Email</dt><dd><a href="mailto:contactappdojs@gmail.com">contactappdojs@gmail.com</a></dd></div>
+          <div><dt>Apps</dt><dd><a href="https://play.google.com/store/apps/details?id=com.appjs.restyle" target="_blank" rel="noopener">Restyle AI</a> (Android, on Google Play)<br><a href="https://marktmakrs.in" target="_blank" rel="noopener">MarktMakrs</a> (marktmakrs.in)</dd></div>
+          <div><dt>Email</dt><dd><a href="mailto:contact@appjs.tech">contact@appjs.tech</a></dd></div>
         </dl>
       </div>
     </section>
@@ -459,13 +422,13 @@
           <div class="ccard">
             <div class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></div>
             <h3>General &amp; support</h3>
-            <a href="mailto:contactappdojs@gmail.com">contactappdojs@gmail.com</a>
+            <a href="mailto:contact@appjs.tech">contact@appjs.tech</a>
             <p>App help, accounts and billing.</p>
           </div>
           <div class="ccard">
             <div class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M5 7h14M7 7l-3 7a3 3 0 0 0 6 0zM17 7l-3 7a3 3 0 0 0 6 0z"/></svg></div>
             <h3>Legal &amp; grievances</h3>
-            <a href="mailto:contactappdojs@gmail.com?subject=Grievance">contactappdojs@gmail.com</a>
+            <a href="mailto:contact@appjs.tech?subject=Grievance">contact@appjs.tech</a>
             <p>Mark the subject “Grievance” for escalation.</p>
           </div>
           <div class="ccard">
@@ -494,7 +457,7 @@
         <div>
           <h4>Apps</h4>
           <ul>
-            <li><a href="https://restyle.appjs.tech" target="_blank" rel="noopener">Restyle AI</a></li>
+            <li><a href="https://play.google.com/store/apps/details?id=com.appjs.restyle" target="_blank" rel="noopener">Restyle AI</a></li>
             <li><a href="https://marktmakrs.in" target="_blank" rel="noopener">MarktMakrs</a></li>
           </ul>
         </div>

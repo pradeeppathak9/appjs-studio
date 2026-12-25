@@ -1,4 +1,4 @@
-# AppJs Studio and the Restyle web app on a server, from images built there (`fab studio`, or see README.md).
+# AppJs Studio on a server, from images built there (`fab studio`, or see README.md).
 # Postgres and Caddy (HTTPS) come from ../../infra, which runs first on the same server:
 #
 #   (infra)  docker compose --profile edge up -d
@@ -6,9 +6,8 @@
 #            docker compose -f docker-compose.prod.yaml up -d
 #
 # Studio connects as role `studio` to database `appjs` (schema `studio`). Caddy serves STUDIO_DOMAIN
-# from `studio-web` (the console, whose nginx also proxies /v1 to the API) and RESTYLE_DOMAIN from
-# `restyle-web` (whose nginx proxies only /v1/app): both are aliases on the `appjs` network. Nothing
-# here publishes a port.
+# from `studio-web` (the console, whose nginx also proxies /v1 to the API), an alias on the `appjs`
+# network. Nothing here publishes a port.
 name: studio
 
 x-app: &app
@@ -74,23 +73,6 @@ services:
     networks:
       default:
       appjs: {aliases: [studio-web]}
-    restart: unless-stopped
-
-  # The Restyle web app (../../restyle-web). APP_KEY is the Studio app key of restyle-ai (it ships in
-  # the page, like in the APK).
-  restyle-web:
-    image: ${RESTYLE_WEB_IMAGE:-restyle-web}:${RESTYLE_TAG:-latest}
-    pull_policy: never
-    ports:
-      - "${RESTYLE_BIND:-127.0.0.1}:${RESTYLE_PORT:-8081}:80"
-    environment:
-      APP_KEY: ${RESTYLE_APP_KEY:-}
-      STUDIO_API: http://api:8000
-    depends_on:
-      api: {condition: service_healthy}
-    networks:
-      default:
-      appjs: {aliases: [restyle-web]}
     restart: unless-stopped
 
 networks:
