@@ -64,7 +64,7 @@ object RazorpayCheckout {
             .put("amount", r.amount)
             .put("currency", r.currency)
             // The heading on the checkout. Razorpay still names the account's business (APPJS Technologies) in the mandate text.
-            .put("name", "Restyle AI")
+            .put("name", "Rangpix")
             .put("description", description)
             .put(
                 "prefill",

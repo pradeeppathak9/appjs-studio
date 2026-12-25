@@ -139,7 +139,7 @@ A token for another client id, expired, or for an unverified email is 401 `inval
 
 ## Credits and plans
 
-Restyle AI shows credits to its users as **coins** (since 0.1.7). The API keeps the word `credits`.
+Rangpix shows credits to its users as **coins** (since 0.1.7). The API keeps the word `credits`.
 
 - Credits belong to the user **in this app**: a balance and a history (`GET /v1/app/me/credits`) per app account.
 - Each template has a `credit_cost` (in the template list). The server checks the balance and charges it
@@ -173,7 +173,7 @@ Restyle AI shows credits to its users as **coins** (since 0.1.7). The API keeps 
   The payment lands a few hours after the end; until then the subscription stays active, still `trial`, with
   no new credits, and `current_period_end` moves past `trial_ends_at`.
   One trial per user per app: `me.trial_used` true means their checkout is at the full price.
-- **After sign-in (Restyle AI):** if `me.subscription` is null, show the "Set up your subscription" prompt
+- **After sign-in (Rangpix):** if `me.subscription` is null, show the "Set up your subscription" prompt
   with the plans. With a trial on offer (`trial_used` false and a plan with `trial_enabled`), lead with
   "Start your trial: ₹49 for 7 days" and say what follows ("then ₹499/month, cancel anytime in the
   trial"). "Maybe later" closes it; it shows again on the next launch or sign-in while there is no
@@ -348,7 +348,7 @@ result**. Each other thing a template needs has a feature name, listed in its `r
 - Templates that need a feature the app didn't send are left out of the list. Fetching or running one
   anyway is 409 `app_update_required` with `details: [{"requires": ["video_output"]}]`; nothing is charged.
 - An optional extra slot needs no feature: an app that ignores it still works.
-- Restyle AI for Android sends `inputs` since 0.1.7. No Restyle AI app plays video yet, so none sends `video_output` and video templates stay hidden in all of them.
+- Rangpix for Android sends `inputs` since 0.1.7. No Rangpix app plays video yet, so none sends `video_output` and video templates stay hidden in all of them.
 - Send a feature only once the app really supports it. Unknown names are ignored.
 
 ### Tags

@@ -64,7 +64,7 @@ fun SplashScreen(ready: Boolean, onDone: () -> Unit) {
             Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.requiredSize(240.dp))
         }
         Text(
-            "Restyle AI",
+            "Rangpix",
             style = MaterialTheme.typography.headlineSmall,
             color = RColors.Ink,
             modifier = Modifier.offset(y = 124.dp).graphicsLayer {

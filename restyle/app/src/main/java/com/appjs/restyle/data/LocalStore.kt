@@ -168,9 +168,9 @@ class LocalStore(private val context: Context) {
     suspend fun saveToGallery(creation: Creation): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             val values = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, "Restyle_${creation.createdAt}.jpg")
+                put(MediaStore.Images.Media.DISPLAY_NAME, "Rangpix_${creation.createdAt}.jpg")
                 put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Restyle")
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Rangpix")
             }
             val resolver = context.contentResolver
             val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return@runCatching false
@@ -182,7 +182,7 @@ class LocalStore(private val context: Context) {
     /** Sends the result to [app], or without one shows Android's own list of apps. */
     fun shareIntent(creation: Creation, app: ShareApp? = null): Intent {
         val shareDir = File(context.cacheDir, "share").apply { mkdirs() }
-        val file = File(shareDir, "Restyle_${creation.createdAt}.jpg")
+        val file = File(shareDir, "Rangpix_${creation.createdAt}.jpg")
         File(creation.resultPath).copyTo(file, overwrite = true)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val send = Intent(Intent.ACTION_SEND).apply {
