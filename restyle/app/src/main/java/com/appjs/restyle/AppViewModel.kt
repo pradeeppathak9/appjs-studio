@@ -133,8 +133,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     val paymentsEnabled get() = playEnabled || upiDirect
     /**
-     * Coins on sale to this person: only on an active plan or trial (everyone else is offered a plan), and only
-     * in an [upiDirect] build, since on Play they would have to be in-app products.
+     * Coins on sale, to anyone signed in. Only in an [upiDirect] build, since on Play they would have to be
+     * in-app products.
      */
     val topUpOffer: TopUpOffer? get() = config?.topUp?.takeIf { upiDirect }
     /** A paid plan that will renew: nothing to buy, cancel from the profile. */

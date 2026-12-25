@@ -103,7 +103,7 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
         launchSingleTop = true
     }
 
-    /** More coins: a top-up for someone on a plan, the plans for everyone else. */
+    /** Short of coins: a top-up for someone on a plan, the plans for everyone else (their profile has top-ups too). */
     fun getCoins(forTemplateId: String? = null) =
         nav.navigate(if (vm.hasPlan && vm.topUpOffer != null) Routes.topUp(forTemplateId) else Routes.subscribe(forTemplateId))
 
