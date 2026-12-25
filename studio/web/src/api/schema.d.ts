@@ -1566,8 +1566,8 @@ export interface paths {
          * Buy Credits
          * @description Start a one-time purchase of credits (coins), offered in `GET /v1/app` as `payments.topup`. Open
          *     Razorpay Checkout with `razorpay`; when it closes, poll `GET /topups/{id}`. 409
-         *     `subscription_required` without an active plan or trial, 409 `payments_unavailable` if the app sells
-         *     none, 422 for another amount, or an email or mobile number the account doesn't have.
+         *     `payments_unavailable` if the app sells none, 422 for another amount, or an email or mobile number
+         *     the account doesn't have.
          */
         post: operations["buy_credits_v1_app_topups_post"];
         delete?: never;
@@ -1916,7 +1916,7 @@ export interface components {
             autorev_webhook_secret_set: boolean;
             /**
              * Topup Step
-             * @description subscribers buy credits in multiples of this; 0 = not sold
+             * @description users buy credits in multiples of this; 0 = not sold
              * @default 0
              */
             topup_step: number;
@@ -2243,7 +2243,7 @@ export interface components {
             autorev_webhook_secret_set: boolean;
             /**
              * Topup Step
-             * @description subscribers buy credits in multiples of this; 0 = not sold
+             * @description users buy credits in multiples of this; 0 = not sold
              * @default 0
              */
             topup_step: number;
@@ -3206,7 +3206,7 @@ export interface components {
             autorev_webhook_secret_set: boolean;
             /**
              * Topup Step
-             * @description subscribers buy credits in multiples of this; 0 = not sold
+             * @description users buy credits in multiples of this; 0 = not sold
              * @default 0
              */
             topup_step: number;

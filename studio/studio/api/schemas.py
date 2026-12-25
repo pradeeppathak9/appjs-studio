@@ -380,7 +380,7 @@ class AppOut(BaseModel):
     autorev_webhook_secret_set: bool = Field(
         False, description="autorev's webhook signing secret is saved (write-only)"
     )
-    topup_step: int = Field(0, description="subscribers buy credits in multiples of this; 0 = not sold")
+    topup_step: int = Field(0, description="users buy credits in multiples of this; 0 = not sold")
     topup_max: int = Field(0, description="the most credits one top-up can buy")
     topup_credit_price_minor: int = Field(100, description="price of one credit, in paise")
     google_play_enabled: bool = Field(

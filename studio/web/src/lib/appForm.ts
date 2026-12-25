@@ -28,7 +28,7 @@ export type AppFormValues = {
   autorev_api_key: string;
   /** write-only: blank keeps the saved value, text replaces it */
   autorev_webhook_secret: string;
-  // coin top-ups for subscribers: sold in steps up to a most; step 0 = not sold
+  // coin top-ups: sold in steps up to a most; step 0 = not sold
   topup_step: number | string;
   topup_max: number | string;
   /** rupees per coin, as typed */

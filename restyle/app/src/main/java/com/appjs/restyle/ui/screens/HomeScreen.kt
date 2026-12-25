@@ -98,6 +98,7 @@ fun HomeScreen(
     onPickTemplate: (StyleTemplate) -> Unit,
     onOpenCreation: (Creation) -> Unit,
     onGetCredits: () -> Unit,
+    onTopUp: () -> Unit,
     onSubscribe: () -> Unit,
     onLogout: () -> Unit,
 ) {
@@ -106,7 +107,7 @@ fun HomeScreen(
             when (tab) {
                 HomeTab.Templates -> TemplatesTab(vm, onPickTemplate, onGetCredits)
                 HomeTab.Creations -> CreationsTab(vm, onOpenCreation, onBrowse = { onTabChange(HomeTab.Templates) })
-                HomeTab.Profile -> ProfileTab(vm, onGetCredits, onSubscribe, onCreations = { onTabChange(HomeTab.Creations) }, onLogout)
+                HomeTab.Profile -> ProfileTab(vm, onTopUp, onSubscribe, onCreations = { onTabChange(HomeTab.Creations) }, onLogout)
             }
         }
         // the lists fade out under the floating tabs
@@ -453,7 +454,7 @@ private fun CreationTile(c: Creation, onClick: () -> Unit) {
 @Composable
 private fun ProfileTab(
     vm: AppViewModel,
-    onGetCredits: () -> Unit,
+    onTopUp: () -> Unit,
     onSubscribe: () -> Unit,
     onCreations: () -> Unit,
     onLogout: () -> Unit,
@@ -489,8 +490,8 @@ private fun ProfileTab(
         BalanceCard(vm, Modifier.padding(top = 20.dp, bottom = 12.dp))
 
         ProfileRow(RIcons.Image, "My creations", value = "${vm.creations.size}", onClick = onCreations)
-        // On a plan or trial, more coins are always a tap away, whatever the balance
-        if (vm.topUpOffer != null) ProfileRow(RIcons.Coin, "Top up coins", onClick = onGetCredits)
+        // For everyone, on a plan or not, whatever the balance
+        if (vm.topUpOffer != null) ProfileRow(RIcons.Coin, "Top up coins", onClick = onTopUp)
         if (vm.topUpOffer == null || !vm.hasRenewingPlan) {
             ProfileRow(
                 RIcons.Refresh,

@@ -1,4 +1,4 @@
-"""Coin top-ups: a subscriber who runs short buys more credits with a one-time payment, through autorev.
+"""Coin top-ups: a user buys credits with a one-time payment, through autorev.
 
 Users see credits as coins; the API and the ledger call them credits. An app sells top-ups in multiples
 of `apps.topup_step` credits up to `topup_max`, at `topup_credit_price_minor` each (step 0 = not sold).
@@ -7,8 +7,7 @@ of `apps.topup_step` credits up to `topup_max`, at `topup_credit_price_minor` ea
   * paid       autorev says the payment was captured (its `payment.succeeded` webhook, the client polling
                the top-up, or reconcile): the credits are added once (ledger key `topup:<id>`)
 
-Only users with an active subscription, a trial included, can buy: everyone else is offered a plan.
-A payment that lands after the subscription ended still counts, since the money was taken. Refunds are
+Any signed-in user can buy, on a plan or not, and buying doesn't start or change a plan. Refunds are
 made by hand in the Razorpay dashboard; take the credits back with an adjustment in the console."""
 
 from __future__ import annotations
@@ -22,7 +21,7 @@ from uuid import UUID
 
 from sqlalchemy import func, select, update
 
-from studio.db.tables import App, AppUser, CreditTopUp, Subscription
+from studio.db.tables import App, AppUser, CreditTopUp
 from studio.endusers.credits import apply_entry
 from studio.errors import NotFoundError, ServiceError, ValidationFailed
 
@@ -31,10 +30,6 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 REF_PREFIX = "studio-topup:"
-
-
-class SubscriptionRequired(ServiceError):
-    status, code = 409, "subscription_required"
 
 
 @dataclass(frozen=True)
@@ -85,12 +80,6 @@ class CreditTopUps:
         name, email, mobile = payer_details(user, name, email, phone)
         client = self.payments.client(app)
         async with self.db.begin() as s:
-            if not await s.scalar(
-                select(Subscription.id).where(
-                    Subscription.app_user_id == user.id, Subscription.status == "active"
-                )
-            ):
-                raise SubscriptionRequired("subscribe to a plan first; then you can buy more coins")
             topup = CreditTopUp(
                 id=uuid.uuid4(),
                 app_id=app.id,
