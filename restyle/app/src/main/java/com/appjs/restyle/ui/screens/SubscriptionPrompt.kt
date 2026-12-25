@@ -60,7 +60,7 @@ private object PromptText {
 object TrialText {
     fun label(p: Plan) = "Start trial · ${p.trialPrice} for ${p.trialDays} days"
     fun note(p: Plan) =
-        "Then ${p.price}/${p.period}. Cancel at least two days before the trial ends and you won't be charged again."
+        "Then ${p.price}/${p.period}. Cancel at least a day before the trial ends and you won't be charged again."
 }
 
 private fun periodLabel(period: String) = if (period == "year") "Yearly" else "Monthly"

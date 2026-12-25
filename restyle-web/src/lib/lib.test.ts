@@ -146,7 +146,7 @@ describe("subscription prompt", () => {
 
   it("words the paid trial", () => {
     expect(trialLabel(monthly)).toBe("Start trial · ₹49 for 7 days");
-    expect(trialNote(monthly)).toMatch(/^Then ₹499\/month\. Cancel at least two days before/);
+    expect(trialNote(monthly)).toMatch(/^Then ₹499\/month\. Cancel at least a day before/);
   });
 
   it("offers the trial once, monthly or yearly", () => {
