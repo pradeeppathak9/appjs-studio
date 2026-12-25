@@ -18,7 +18,7 @@ const price = (minor: number, p: Plan) => formatPrice(minor, p.currency);
 export const trialLine = (p: Plan) => `${p.trial_days}-day trial for ${price(p.trial_price_minor, p)} · ${p.trial_credits} credits`;
 export const trialLabel = (p: Plan) => `Start trial · ${price(p.trial_price_minor, p)} for ${p.trial_days} days`;
 export const trialNote = (p: Plan) =>
-  `Then ${price(p.price_minor, p)}/${p.billing_period}. Cancel at least a day before the trial ends and you won't be charged again.`;
+  `Then ${price(p.price_minor, p)}/${p.billing_period}. Cancel at least two days before the trial ends and you won't be charged again.`;
 export const subscribeLabel = (p: Plan) => `Subscribe · ${formatPrice(p.price_minor, p.currency)}/${p.billing_period}`;
 export const comingSoon = (p: Plan) => `Payments are coming soon. Ask support to activate the ${p.name} plan.`;
 
