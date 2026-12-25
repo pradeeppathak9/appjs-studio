@@ -12,7 +12,7 @@ entity behind Restyle AI and MarktMakrs.
 - `privacy.html`, `terms.html` and `delete-account.html` (served at `/privacy`, `/terms` and `/delete-account` by Caddy's `try_files {path}.html`) are the
   company's privacy policy and terms of service. They cover Restyle AI (whose login page links to them) and are
   the URLs in the Google OAuth branding for Restyle. Keep their facts in step with what `../studio` actually
-  stores and does (no automatic photo deletion yet, credits refunded on failed jobs, Delete account in the app).
+  stores and does (no automatic photo deletion yet, coins refunded on failed jobs, Delete account in the app).
 - Preview: open `index.html` directly, or `python3 -m http.server` from this folder.
 - Apps (Restyle AI, MarktMakrs) are named only where apps are listed: the `#apps` cards, the hero mockups, the
   "Apps" row in Company information, the footer's Apps list and the JSON-LD `owns`. The rest of

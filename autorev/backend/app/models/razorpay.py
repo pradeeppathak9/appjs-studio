@@ -79,6 +79,38 @@ class RazorpaySubscription(Base):
     )
 
 
+class RazorpayPayment(Base):
+    """A one-time payment (e.g. a pack of coins): one Razorpay order, no mandate, nothing recurring."""
+
+    __tablename__ = "razorpay_payments"
+
+    id = Column(String, primary_key=True)            # merchant-generated UUID hex
+    app_id = Column(String, ForeignKey("apps.id", ondelete="CASCADE"), nullable=False)
+    phone_number = Column(String, nullable=False)
+    name = Column(String, nullable=False)
+    email = Column(String, nullable=True)
+    external_ref = Column(String(200), nullable=True)   # as on RazorpaySubscription
+    notes = Column(JSONB, nullable=True)
+
+    amount = Column(Integer, nullable=False)          # in paise
+    state = Column(String, nullable=False, default="PENDING")
+    # PENDING → PAID. A failed attempt leaves it PENDING: Razorpay lets the payer retry the same order.
+
+    razorpay_order_id = Column(String, nullable=False)
+    razorpay_payment_id = Column(String, nullable=True)   # the captured payment
+
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    paid_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        # webhook: order.paid / payment.captured resolve the payment by order id
+        Index("ix_razorpay_payments_order", "razorpay_order_id", unique=True),
+        Index("ix_razorpay_payments_app_created", "app_id", created_at.desc()),
+    )
+
+    app = relationship("App")
+
+
 class RazorpayTransaction(Base):
     __tablename__ = "razorpay_transactions"
 

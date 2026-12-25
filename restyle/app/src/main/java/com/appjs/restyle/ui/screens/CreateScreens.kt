@@ -234,7 +234,10 @@ fun UploadScreen(
                             enabled = vm.photosReady,
                         )
                     } else {
-                        PrimaryButton(text = "Subscribe to restyle", onClick = onGetCredits)
+                        PrimaryButton(
+                            text = if (vm.topUpOffer != null) "Top up coins" else "Subscribe to restyle",
+                            onClick = onGetCredits,
+                        )
                     }
                     Text(
                         if (vm.canAfford) {

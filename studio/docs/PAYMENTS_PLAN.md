@@ -299,3 +299,18 @@ users get the app's signup credits instead); `POST /v1/app/me/trial` answers 410
 - **PhonePe**: its Autopay is merchant-collected too (setup, then notify/execute per charge), so the
   same shape fits, but Studio has no PhonePe checkout yet.
 
+## 11. Coin top-ups (one-time payments)
+
+Decided 2026-12-25: someone on a plan or trial can buy more coins (credits) at 1 coin = ₹1, in steps of 500
+up to 5,000. Without an active plan the app offers the subscription instead.
+
+- autorev: `POST /razorpay/payments` makes an auto-captured order with no mandate (`razorpay_payments`),
+  and sends `payment.succeeded` once. See `autorev/backend/readme.md`.
+- Studio: `studio/endusers/topups.py`, tables `credit_topups` and `apps.topup_*`, ledger reason `topup` (key
+  `topup:<id>`). The webhook, the app's poll and `reconcile` can all report the payment; the coins are added once.
+- Turning it on, after both are deployed: autorev first, then Studio (migration 0017); in autorev → the app →
+  Settings → Webhooks, tick `payment.succeeded` if events are picked one by one; in Studio → App settings →
+  Payments → Coin top-ups set 500, 5000 and ₹1. Older app versions ignore the offer.
+- Refunds are made in the Razorpay dashboard and don't take coins back: adjust the user's credits by hand.
+- Google Play Billing has no top-ups yet (they would be consumable in-app products), so the app shows them only
+  in the UPI build.

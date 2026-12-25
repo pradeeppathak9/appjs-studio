@@ -22,6 +22,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import com.appjs.restyle.data.RazorpayCheckout
+import com.appjs.restyle.data.StyleTemplate
 import com.appjs.restyle.data.Templates
 import com.appjs.restyle.ui.screens.SubscribeScreen
 import com.appjs.restyle.ui.screens.SubscriptionPrompt
@@ -31,6 +32,7 @@ import com.appjs.restyle.ui.screens.LoginScreen
 import com.appjs.restyle.ui.screens.OtpScreen
 import com.appjs.restyle.ui.screens.ResultScreen
 import com.appjs.restyle.ui.screens.SplashScreen
+import com.appjs.restyle.ui.screens.TopUpScreen
 import com.appjs.restyle.ui.screens.UploadScreen
 import com.appjs.restyle.ui.theme.RestyleTheme
 import com.razorpay.PaymentData
@@ -79,6 +81,8 @@ private object Routes {
     const val Upload = "upload"
     const val Result = "result"
     const val Subscribe = "subscribe?for={for}&plan={plan}&pay={pay}"
+    const val TopUp = "topup?for={for}"
+    fun topUp(forTemplateId: String? = null) = "topup" + (forTemplateId?.let { "?for=$it" } ?: "")
     /** [pay]: the user already tapped Start trial / Subscribe on that plan. */
     fun subscribe(forTemplateId: String? = null, planSlug: String? = null, pay: Boolean = false) =
         "subscribe" + listOfNotNull(forTemplateId?.let { "for=$it" }, planSlug?.let { "plan=$it" }, if (pay) "pay=true" else null)
@@ -94,6 +98,20 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
     fun NavHostController.toHome() = navigate(Routes.Home) {
         popUpTo(Routes.Home) { inclusive = true }
         launchSingleTop = true
+    }
+
+    /** More coins: a top-up for someone on a plan, the plans for everyone else. */
+    fun getCoins(forTemplateId: String? = null) =
+        nav.navigate(if (vm.topUpOffer != null) Routes.topUp(forTemplateId) else Routes.subscribe(forTemplateId))
+
+    /** Coins or a plan were bought: on to the style that needed them, if there is enough now. */
+    fun afterBuying(forTemplate: StyleTemplate?) {
+        if (forTemplate != null && vm.credits >= forTemplate.credits) {
+            vm.selectTemplate(forTemplate.id)
+            nav.navigate(Routes.Upload) { popUpTo(Routes.Home) }
+        } else {
+            nav.popBackStack()
+        }
     }
 
     // Balance, plan and styles can change on the server (e.g. an admin gives a plan): reload on resume.
@@ -146,11 +164,12 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
                 onTabChange = { homeTab = it },
                 onPickTemplate = {
                     vm.selectTemplate(it.id)
-                    // The upload screen shows the balance and offers credits if it's short, so a style
+                    // The upload screen shows the balance and offers coins if it's short, so a style
                     // never opens straight onto the paywall (e.g. before the balance has loaded).
                     nav.navigate(Routes.Upload)
                 },
-                onGetCredits = { nav.navigate(Routes.subscribe()) },
+                onGetCredits = { getCoins() },
+                onSubscribe = { nav.navigate(Routes.subscribe()) },
                 onOpenCreation = {
                     vm.openCreation(it)
                     nav.navigate(Routes.Result)
@@ -175,21 +194,21 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
                 planSlug = entry.arguments?.getString("plan"),
                 payNow = entry.arguments?.getBoolean("pay") == true,
                 onClose = { nav.popBackStack() },
-                onSubscribed = {
-                    if (forTemplate != null && vm.credits >= forTemplate.credits) {
-                        vm.selectTemplate(forTemplate.id)
-                        nav.navigate(Routes.Upload) { popUpTo(Routes.Home) }
-                    } else {
-                        nav.popBackStack()
-                    }
-                },
+                onSubscribed = { afterBuying(forTemplate) },
             )
+        }
+        composable(
+            Routes.TopUp,
+            arguments = listOf(navArgument("for") { type = NavType.StringType; nullable = true; defaultValue = null }),
+        ) { entry ->
+            val forTemplate = Templates.byId(entry.arguments?.getString("for"))
+            TopUpScreen(vm, forTemplate, onClose = { nav.popBackStack() }, onBought = { afterBuying(forTemplate) })
         }
         composable(Routes.Upload) {
             UploadScreen(
                 vm,
                 onBack = { if (!nav.popBackStack()) nav.toHome() },
-                onGetCredits = { nav.navigate(Routes.subscribe(vm.templateId)) },
+                onGetCredits = { getCoins(vm.templateId) },
                 onGenerated = {
                     nav.navigate(Routes.Result) { popUpTo(Routes.Home) }
                 },

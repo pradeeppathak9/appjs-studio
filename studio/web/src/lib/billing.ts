@@ -28,4 +28,5 @@ export const REASONS: Record<string, string> = {
   generation: "Generation",
   refund: "Refund (failed job)",
   admin_adjust: "Adjusted by admin",
+  topup: "Coins bought",
 };

@@ -65,7 +65,8 @@ object RIcons {
     )
     val Logout = icon("logout", 2f, "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4", "M16 17l5-5-5-5", "M21 12H9")
     val Check = icon("check", 2.5f, "M5 12.5l4.5 4.5L19 7.5")
-    val Bolt = icon("bolt", 2f, "M13 2L4 14h7l-1 8 9-12h-7z")
+    /** A Restyle coin: the balance, prices and top-ups. */
+    val Coin = icon("coin", 1.8f, circle(12f, 12f, 9.5f), "M9.5 16.5V7.5h3a2.6 2.6 0 0 1 0 5.2h-3", "M12.4 12.7l2.6 3.8")
     val Compare = icon("compare", 2f, "M9 7l-5 5 5 5", "M15 7l5 5-5 5")
     val Flag = icon("flag", 2f, "M5 21V4h12l-2 4 2 4H5")
     val ChevronRight = icon("chevronRight", 2f, "M9 6l6 6-6 6")

@@ -166,7 +166,7 @@ async def test_play_settings_are_write_only_and_turn_play_on_for_the_app(app, st
     assert out["google_play_service_account_email"].endswith("@appjs-play.iam.gserviceaccount.com")
     assert out["google_play_rtdn_token_set"] is True
     assert "google_play_service_account" not in out and "google_play_rtdn_token" not in out
-    assert (await c.get("/v1/app")).json()["payments"] == {"provider": "none", "google_play": True}
+    assert (await c.get("/v1/app")).json()["payments"] == {"provider": "none", "google_play": True, "topup": None}
     plans = (await c.get("/v1/app/plans")).json()
     assert plans[0]["google_play_product_id"] == "restyle_pro"
     assert plans[0]["google_play_base_plan_id"] == "monthly"

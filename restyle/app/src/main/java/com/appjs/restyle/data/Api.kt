@@ -72,6 +72,10 @@ class ApiClient(
             requireLogin = o.optBoolean("require_login"),
             paymentProvider = o.optJSONObject("payments")?.str("provider") ?: "none",
             googlePlay = o.optJSONObject("payments")?.optBoolean("google_play") ?: false,
+            topUp = o.optJSONObject("payments")?.optJSONObject("topup")?.let { t ->
+                TopUpOffer(t.getInt("step"), t.getInt("max"), t.getInt("credit_price_minor"), t.optString("currency", "INR"))
+                    .takeIf { it.step > 0 }
+            },
         )
     }
 
@@ -134,6 +138,22 @@ class ApiClient(
     /** Stop renewal: the plan stays to the end of the paid period. Returns the updated account. */
     suspend fun cancelSubscription(): Account =
         account(JSONObject(postJson("/v1/app/subscriptions/current/cancel", JSONObject())))
+
+    // ---- buying coins (APPS_API.md, "Buying coins") ------------------------------------------------
+
+    /** Start a one-time purchase of [credits]. Send [email] / [phone] only when the account lacks them. */
+    suspend fun buyCredits(credits: Int, email: String?, phone: String?): TopUp {
+        val body = JSONObject().put("credits", credits)
+        email?.let { body.put("email", it) }
+        phone?.let { body.put("phone", it) }
+        return TopUp.fromApi(JSONObject(postJson("/v1/app/topups", body)))
+    }
+
+    suspend fun topUp(id: String): TopUp = TopUp.fromApi(JSONObject(get("/v1/app/topups/$id")))
+
+    /** The user's latest top-up, if any. */
+    suspend fun lastTopUp(): TopUp? =
+        JSONArray(get("/v1/app/topups?limit=1")).optJSONObject(0)?.let(TopUp::fromApi)
 
     // ---- catalog ---------------------------------------------------------------------------------
 
@@ -258,6 +278,8 @@ data class AppConfig(
     val paymentProvider: String = "none",
     /** Sell plans through Google Play Billing (Razorpay only via Play's billing choice screen). */
     val googlePlay: Boolean = false,
+    /** One-time coin top-ups for people on a plan; null when none are on sale. */
+    val topUp: TopUpOffer? = null,
 )
 
 /** The signed-in user as the server knows them: profile, balance and current plan. */
@@ -279,14 +301,42 @@ data class Account(
 data class RazorpayOrder(
     val keyId: String,
     val orderId: String,
-    val customerId: String,
+    /** The payer the autopay mandate is for; null for a one-time payment, which sets up none. */
+    val customerId: String?,
     val amount: Int,
     val currency: String,
     val name: String?,
     val email: String?,
     val phone: String?,
     val method: String?,
-)
+) {
+    companion object {
+        fun fromApi(r: JSONObject) = RazorpayOrder(
+            keyId = r.getString("key_id"),
+            orderId = r.getString("order_id"),
+            customerId = r.str("customer_id"),
+            amount = r.optInt("amount"),
+            currency = r.optString("currency", "INR"),
+            name = r.str("name"),
+            email = r.str("email"),
+            phone = r.str("phone"),
+            method = r.str("method"),
+        )
+    }
+}
+
+/** A one-time purchase of coins. `status`: `pending`, `paid`, `failed` or `cancelled`. */
+data class TopUp(val id: String, val status: String, val credits: Int, val error: String?, val razorpay: RazorpayOrder?) {
+    companion object {
+        fun fromApi(o: JSONObject) = TopUp(
+            id = o.getString("id"),
+            status = o.getString("status"),
+            credits = o.getInt("credits"),
+            error = o.str("error"),
+            razorpay = o.optJSONObject("razorpay")?.let(RazorpayOrder::fromApi),
+        )
+    }
+}
 
 /** One checkout attempt. `status`: `pending`, `active`, `failed` or `cancelled`. */
 data class PaymentOrder(
@@ -307,19 +357,7 @@ data class PaymentOrder(
             status = o.getString("status"),
             planName = o.optJSONObject("plan")?.str("name"),
             error = o.str("error"),
-            razorpay = o.optJSONObject("razorpay")?.let { r ->
-                RazorpayOrder(
-                    keyId = r.getString("key_id"),
-                    orderId = r.getString("order_id"),
-                    customerId = r.getString("customer_id"),
-                    amount = r.optInt("amount"),
-                    currency = r.optString("currency", "INR"),
-                    name = r.str("name"),
-                    email = r.str("email"),
-                    phone = r.str("phone"),
-                    method = r.str("method"),
-                )
-            },
+            razorpay = o.optJSONObject("razorpay")?.let(RazorpayOrder::fromApi),
             amountMinor = o.optInt("amount_minor"),
             currency = o.optString("currency", "INR"),
             trialDays = o.optInt("trial_days").takeIf { it > 0 },

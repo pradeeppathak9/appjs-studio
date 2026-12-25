@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.appjs.restyle.AppViewModel
 import com.appjs.restyle.data.Plan
+import com.appjs.restyle.data.creditsLabel
 import com.appjs.restyle.ui.components.Pill
 import com.appjs.restyle.ui.components.PrimaryButton
 import com.appjs.restyle.ui.theme.RColors
@@ -48,10 +49,10 @@ private object PromptText {
     const val TITLE = "Set up your subscription"
     const val TRIAL_LEAD = "Start with a trial. Pick monthly or yearly."
     const val TRIAL_LEAD_ONE_PERIOD = "Start with a trial."
-    const val PAID_LEAD = "Subscribe to get fresh credits every month."
+    const val PAID_LEAD = "Subscribe to get fresh coins every month."
     const val LATER = "Maybe later"
     const val CLOSE = "Close"
-    fun trialLine(p: Plan) = "${p.trialDays}-day trial for ${p.trialPrice} · ${p.trialCredits} credits"
+    fun trialLine(p: Plan) = "${p.trialDays}-day trial for ${p.trialPrice} · ${creditsLabel(p.trialCredits)}"
     fun subscribe(p: Plan) = "Subscribe · ${p.price}/${p.period}"
 }
 
@@ -168,8 +169,8 @@ fun SubscriptionPrompt(vm: AppViewModel, onSubscribe: (Plan) -> Unit) {
                         Text("/${p.period}", fontSize = 13.sp, color = RColors.Muted)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(RIcons.Bolt, null, tint = RColors.Muted, modifier = Modifier.size(13.dp))
-                        Text("${p.creditsPerMonth} credits every month", fontSize = 13.sp, color = RColors.Muted)
+                        Icon(RIcons.Coin, null, tint = RColors.Muted, modifier = Modifier.size(13.dp))
+                        Text("${creditsLabel(p.creditsPerMonth)} every month", fontSize = 13.sp, color = RColors.Muted)
                     }
                     if (trial) {
                         Text(PromptText.trialLine(p), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = RColors.Brand)

@@ -3,6 +3,8 @@
 Every call sends the app's `X-App-Key` (and `X-Device-Id`). After sign-in, calls also send the
 user's session as `Authorization: Bearer cas_...`."""
 
+from dataclasses import asdict
+
 from fastapi import APIRouter, Depends, Request, Response
 
 from studio.api.auth import client_ip
@@ -23,11 +25,13 @@ from studio.api.schemas import (
     SignInMethods,
     SignInOut,
     SubscriptionOut,
+    TopUpOfferOut,
     TrialStartIn,
 )
 from studio.apps.service import AppPrincipal
 from studio.deps import AppState, app_key, get_state, signed_in_app_user
 from studio.endusers.service import SignIn
+from studio.endusers.topups import topup_offer
 from studio.errors import Gone
 
 router = APIRouter(prefix="/v1/app", tags=["app clients: sign-in and account"])
@@ -130,6 +134,7 @@ async def app_config(a: AppPrincipal = Depends(app_key)):
             google_play=bool(
                 app.google_play_enabled and app.google_play_package and app.google_play_service_account_enc
             ),
+            topup=TopUpOfferOut(**asdict(offer)) if (offer := topup_offer(app)) else None,
         ),
     )
 

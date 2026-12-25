@@ -333,6 +333,10 @@ class App(Base):
     google_play_service_account_enc: Mapped[str | None] = mapped_column(Text)
     google_play_service_account_email: Mapped[str | None] = mapped_column(String(320))  # shown in the console
     google_play_rtdn_token_enc: Mapped[str | None] = mapped_column(Text)
+    # credit top-ups (studio/endusers/topups.py): sold in steps of topup_step up to topup_max; 0 = not sold
+    topup_step: Mapped[int] = mapped_column(Integer, server_default="0")
+    topup_max: Mapped[int] = mapped_column(Integer, server_default="0")
+    topup_credit_price_minor: Mapped[int] = mapped_column(Integer, server_default="100")
     created_by: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), ForeignKey("users.id"))
     created_at: Mapped[datetime] = _ts(default_now=True)
     updated_at: Mapped[datetime] = _ts(default_now=True)
@@ -568,6 +572,33 @@ class PaymentOrder(Base):
     updated_at: Mapped[datetime] = _ts(default_now=True)
 
 
+class CreditTopUp(Base):
+    """One one-time purchase of credits through autorev (studio/endusers/topups.py). `paid` once the
+    payment is captured and the credits are on the ledger (key `topup:<id>`)."""
+
+    __tablename__ = "credit_topups"
+    __table_args__ = (
+        CheckConstraint("status IN ('pending','paid','failed','cancelled')", name="status"),
+        CheckConstraint("credits > 0 AND amount_minor > 0", name="positive"),
+        Index("ix_credit_topups_user", "app_user_id", text("created_at DESC")),
+    )
+
+    id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    app_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), ForeignKey("apps.id", ondelete="CASCADE"))
+    app_user_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("app_users.id", ondelete="CASCADE")
+    )
+    credits: Mapped[int] = mapped_column(Integer)
+    amount_minor: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3))
+    autorev_payment_id: Mapped[str | None] = mapped_column(String(64), unique=True)
+    gateway_order_id: Mapped[str | None] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), server_default="pending")
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _ts(default_now=True)
+    updated_at: Mapped[datetime] = _ts(default_now=True)
+
+
 class PaymentEvent(Base):
     """Every webhook autorev delivered, applied at most once (unique delivery id)."""
 
@@ -655,7 +686,8 @@ class CreditEntry(Base):
     __tablename__ = "credit_ledger"
     __table_args__ = (
         CheckConstraint(
-            "reason IN ('signup','subscription_grant','generation','refund','admin_adjust')", name="reason"
+            "reason IN ('signup','subscription_grant','generation','refund','admin_adjust','topup')",
+            name="reason",
         ),
         Index("ix_credit_ledger_user", "app_user_id", text("created_at DESC")),
     )

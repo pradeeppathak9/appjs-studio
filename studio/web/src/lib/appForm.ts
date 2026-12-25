@@ -28,6 +28,11 @@ export type AppFormValues = {
   autorev_api_key: string;
   /** write-only: blank keeps the saved value, text replaces it */
   autorev_webhook_secret: string;
+  // coin top-ups for subscribers: sold in steps up to a most; step 0 = not sold
+  topup_step: number | string;
+  topup_max: number | string;
+  /** rupees per coin, as typed */
+  topup_price: number | string;
   // Google Play Billing (Android)
   google_play_enabled: boolean;
   google_play_package: string;
@@ -61,6 +66,9 @@ export const EMPTY_APP: AppFormValues = {
   autorev_app_id: "",
   autorev_api_key: "",
   autorev_webhook_secret: "",
+  topup_step: 0,
+  topup_max: 0,
+  topup_price: 1,
   google_play_enabled: false,
   google_play_package: "",
   google_play_service_account: "",
@@ -90,6 +98,9 @@ export function appValues(a: AppOut): AppFormValues {
     autorev_app_id: a.autorev_app_id ?? "",
     autorev_api_key: "",
     autorev_webhook_secret: "",
+    topup_step: a.topup_step ?? 0,
+    topup_max: a.topup_max ?? 0,
+    topup_price: (a.topup_credit_price_minor ?? 100) / 100,
     google_play_enabled: a.google_play_enabled ?? false,
     google_play_package: a.google_play_package ?? "",
     google_play_service_account: "",
@@ -155,6 +166,9 @@ export function paymentBody(v: AppFormValues) {
     // write-only: sent only when typed, so saving never clears what is saved
     ...(key ? { autorev_api_key: key } : {}),
     ...(secret ? { autorev_webhook_secret: secret } : {}),
+    topup_step: Number(v.topup_step) || 0,
+    topup_max: Number(v.topup_max) || 0,
+    topup_credit_price_minor: Math.round(Number(v.topup_price) * 100) || 100,
   };
 }
 
