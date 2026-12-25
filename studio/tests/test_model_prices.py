@@ -3,6 +3,7 @@ import pytest
 from studio.providers.fal import load_config as load_fal_config
 from studio.providers.gemini import IMAGE_MODELS as GEMINI_IMAGE_MODELS
 from studio.providers.openai_images import MODELS as OPENAI_MODELS
+from studio.providers.openrouter import load_config as load_openrouter_config
 from studio.providers.pricing import PriceList, load_prices
 
 
@@ -13,6 +14,7 @@ def test_the_bundled_price_list_loads_and_names_real_models():
         "gemini": set(GEMINI_IMAGE_MODELS),
         "openai": set(OPENAI_MODELS),
         "fal": {m.id for m in load_fal_config().models},
+        "openrouter": {m.id for m in load_openrouter_config().models},
         "fake": {"fake-image-1"},
     }
     for m in prices.models:

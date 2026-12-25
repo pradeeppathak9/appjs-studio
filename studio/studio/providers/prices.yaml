@@ -12,17 +12,19 @@
 #   unit       image | second (default image)
 #   note       free text for humans, shown in the console
 
-checked: "2026-11-26"
+checked: "2026-12-25"
 
 # What one credit should cover in model cost. The editor suggests credits = ceil(cost per run / credit_usd).
 credit_usd: 0.04
 
 models:
   # Gemini (billed by token; these are per-image equivalents at 1K)
-  - {provider: gemini, model: gemini-3.1-flash-lite-image, usd: 0.034}
+  - {provider: gemini, model: gemini-nano-banana-3, usd: 0.0336, note: "2K $0.0504, 4K $0.113; input photo extra"}
+  - {provider: gemini, model: gemini-nano-banana-2.1, usd: 0.0336, note: "2K $0.0504, 4K $0.113; input photo extra"}
+  - {provider: gemini, model: gemini-3.1-flash-lite-image, usd: 0.0336}
   - {provider: gemini, model: gemini-3.1-flash-image, usd: 0.067, note: "2K $0.101, 4K $0.151"}
   - {provider: gemini, model: gemini-3-pro-image, usd: 0.134, note: "4K $0.24"}
-  # gemini-nano-banana-2.1 and gemini-omni-1.1-flash: no published price found yet
+  # gemini-omni-1.1-flash: no published price found yet
 
   # OpenAI (billed by token; output at high quality, 1024x1024, input tokens extra)
   - {provider: openai, model: gpt-image-2.5-flare, usd: 0.053, note: "high quality; low $0.006, max $0.21"}
@@ -34,6 +36,12 @@ models:
   - {provider: fal, model: fal-ai/flux-pro/kontext, usd: 0.04}
   - {provider: fal, model: fal-ai/nano-banana/edit, usd: 0.04}
   # fal-ai/kling-video/v3/pro/text-to-video: not checked
+
+  # OpenRouter (OpenRouter's list prices; token-priced models are left out until a run shows the cost)
+  - {provider: openrouter, model: google/gemini-nano-banana-3, usd: 0.0336, note: "input photo extra"}
+  - {provider: openrouter, model: bytedance-seed/seedream-5-5, usd: 0.028, note: "$0.02 plus $0.008 for an input photo"}
+  - {provider: openrouter, model: black-forest-labs/flux-3-1-image, usd: 0.03, note: "high quality at 1K"}
+  - {provider: openrouter, model: qwen/qwen-image-2.1-pro, usd: 0.046}
 
   # Local fake provider
   - {provider: fake, model: fake-image-1, usd: 0}
