@@ -78,10 +78,8 @@ import com.appjs.restyle.ui.components.HillsArt
 import com.appjs.restyle.ui.components.Pill
 import com.appjs.restyle.ui.components.RoundButton
 import com.appjs.restyle.ui.components.PhotoShade
-import com.appjs.restyle.ui.components.SampleBeforeAfter
 import com.appjs.restyle.ui.components.SecondaryButton
 import com.appjs.restyle.ui.components.StyleCover
-import com.appjs.restyle.ui.components.StyleSplit
 import com.appjs.restyle.ui.theme.Display
 import com.appjs.restyle.ui.theme.RColors
 import com.appjs.restyle.ui.theme.RIcons
@@ -329,15 +327,8 @@ private fun TrendingCard(t: StyleTemplate, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth().height(330.dp),
     ) {
         Box {
-            StyleSplit(t, Modifier.fillMaxSize()) {
-                // The before and after that ship with the app were made with this style
-                if (t.id == "ghibli-style") {
-                    SampleBeforeAfter(Modifier.fillMaxSize())
-                } else {
-                    if (t.coverUrl == null) HillsArt(Modifier.fillMaxSize(), sunRadiusFraction = 0.075f)
-                    StyleCover(t, Modifier.fillMaxSize())
-                }
-            }
+            if (t.coverUrl == null) HillsArt(Modifier.fillMaxSize(), sunRadiusFraction = 0.075f)
+            StyleCover(t, Modifier.fillMaxSize())
             CreditCost(t.credits, Modifier.align(Alignment.TopEnd).padding(16.dp))
             Row(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth().background(PhotoShade).padding(start = 18.dp, end = 18.dp, top = 72.dp, bottom = 18.dp),
@@ -369,7 +360,7 @@ private fun TemplateTile(t: StyleTemplate, aspect: Float, onClick: () -> Unit) {
     ) {
         Box {
             Icon(RIcons.ImageThin, null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.align(Alignment.Center).size(48.dp))
-            StyleSplit(t, Modifier.fillMaxSize())
+            StyleCover(t, Modifier.fillMaxSize())
             if (t.isNew) {
                 Pill("New", RColors.Red, RColors.OnBrand, Modifier.align(Alignment.TopStart).padding(12.dp), height = 24.dp)
             }

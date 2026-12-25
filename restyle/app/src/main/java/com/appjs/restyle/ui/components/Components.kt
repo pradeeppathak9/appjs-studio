@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -61,6 +62,7 @@ import com.appjs.restyle.data.StyleTemplate
 import com.appjs.restyle.data.creditsLabel
 import com.appjs.restyle.ui.theme.RColors
 import com.appjs.restyle.ui.theme.RIcons
+import kotlinx.coroutines.async
 
 private val ButtonShape = RoundedCornerShape(50)
 
@@ -236,14 +238,14 @@ fun BeforeAfter(before: Painter, after: Painter, split: Float, modifier: Modifie
 /** Keeps faces in view when the box is wider than the picture. */
 private val SplitAlignment = BiasAlignment(0f, -0.4f)
 
-/** The example photo that ships with the app and what the Ghibli style made of it. */
+/** The example photo that ships with the app and what the Anime Film style made of it. */
 @Composable
 fun SampleBeforeAfter(modifier: Modifier = Modifier) = BeforeAfter(
     painterResource(R.drawable.sample_before),
     painterResource(R.drawable.sample_after),
     split = 0.5f,
     modifier = modifier,
-    description = "A portrait photo, half of it in Ghibli Style",
+    description = "A portrait photo, half of it in Anime Film",
 )
 
 /** The sun-and-hills illustration used on the Anime Watercolor cards. */
@@ -276,40 +278,59 @@ fun HillsArt(modifier: Modifier = Modifier, sunRadiusFraction: Float = 0.12f) {
  */
 @Composable
 fun StyleCover(t: StyleTemplate, modifier: Modifier = Modifier) {
-    rememberCover(t.coverUrl)?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier) }
+    val url = t.coverUrl ?: return
+    var image by remember(url) { mutableStateOf(Covers.cached(url)) }
+    LaunchedEffect(url) { if (image == null) image = Covers.load(url) }
+    image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier) }
 }
 
-/** The picture at [url] (a cover or a before photo), or null while it loads or if there is none. */
-@Composable
-private fun rememberCover(url: String?): ImageBitmap? {
-    var image by remember(url) { mutableStateOf(url?.let(Covers::cached)) }
-    LaunchedEffect(url) { if (image == null && url != null) image = Covers.load(url) }
-    return image
-}
+/** A style's before photo (null if it has none) and cover. */
+private class Pictures(val before: ImageBitmap?, val after: ImageBitmap?)
 
 /**
- * The style's before photo and cover as a split, with [over] on top. A style without a before photo
- * shows [otherwise], and so does any style until both pictures have loaded.
+ * What the style does to a photo: its before photo and cover as a split, or the cover alone for a style
+ * without a before photo. Both halves appear together; until then only the style's colour shows.
  */
 @Composable
-fun StyleSplit(
-    t: StyleTemplate,
-    modifier: Modifier = Modifier,
-    over: @Composable () -> Unit = {},
-    otherwise: @Composable () -> Unit = { StyleCover(t, modifier) },
-) {
-    val before = if (t.coverUrl == null) null else rememberCover(t.beforeUrl)
-    val after = if (t.beforeUrl == null) null else rememberCover(t.coverUrl)
-    if (before == null || after == null) {
-        otherwise()
-    } else {
-        BeforeAfter(
-            remember(before) { BitmapPainter(before) },
-            remember(after) { BitmapPainter(after) },
-            split = 0.5f,
-            modifier = modifier,
-            description = "A photo, half of it in ${t.name}",
-        )
-        over()
+fun StylePreview(t: StyleTemplate, modifier: Modifier = Modifier) {
+    val beforeUrl = t.beforeUrl
+    val coverUrl = t.coverUrl
+    var pictures by remember(beforeUrl, coverUrl) {
+        val before = beforeUrl?.let(Covers::cached)
+        val after = coverUrl?.let(Covers::cached)
+        mutableStateOf(if (after == null || (beforeUrl != null && before == null)) null else Pictures(before, after))
+    }
+    LaunchedEffect(beforeUrl, coverUrl) {
+        if (pictures == null) {
+            val before = async { beforeUrl?.let { Covers.load(it) } }
+            val after = async { coverUrl?.let { Covers.load(it) } }
+            pictures = Pictures(before.await(), after.await())
+        }
+    }
+    Box(modifier.background(t.color)) {
+        val before = pictures?.before
+        val after = pictures?.after
+        when {
+            after == null -> Unit
+            before == null -> Image(after, t.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = SplitAlignment)
+            t.samePose -> BeforeAfter(
+                remember(before) { BitmapPainter(before) },
+                remember(after) { BitmapPainter(after) },
+                split = 0.5f,
+                modifier = Modifier.fillMaxSize(),
+                description = "A photo, half of it in ${t.name}",
+            )
+            else -> SideBySide(before, after, "A photo, and the same photo in ${t.name}")
+        }
+    }
+}
+
+/** The two pictures next to each other, each whole: for a style that changes the pose or the scene. */
+@Composable
+private fun SideBySide(before: ImageBitmap, after: ImageBitmap, description: String) {
+    Row(Modifier.fillMaxSize()) {
+        Image(before, null, Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Crop, alignment = SplitAlignment)
+        Box(Modifier.width(3.dp).fillMaxHeight().background(RColors.Brand))
+        Image(after, description, Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Crop, alignment = SplitAlignment)
     }
 }

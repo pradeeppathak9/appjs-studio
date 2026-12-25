@@ -284,8 +284,9 @@ deleted templates are never returned.
 How to build the screen from it:
 - One card per template: `title`, `description`, cover image from `cover_url` (send the same headers;
   it changes when the template changes, so it is safe to cache by URL), or a placeholder when `null`.
-- `before_url`: the photo the cover was made from, framed like the cover, for a before/after split. It is
-  `null` for most templates: show the cover alone then. Load it the same way as `cover_url`.
+- `before_url`: the photo the cover was made from, for a before/after split. The style may have changed the
+  pose or the scene, so the two do not always line up. It can be
+  `null`: show the cover alone then. Load it the same way as `cover_url`.
 - `inputs`: one image picker per entry; `label` is the text to show; `name` is the form field name.
 - `variables`: a text field per entry (max `max_length`), or a dropdown when `choices` is set;
   prefill with `default`. Users may leave them unchanged.

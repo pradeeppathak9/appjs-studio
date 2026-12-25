@@ -22,8 +22,10 @@ data class StyleTemplate(
     val subtitle: String = "",
     /** The style's cover picture (a path under the API base url), or null if it has none. */
     val coverUrl: String? = null,
-    /** The photo the cover was made from, framed the same way, for a before/after split; often null. */
+    /** The photo the cover was made from, for a before/after split; null if the style has none. */
     val beforeUrl: String? = null,
+    /** The style keeps the photo's pose, so its two pictures line up as one split picture. */
+    val samePose: Boolean = false,
 )
 
 enum class OutputRatio(val label: String, val hint: String, val w: Int, val h: Int) {
@@ -93,6 +95,11 @@ object Templates {
         "funny-caricature" to Hint("Cartoon", "Cartoon · Caricature", Color(0xFF4A4030)),
     )
 
+    private val samePose = setOf(
+        "ghibli-style", "anime-watercolor", "80s-style", "oil-portrait", "comic-pop", "clay-figure",
+        "pixel-art", "90s-film", "cyber-neon", "y2k-digicam", "black-saree",
+    )
+
     private val palette = listOf(
         Color(0xFF2F4B3A), Color(0xFF3B1F5C), Color(0xFF7A3B1D), Color(0xFF1E3A5F),
         Color(0xFF8A4B2E), Color(0xFF24364F), Color(0xFF5A4632), Color(0xFF2B1640),
@@ -114,6 +121,7 @@ object Templates {
             subtitle = description,
             coverUrl = o.str("cover_url"),
             beforeUrl = o.str("before_url"),
+            samePose = slug in samePose,
         )
     }
 }

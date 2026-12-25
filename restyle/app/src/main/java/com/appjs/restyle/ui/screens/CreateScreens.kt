@@ -59,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
@@ -89,7 +90,7 @@ import com.appjs.restyle.ui.components.PrimaryButton
 import com.appjs.restyle.ui.components.RoundButton
 import com.appjs.restyle.ui.components.SecondaryButton
 import com.appjs.restyle.ui.components.StyleCover
-import com.appjs.restyle.ui.components.StyleSplit
+import com.appjs.restyle.ui.components.StylePreview
 import com.appjs.restyle.ui.theme.RColors
 import com.appjs.restyle.ui.theme.RIcons
 import kotlin.math.roundToInt
@@ -129,25 +130,21 @@ fun UploadScreen(
             // ---- the photo, or where to get one
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 val photo = vm.photo
-                if (photo == null) {
-                    val sheetShape = RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
-                    StyleSplit(
-                        t,
-                        Modifier.fillMaxSize().clip(sheetShape),
-                        over = {
-                            AddPhoto(
-                                openCamera,
-                                openGallery,
-                                Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(sheetShape).background(PhotoShade).padding(top = 64.dp, start = 20.dp, end = 20.dp, bottom = 20.dp),
-                            )
-                        },
-                    ) {
+                if (photo == null && t.coverUrl != null) {
+                    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))) {
+                        StylePreview(t, Modifier.fillMaxSize())
                         AddPhoto(
                             openCamera,
                             openGallery,
-                            Modifier.fillMaxSize().statusBarsPadding().padding(top = 60.dp, start = 20.dp, end = 20.dp, bottom = 4.dp).dashedBorder().padding(20.dp),
+                            Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(PhotoShade).padding(top = 64.dp, start = 20.dp, end = 20.dp, bottom = 20.dp),
                         )
                     }
+                } else if (photo == null) {
+                    AddPhoto(
+                        openCamera,
+                        openGallery,
+                        Modifier.fillMaxSize().statusBarsPadding().padding(top = 60.dp, start = 20.dp, end = 20.dp, bottom = 4.dp).dashedBorder().padding(20.dp),
+                    )
                 } else {
                     Image(
                         remember(photo) { photo.asImageBitmap() },
@@ -157,11 +154,12 @@ fun UploadScreen(
                         modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)),
                     )
                 }
+                if (photo != null || t.coverUrl != null) StatusBarShade()
                 Row(
                     Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    RoundButton(RIcons.ArrowBack, "Back to styles", onBack, onPhoto = photo != null || t.beforeUrl != null)
+                    RoundButton(RIcons.ArrowBack, "Back to styles", onBack, onPhoto = photo != null || t.coverUrl != null)
                     if (photo != null) {
                         Surface(
                             onClick = vm::clearPhoto,
@@ -249,6 +247,12 @@ private fun AddPhoto(onCamera: () -> Unit, onGallery: () -> Unit, modifier: Modi
             SecondaryButton("Gallery", onGallery, icon = RIcons.Image, height = 48.dp)
         }
     }
+}
+
+/** Keeps the white clock and status icons readable over a picture at the top of the screen. */
+@Composable
+private fun StatusBarShade() {
+    Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(RColors.Scrim, Color.Transparent))).statusBarsPadding().height(24.dp))
 }
 
 private fun Modifier.dashedBorder() = drawBehind {
@@ -394,6 +398,7 @@ fun ResultScreen(
                     CircularProgressIndicator(color = RColors.Brand, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
                 }
             }
+            StatusBarShade()
             Row(
                 Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
