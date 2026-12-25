@@ -1,6 +1,7 @@
 package com.appjs.restyle
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -46,6 +47,8 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        // Android 12+ would fade its icon out before SplashScreen shows the same one: swap them at once instead
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) splashScreen.setOnExitAnimationListener { it.remove() }
         setContent { RestyleTheme { RestyleApp() } }
     }
 
