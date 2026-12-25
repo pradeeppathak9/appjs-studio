@@ -1,14 +1,33 @@
-import { Alert, Box, Divider, Drawer, Group, Loader, Paper, Stack, Table, Text, Title } from "@mantine/core";
+import { Alert, Box, Divider, Drawer, Group, Loader, Paper, Stack, Table, Text, Title, UnstyledButton } from "@mantine/core";
 import { IconRepeat } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import { errorMessage } from "../../../api/client";
 import { paths, usePagedList, useRazorpaySubscriptionTransactions } from "../../../api/dashboard";
 import type { RazorpaySubscription } from "../../../api/types";
-import { Fields, Mono, PageTitle, Pager, SearchBox, StateBadge, StatePills, TableCard, Th } from "../../../components/data";
+import { Fields, Mono, PageTitle, Pager, SearchBox, StateBadge, StatePills, TableCard, Th, TwoLines } from "../../../components/data";
 import { EmptyState, ListSkeleton } from "../../../components/ui";
 import { useAppContext } from "../../../lib/appContext";
-import { fmtDate, fmtDateTime, rupeesExact } from "../../../lib/format";
+import { fmtDate, fmtDateTime, humanize, rupeesShort } from "../../../lib/format";
 import { RAZORPAY_PAYMENT_KINDS, RAZORPAY_SUBSCRIPTION_STATES } from "../../../lib/states";
+
+const PAYMENT_METHODS: Record<string, string> = { upi: "UPI Autopay", card: "Card", emandate: "eMandate" };
+const PERIODS: Record<string, string> = {
+  DAILY: "/ day",
+  WEEKLY: "/ week",
+  FORTNIGHTLY: "/ 2 weeks",
+  MONTHLY: "/ month",
+  BIMONTHLY: "/ 2 months",
+  QUARTERLY: "/ 3 months",
+  HALFYEARLY: "/ 6 months",
+  YEARLY: "/ year",
+  ON_DEMAND: "on demand",
+};
+
+/** ₹499 / month */
+const planPrice = (s: RazorpaySubscription) => `${rupeesShort(s.amount)} ${PERIODS[s.frequency] ?? s.frequency}`;
+
+/** Only an active subscription is charged again; the others keep the date they were paid up to. */
+const nextPayment = (s: RazorpaySubscription) => fmtDate(s.state === "ACTIVE" ? s.next_payment_date : null);
 
 function RazorpaySubscriptionDrawer({
   appId,
@@ -32,24 +51,22 @@ function RazorpaySubscriptionDrawer({
           </Group>
           <Fields
             items={[
-              ["Subscription ID", <Mono value={sub.id} />],
               ["Email", sub.email],
               ["Phone number", <Mono value={sub.phone_number} />],
-              ["Amount", rupeesExact(sub.amount)],
+              ["Plan", planPrice(sub)],
               [
                 sub.trail_days > 0 ? "Trial payment" : "First payment",
-                sub.first_payment_amount != null ? `${rupeesExact(sub.first_payment_amount)}, paid ${fmtDateTime(sub.first_paid_at)}` : null,
+                sub.first_payment_amount != null ? `${rupeesShort(sub.first_payment_amount)}, paid ${fmtDateTime(sub.first_paid_at)}` : null,
               ],
-              ["Max amount", sub.max_amount ? rupeesExact(sub.max_amount) : null],
-              ["Amount type", sub.amount_type],
-              ["Frequency", sub.frequency],
-              ["Method", sub.method],
+              ["Next payment", nextPayment(sub)],
+              ["Renewals paid", sub.total_payments],
+              ["Last renewal", sub.last_payment_status ? humanize(sub.last_payment_status) : null],
+              ["Method", PAYMENT_METHODS[sub.method] ?? sub.method],
+              ["Autopay limit", sub.max_amount ? `${rupeesShort(sub.max_amount)} (${sub.amount_type.toLowerCase()})` : null],
+              ["Subscription ID", <Mono value={sub.id} />],
               ["Razorpay customer ID", <Mono value={sub.razorpay_customer_id} />],
               ["Razorpay order ID", <Mono value={sub.razorpay_order_id} />],
               ["Razorpay token ID", <Mono value={sub.razorpay_token_id} />],
-              ["Next payment", fmtDate(sub.next_payment_date)],
-              ["Last payment status", sub.last_payment_status],
-              ["Renewals paid", sub.total_payments],
             ]}
           />
           <Divider />
@@ -68,36 +85,28 @@ function RazorpaySubscriptionDrawer({
                 No payments yet.
               </Text>
             ) : (
-              <TableCard minWidth={840}>
+              <TableCard minWidth={560}>
                 <Table.Thead>
                   <Table.Tr>
-                    <Th>ID</Th>
                     <Th>Type</Th>
                     <Th>Amount</Th>
                     <Th>State</Th>
-                    <Th>Razorpay order ID</Th>
+                    <Th>Date</Th>
                     <Th>Razorpay payment ID</Th>
-                    <Th>Created</Th>
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
                   {txns.data.map((tx) => (
                     <Table.Tr key={tx.id}>
-                      <Table.Td>
-                        <Mono value={tx.id} />
-                      </Table.Td>
-                      <Table.Td>{RAZORPAY_PAYMENT_KINDS[tx.kind]}</Table.Td>
-                      <Table.Td className="tabular">{rupeesExact(tx.amount)}</Table.Td>
+                      <Table.Td style={{ whiteSpace: "nowrap" }}>{RAZORPAY_PAYMENT_KINDS[tx.kind]}</Table.Td>
+                      <Table.Td className="tabular">{rupeesShort(tx.amount)}</Table.Td>
                       <Table.Td>
                         <StateBadge state={tx.state} />
                       </Table.Td>
-                      <Table.Td>
-                        <Mono value={tx.razorpay_order_id} />
-                      </Table.Td>
+                      <Table.Td style={{ whiteSpace: "nowrap" }}>{fmtDateTime(tx.created_at)}</Table.Td>
                       <Table.Td>
                         <Mono value={tx.razorpay_payment_id} />
                       </Table.Td>
-                      <Table.Td style={{ whiteSpace: "nowrap" }}>{fmtDateTime(tx.created_at)}</Table.Td>
                     </Table.Tr>
                   ))}
                 </Table.Tbody>
@@ -113,9 +122,9 @@ function RazorpaySubscriptionDrawer({
 export function RazorpaySubscriptionsPage() {
   const { app } = useAppContext();
   const [state, setState] = useState("");
-  const [phone, setPhone] = useState("");
+  const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<RazorpaySubscription | null>(null);
-  const filters = useMemo(() => ({ state: state || null, phone_number: phone || null }), [state, phone]);
+  const filters = useMemo(() => ({ state: state || null, search: search || null }), [state, search]);
   const list = usePagedList<RazorpaySubscription>(paths.razorpaySubscriptions(app.id), filters);
 
   return (
@@ -125,7 +134,7 @@ export function RazorpaySubscriptionsPage() {
         <StatePills states={RAZORPAY_SUBSCRIPTION_STATES} value={state} onChange={setState} />
       </Box>
       <Group mb="md">
-        <SearchBox placeholder="Search by phone" applied={phone} onApply={setPhone} />
+        <SearchBox placeholder="Search by phone or email" applied={search} onApply={setSearch} />
       </Group>
 
       {list.isError ? (
@@ -134,48 +143,50 @@ export function RazorpaySubscriptionsPage() {
         <ListSkeleton rows={8} />
       ) : list.rows.length === 0 ? (
         <Paper withBorder>
-          <EmptyState icon={<IconRepeat size={30} stroke={1.5} />} title="No subscriptions found" description="Try another state or a different phone number." />
+          <EmptyState icon={<IconRepeat size={30} stroke={1.5} />} title="No subscriptions found" description="Try another state or a different phone number or email." />
         </Paper>
       ) : (
         <Box style={{ opacity: list.isPlaceholderData ? 0.6 : 1, transition: "opacity 120ms" }}>
-          <TableCard minWidth={1350}>
+          <TableCard minWidth={860}>
             <Table.Thead>
               <Table.Tr>
-                <Th>Subscription ID</Th>
-                <Th>Customer ID</Th>
-                <Th>Phone</Th>
-                <Th>Email</Th>
-                <Th>Amount</Th>
+                <Th>Customer</Th>
+                <Th>Plan</Th>
                 <Th>First payment</Th>
-                <Th>Method</Th>
-                <Th>Frequency</Th>
                 <Th>State</Th>
                 <Th>Next payment</Th>
-                <Th>Renewals paid</Th>
+                <Th>Renewals</Th>
                 <Th>Created</Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
               {list.rows.map((r) => (
-                <Table.Tr key={r.id}>
+                <Table.Tr key={r.id} onClick={() => setSelected(r)} style={{ cursor: "pointer" }}>
                   <Table.Td>
-                    <Mono value={r.id} onClick={() => setSelected(r)} />
+                    <UnstyledButton
+                      aria-label={`Open ${r.email ?? r.phone_number}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelected(r);
+                      }}
+                    >
+                      <TwoLines top={r.email ?? r.phone_number} sub={r.email ? r.phone_number : null} />
+                    </UnstyledButton>
                   </Table.Td>
                   <Table.Td>
-                    <Mono value={r.razorpay_customer_id} />
+                    <TwoLines top={planPrice(r)} sub={PAYMENT_METHODS[r.method] ?? r.method} />
                   </Table.Td>
                   <Table.Td>
-                    <Mono value={r.phone_number} />
+                    {r.first_payment_amount != null ? (
+                      <TwoLines top={rupeesShort(r.first_payment_amount)} sub={fmtDate(r.first_paid_at)} />
+                    ) : (
+                      "—"
+                    )}
                   </Table.Td>
-                  <Table.Td>{r.email ?? "—"}</Table.Td>
-                  <Table.Td className="tabular">{rupeesExact(r.amount)}</Table.Td>
-                  <Table.Td className="tabular">{r.first_payment_amount != null ? rupeesExact(r.first_payment_amount) : "—"}</Table.Td>
-                  <Table.Td>{r.method}</Table.Td>
-                  <Table.Td>{r.frequency}</Table.Td>
                   <Table.Td>
                     <StateBadge state={r.state} />
                   </Table.Td>
-                  <Table.Td style={{ whiteSpace: "nowrap" }}>{fmtDate(r.next_payment_date)}</Table.Td>
+                  <Table.Td style={{ whiteSpace: "nowrap" }}>{nextPayment(r)}</Table.Td>
                   <Table.Td className="tabular">{r.total_payments}</Table.Td>
                   <Table.Td style={{ whiteSpace: "nowrap" }}>{fmtDate(r.created_at)}</Table.Td>
                 </Table.Tr>

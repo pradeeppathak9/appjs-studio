@@ -288,6 +288,8 @@ class RazorpaySubscriptionResponse(BaseModel):
 class RazorpayTransactionResponse(BaseModel):
     id: str
     subscription_id: str
+    phone_number: str
+    email: str | None
     # TRIAL / FIRST: the authorisation payment, with and without a trial
     kind: Literal["TRIAL", "FIRST", "RENEWAL"]
     amount: int

@@ -267,6 +267,20 @@ export function CopyId({ value }: { value: string }) {
   );
 }
 
+/** Two lines in one table cell: what matters, and a detail under it. */
+export function TwoLines({ top, sub }: { top: ReactNode; sub?: ReactNode }) {
+  return (
+    <div style={{ whiteSpace: "nowrap" }}>
+      <Text size="sm">{top}</Text>
+      {sub && (
+        <Text size="xs" c="dimmed" className="tabular">
+          {sub}
+        </Text>
+      )}
+    </div>
+  );
+}
+
 /** A grid of label/value pairs for detail panels. */
 export function Fields({ items, cols = 2 }: { items: [string, ReactNode][]; cols?: number }) {
   return (

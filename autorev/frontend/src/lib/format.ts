@@ -11,6 +11,11 @@ export function rupeesExact(paise: number | null | undefined): string {
   return `₹${((paise || 0) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+/** ₹499, or ₹499.50 when there are paise. */
+export function rupeesShort(paise: number | null | undefined): string {
+  return (paise || 0) % 100 === 0 ? rupees(paise) : rupeesExact(paise);
+}
+
 export function num(n: number | null | undefined): string {
   return (n || 0).toLocaleString("en-IN");
 }
@@ -35,5 +40,6 @@ export function fmtDateTime(v: string | number | null | undefined): string {
 
 /** ACTIVATION_IN_PROGRESS -> "Activation in progress" */
 export function humanize(state: string): string {
+  if (state === "AUTHORIZATION_PENDING") return "Pending"; // Razorpay's only pending state
   return state.charAt(0) + state.slice(1).toLowerCase().replace(/_/g, " ");
 }
