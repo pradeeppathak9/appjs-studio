@@ -71,4 +71,5 @@ object RIcons {
     val Flag = icon("flag", 2f, "M5 21V4h12l-2 4 2 4H5")
     val ChevronRight = icon("chevronRight", 2f, "M9 6l6 6-6 6")
     val Plus = icon("plus", 2f, "M12 5v14", "M5 12h14")
+    val Minus = icon("minus", 2f, "M5 12h14")
 }

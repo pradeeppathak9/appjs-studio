@@ -213,7 +213,7 @@ data class Plan(
 /** People see credits as coins: "1 coin", "500 coins". The API and the code call them credits. */
 fun creditsLabel(n: Int) = if (n == 1) "1 coin" else "${NumberFormat.getIntegerInstance(Locale.forLanguageTag("en-IN")).format(n)} coins"
 
-/** Coins a subscriber can buy at once (from the server): [step], 2 × [step], … up to [max]. */
+/** Coins someone can buy at once (from the server): [step], 2 × [step], … up to [max]. */
 data class TopUpOffer(val step: Int, val max: Int, val creditPriceMinor: Int, val currency: String) {
     val amounts: List<Int> get() = (step..max step step).toList()
 
