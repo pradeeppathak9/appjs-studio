@@ -358,7 +358,7 @@ rest**, so a template always works without them:
 
 | Tag | What the app does | An app that doesn't know it |
 |---|---|---|
-| `before-after-split` | shows `before_url` and `cover_url` as one picture with a line to drag between them (they have the same pose and framing) | shows the two side by side, or the cover alone |
+| `before-after-split` | shows `before_url` and `cover_url` as one picture with a line to drag between them (they have the same pose and framing) | shows `before_url` small over a corner of `cover_url`, or the cover alone |
 | `new` | puts a "New" badge on its tile | nothing |
 
 A tag never says what a template needs in order to run, such as a second photo or a video player: that is
