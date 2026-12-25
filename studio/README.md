@@ -133,9 +133,9 @@ aspect ratios and per-model input-image support (for fal, the argument name each
 Edit them in place, or set `FAL_MODELS_FILE` / `OPENROUTER_MODELS_FILE` to a mounted copy. Changes
 apply on restart, and an invalid file stops startup with the reason.
 
-OpenRouter is image-only. It goes through the chat completions API with `modalities`
-(`["image", "text"]`, or `["image"]` for image-only models such as Flux) and
-`image_config.aspect_ratio`. Each call returns one image, so `n` > 1 makes parallel calls.
+OpenRouter is image-only and goes through its Images API (`POST /api/v1/images`): input images are
+sent as `input_references`, and `aspect_ratio`, `resolution` and `quality` as each model's entry in the
+YAML allows. Studio asks for one image per call, so `n` > 1 makes parallel calls.
 
 Model IDs and request shapes were checked against the installed SDKs (google-genai 2.34,
 openai 3.42, fal-client 1.0). Still to confirm with real keys: Gemini image input and the video

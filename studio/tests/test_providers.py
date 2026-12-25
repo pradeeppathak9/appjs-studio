@@ -264,13 +264,14 @@ def test_packaged_model_configs_load():
 
 # ---- OpenRouter --------------------------------------------------------------------------------
 
-OR_URL = "https://openrouter.ai/api/v1/chat/completions"
+OR_URL = "https://openrouter.ai/api/v1/images"
 OR_CONFIG = openrouter.OpenRouterConfig.model_validate(
     {
         "aspect_ratios": ["1:1", "16:9", "3:4"],
         "models": [
             {"id": "google/gemini-2.5-flash-image", "image_input": True, "max_input_images": 2},
-            {"id": "bfl/flux", "modalities": ["image"], "aspect_ratio": False},
+            {"id": "bfl/flux", "aspect_ratio": False, "quality": "high", "resolution": "1K"},
+            {"id": "ms/mai", "aspect_ratios": ["1:1", "3:4"]},
             {"id": "openai/gpt-5-image", "enabled": False},
         ],
     }
@@ -278,12 +279,10 @@ OR_CONFIG = openrouter.OpenRouterConfig.model_validate(
 
 
 def or_image(data: bytes = PNG, mime: str = "image/png") -> dict:
-    url = f"data:{mime};base64," + base64.b64encode(data).decode()
     return {
-        "id": "gen-1",
-        "choices": [
-            {"message": {"content": "", "images": [{"type": "image_url", "image_url": {"url": url}}]}}
-        ],
+        "created": 1,
+        "data": [{"b64_json": base64.b64encode(data).decode(), "media_type": mime}],
+        "usage": {"cost": 0.034},
     }
 
 
@@ -293,7 +292,7 @@ def router(http) -> openrouter.OpenRouterProvider:
 
 def test_openrouter_capabilities_list_only_enabled_models():
     caps = router(httpx.AsyncClient()).capabilities
-    assert caps.known_image_models == ("google/gemini-2.5-flash-image", "bfl/flux")
+    assert caps.known_image_models == ("google/gemini-2.5-flash-image", "bfl/flux", "ms/mai")
     assert caps.image_input_models == ("google/gemini-2.5-flash-image",)
     assert caps.default_image_model == "google/gemini-2.5-flash-image"
     assert caps.max_input_images == 2 and not caps.video
@@ -323,35 +322,24 @@ async def test_openrouter_sends_images_and_aspect_ratio(photo):
     assert route.call_count == 2 and len(out) == 2
     sent = json.loads(route.calls[0].request.content)
     assert route.calls[0].request.headers["authorization"] == "Bearer sk-or"
-    assert sent["modalities"] == ["image", "text"]
-    assert sent["image_config"] == {"aspect_ratio": "3:4"}  # nearest to 300x400
-    first, text = sent["messages"][0]["content"]
-    assert first["image_url"]["url"].startswith("data:image/jpeg;base64,")
-    assert text == {"type": "text", "text": "a cat"}
+    assert sent["prompt"] == "a cat" and sent["aspect_ratio"] == "3:4"  # nearest to 300x400
+    (ref,) = sent["input_references"]
+    assert ref["type"] == "image_url"
+    assert ref["image_url"]["url"].startswith("data:image/jpeg;base64,")
+    assert out[0].metadata == {"cost_usd": 0.034}
     assert out[0].content == PNG and out[0].mime_type == "image/png"
     assert (out[0].width, out[0].height) == (64, 48)
 
 
 @respx.mock
-async def test_openrouter_image_only_model_skips_aspect_ratio():
+async def test_openrouter_sends_only_what_each_model_takes():
     route = respx.post(OR_URL).mock(return_value=httpx.Response(200, json=or_image()))
     async with httpx.AsyncClient() as http:
         await router(http).generate_image(req(model="bfl/flux", aspect_ratio="16:9"))
-    sent = json.loads(route.calls[0].request.content)
-    assert sent["modalities"] == ["image"] and "image_config" not in sent
-
-
-@respx.mock
-async def test_openrouter_downloads_url_outputs():
-    body = or_image()
-    body["choices"][0]["message"]["images"][0]["image_url"]["url"] = "https://cdn.example/x.png"
-    respx.post(OR_URL).mock(return_value=httpx.Response(200, json=body))
-    respx.get("https://cdn.example/x.png").mock(
-        return_value=httpx.Response(200, content=PNG, headers={"content-type": "image/png"})
-    )
-    async with httpx.AsyncClient() as http:
-        out = await router(http).generate_image(req(model="bfl/flux"))
-    assert out[0].content == PNG
+        await router(http).generate_image(req(model="ms/mai", aspect_ratio="16:9"))
+    flux, mai = (json.loads(c.request.content) for c in route.calls)
+    assert flux == {"model": "bfl/flux", "prompt": "a cat", "quality": "high", "resolution": "1K"}
+    assert mai == {"model": "ms/mai", "prompt": "a cat", "aspect_ratio": "1:1"}  # nearest it takes
 
 
 @respx.mock
@@ -364,16 +352,15 @@ async def test_openrouter_downloads_url_outputs():
             ProviderUnavailableError,
         ),
         (
-            httpx.Response(
-                200,
-                json={"choices": [{"finish_reason": "content_filter", "message": {"content": "no"}}]},
-            ),
+            httpx.Response(400, json={"error": {"code": 400, "message": "blocked by content policy"}}),
             ProviderContentPolicyError,
         ),
         (
-            httpx.Response(200, json={"choices": [{"message": {"content": "here is a poem"}}]}),
+            httpx.Response(404, json={"error": {"code": 404, "message": "no such model"}}),
             ProviderInvalidRequestError,
         ),
+        (httpx.Response(502, text="<html>bad gateway</html>"), ProviderUnavailableError),
+        (httpx.Response(200, json={"data": []}), ProviderInvalidRequestError),
     ],
 )
 async def test_openrouter_errors(response, kind):
@@ -387,7 +374,7 @@ async def test_openrouter_errors(response, kind):
     "raw",
     [
         {"default_model": "openai/gpt-5-image", "models": [{"id": "openai/gpt-5-image", "enabled": False}]},
-        {"models": [{"id": "a", "modalities": ["text"]}]},
+        {"models": [{"id": "a", "aspect_ratios": ["wide"]}]},
         {"aspect_ratios": ["wide"], "models": [{"id": "a"}]},
     ],
 )
