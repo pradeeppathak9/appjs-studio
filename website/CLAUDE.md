@@ -16,6 +16,8 @@ entity behind Restyle AI and MarktMakrs.
 - Apps (Restyle AI, MarktMakrs) are named only where apps are listed: the `#apps` cards, the hero mockups, the
   "Apps" row in Company information, the footer's Apps list and the JSON-LD `owns`. The rest of
   the site, and `privacy.html` / `terms.html`, don't mention MarktMakrs or link to its policies.
+- Restyle AI is Android only: link it to its Play Store listing
+  (`https://play.google.com/store/apps/details?id=com.appjs.restyle`), not `restyle.appjs.tech` (redirects there).
 - The company contact email (JSON-LD, Company information, Contact) is `contact@appjs.tech`.
 - `<head>` carries the `facebook-domain-verification` meta tag for Meta Business: don't remove it.
 - The canonical link is `https://appjs.tech/` (served by Caddy in `../infra`).

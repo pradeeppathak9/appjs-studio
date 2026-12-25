@@ -1,16 +1,15 @@
 # Deploying AppJs Studio
 
-Three images, built on the server from the repo checkout and run there.
+Two images, built on the server from the repo checkout and run there.
 
 | Image | From | Runs |
 |---|---|---|
 | `appjs-studio-api` | `studio/Dockerfile` | `migrate` (once per start), `api`, `worker` |
 | `appjs-studio-web` | `studio/web/Dockerfile` | the console (nginx), which also proxies `/v1` to the API |
-| `restyle-web` | `restyle-web/Dockerfile` | the Restyle web app (nginx), which proxies only `/v1/app` to the API |
 
 The server runs [`../../infra`](../../infra) first (shared Postgres, Redis, and Caddy for
-HTTPS on `STUDIO_DOMAIN` and `RESTYLE_DOMAIN`), then [`docker-compose.prod.yaml`](docker-compose.prod.yaml)
-(Studio's api, worker and console, and the Restyle web app), which joins infra's `appjs` network. Only
+HTTPS on `STUDIO_DOMAIN`), then [`docker-compose.prod.yaml`](docker-compose.prod.yaml)
+(Studio's api, worker and console), which joins infra's `appjs` network. Only
 ports 80 and 443 are open.
 
 ## 1. Build (the server)
@@ -24,12 +23,11 @@ TAG=$(date +%Y-%m-%d)-$(git rev-parse --short HEAD)
 
 docker build -t appjs-studio-api:$TAG -t appjs-studio-api:latest studio
 docker build -t appjs-studio-web:$TAG -t appjs-studio-web:latest studio/web
-docker build -t restyle-web:$TAG -t restyle-web:latest restyle-web
 ```
 
 ## 2. First start (the server)
 
-Needs Docker with the compose plugin, and DNS A records for both domains pointing at the server.
+Needs Docker with the compose plugin, and DNS A records for the domains in `infra/.env` pointing at the server.
 
 ```bash
 git clone git@github.com:pradeeppathak9/appjs-studio.git ~/appjs
@@ -40,7 +38,7 @@ cp .env.example .env && chmod 600 .env
 nano .env           # long random passwords, APP_DB_CREATEDB=false, STUDIO_DOMAIN, RESTYLE_DOMAIN
 docker compose --profile edge up -d
 
-# 2. Studio and the Restyle web app
+# 2. Studio
 cd ~/appjs/studio/deploy
 cp env.example .env && chmod 600 .env
 nano .env           # STUDIO_DB_PASSWORD (= infra's), SECRETS_KEY, OTP_SECRET, SETUP_TOKEN, keys
@@ -57,9 +55,8 @@ Open `https://STUDIO_DOMAIN/setup`, enter `SETUP_TOKEN`, create the admin. Then 
 Mobile apps use `https://STUDIO_DOMAIN` as their base URL (Restyle: `appjs.baseUrl` in `local.properties`):
 the console's nginx forwards `/v1/app/*` to the API.
 
-The Restyle web app is at `https://RESTYLE_DOMAIN`. Set `RESTYLE_APP_KEY` (the restyle-ai app key) in
-`.env`. For "Continue with Google" there, add `https://RESTYLE_DOMAIN` to the Google OAuth Web
-client's **Authorized JavaScript origins** (Google Cloud → Credentials).
+The Restyle web app is not deployed any more (retired 2026-12-25): Caddy sends `RESTYLE_DOMAIN` to the
+Android app's Play Store listing.
 
 ## 3. Deploy a new version
 

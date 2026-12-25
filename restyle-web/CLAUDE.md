@@ -2,6 +2,7 @@
 
 The Restyle web app: a browser client of AppJs Studio's `/v1/app/*` (contract: `../studio/docs/APPS_API.md`),
 matching the Android app in `../restyle` (same wording, flows and look). Read README.md first.
+Not deployed since 2026-12-25 (Restyle AI is Android only); the code is kept.
 
 - Commands: `npm run dev` (:5180, proxies /v1 to Studio on :8010; key in `.env.local`), and the check:
   `npm run typecheck && npm run lint && npm test && npm run build`.

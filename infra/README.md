@@ -65,7 +65,7 @@ docker compose exec -T postgres pg_dump -U postgres -Fc appjs > appjs-$(date +%F
 
 [`caddy/Caddyfile`](caddy/Caddyfile) lists the public sites; domains come from `.env`
 (`APPJS_DOMAIN`, `STUDIO_DOMAIN`, `RESTYLE_DOMAIN`, `AUTOREV_DOMAIN`). `APPJS_DOMAIN` serves the static
-company site from `../website`; the other sites proxy to network aliases that each app's
-compose file sets on the `appjs` network (`studio-web`, `studio-api` under `/api/*`, `restyle-web`,
+company site from `../website`; `RESTYLE_DOMAIN` redirects to Restyle AI's Play Store listing; the other sites proxy to network aliases that each app's
+compose file sets on the `appjs` network (`studio-web`, `studio-api` under `/api/*`,
 `autorev-web`, `autorev-api` under `/api/*`). A new site is a block in the Caddyfile plus an alias in the
 app's compose, then `docker compose --profile edge up -d caddy`.
