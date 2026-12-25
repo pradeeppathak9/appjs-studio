@@ -250,7 +250,8 @@ private fun BeforeAfter(before: Painter, after: Painter, split: Float, modifier:
 
 /**
  * [BeforeAfter] with a handle to drag the line sideways, from anywhere on the picture. It moves [split]
- * itself; [onMove] says the person has done so.
+ * itself; [onMove] says the person has done so. [handleAt] is how far down the handle sits (0 to 1): by
+ * default below the face.
  */
 @Composable
 fun SplitSlider(
@@ -259,6 +260,7 @@ fun SplitSlider(
     split: MutableFloatState,
     description: String,
     modifier: Modifier = Modifier,
+    handleAt: Float = 0.72f,
     onMove: () -> Unit = {},
 ) {
     val moved by rememberUpdatedState(onMove)
@@ -284,7 +286,7 @@ fun SplitSlider(
         Box(
             Modifier
                 .align(Alignment.CenterStart)
-                .offset { IntOffset((maxWidth.toPx() * split.floatValue - 24.dp.toPx()).roundToInt(), (maxHeight.toPx() * 0.22f).roundToInt()) }
+                .offset { IntOffset((maxWidth.toPx() * split.floatValue - 24.dp.toPx()).roundToInt(), (maxHeight.toPx() * (handleAt - 0.5f)).roundToInt()) }
                 .size(48.dp)
                 .background(RColors.Brand, CircleShape),
             contentAlignment = Alignment.Center,
@@ -379,6 +381,7 @@ fun StylePreview(t: StyleTemplate, modifier: Modifier = Modifier) {
                 split = rememberSaveable(t.id) { mutableFloatStateOf(0.5f) },
                 description = "A photo, and the same photo in ${t.name}. Slide to compare",
                 modifier = Modifier.fillMaxSize(),
+                handleAt = 0.46f, // above "Add your photo", which covers the bottom half
             )
             else -> SideBySide(before, after, "A photo, and the same photo in ${t.name}")
         }
