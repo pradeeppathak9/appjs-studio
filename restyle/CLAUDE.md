@@ -1,6 +1,6 @@
 # restyle (Android)
 
-Kotlin + Jetpack Compose + Material 3 client for the AppJs Studio app `restyle-ai`: Login → OTP →
+Kotlin + Jetpack Compose + Material 3 client for the AppJs Studio app `restyle-ai` (shown to people as Rangpix; Restyle AI until 0.1.7, which Google rejected for its name): Login → OTP →
 Templates → Add photo → Result, plus credits and subscribe. Lives in the appjs monorepo (`appjs/restyle/`).
 
 **The readme's "Phase 1, fake backend" table is out of date.** `data/Api.kt` is a real client for
@@ -39,7 +39,7 @@ release.keyPassword=...
 # Firebase project Studio names; google-services.json's mobilesdk_app_id and current_key
 firebase.appId=1:1234567890:android:abc123
 firebase.apiKey=AIza...
-# Meta app events, release builds only (blank = off; developers.facebook.com, the Restyle AI app)
+# Meta app events, release builds only (blank = off; developers.facebook.com, the Rangpix app)
 meta.appId=1234567890
 meta.clientToken=...
 ```

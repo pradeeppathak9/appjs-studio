@@ -763,7 +763,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 payByQr(activity, rzp, code, { it.status == "pending" }) { api.order(order.id) }
             } else {
                 if (outcome == CheckoutOutcome.NotStarted) {
-                    outcome = RazorpayCheckout.open(activity, rzp, "Restyle AI · ${p.title} plan")
+                    outcome = RazorpayCheckout.open(activity, rzp, "Rangpix · ${p.title} plan")
                 }
                 pollWhile(waitFor(outcome), { it.status == "pending" }) { api.order(order.id) }
             }
@@ -859,7 +859,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     payByQr(activity, rzp, code, { it.status == "pending" }) { api.topUp(topUp.id) }
                 } else {
                     if (outcome == CheckoutOutcome.NotStarted) {
-                        outcome = RazorpayCheckout.open(activity, rzp, "Restyle AI · ${creditsLabel(credits)}")
+                        outcome = RazorpayCheckout.open(activity, rzp, "Rangpix · ${creditsLabel(credits)}")
                     }
                     pollWhile(waitFor(outcome), { it.status == "pending" }) { api.topUp(topUp.id) }
                 }
@@ -1051,14 +1051,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         e.code == "invalid_token" -> "We couldn't verify your sign-in. Try again."
         e.code == "trial_used" -> "You've already used your free trial."
         e.code == "insufficient_credits" -> "You need more coins for this style."
-        e.code == "app_update_required" -> "Update Restyle AI on Google Play to use this style."
+        e.code == "app_update_required" -> "Update Rangpix on Google Play to use this style."
         e.code == "content_policy" -> "This photo can't be styled. Try a different one. Your coins were refunded."
         e.code == "provider_unavailable" && e.status == 503 ->
             "This style isn't available right now. Your coins weren't used."
         e.status == 200 -> "The image couldn't be made (${e.code}). Your coins were refunded."
         e.code == "unauthenticated" && store.token != null -> "Your session ended. Sign in again."
         e.code == "account_blocked" -> "This account is blocked. Contact support."
-        e.code == "app_disabled" -> "Restyle AI is under maintenance. Try again later."
+        e.code == "app_disabled" -> "Rangpix is under maintenance. Try again later."
         e.code == "payments_unavailable" -> "Payments aren't available right now. Try again later."
         e.code == "payment_gateway_error" -> "The payment service isn't responding. Try again in a moment."
         e.code == "invalid_purchase" -> "Google Play doesn't recognise this purchase. Contact support."

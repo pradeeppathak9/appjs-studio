@@ -134,7 +134,7 @@ fun SubscribeScreen(
             }
             Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 20.dp)) {
                 Text(
-                    if (trial) "${selected.trialDays} days of Restyle AI for ${selected.trialPrice}" else "Get coins to create",
+                    if (trial) "${selected.trialDays} days of Rangpix for ${selected.trialPrice}" else "Get coins to create",
                     style = MaterialTheme.typography.displaySmall,
                 )
                 if (!trial || forTemplate != null) Text(

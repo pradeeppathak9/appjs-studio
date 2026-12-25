@@ -230,13 +230,13 @@ fun UploadScreen(
                     vm.error?.let { Text(it, fontSize = 13.sp, lineHeight = 18.sp, color = RColors.Error) }
                     if (vm.canAfford) {
                         PrimaryButton(
-                            text = "Restyle · ${creditsLabel(t.credits)}",
+                            text = "Create · ${creditsLabel(t.credits)}",
                             onClick = { vm.generate(onGenerated) },
                             enabled = vm.photosReady,
                         )
                     } else {
                         PrimaryButton(
-                            text = if (vm.hasPlan && vm.topUpOffer != null) "Top up coins" else "Subscribe to restyle",
+                            text = if (vm.hasPlan && vm.topUpOffer != null) "Top up coins" else "Subscribe to create",
                             onClick = onGetCredits,
                         )
                     }
@@ -594,7 +594,7 @@ fun ResultScreen(
                             saving = false
                             Toast.makeText(
                                 context,
-                                if (ok) "Saved to Pictures/Restyle" else "Couldn't save the image",
+                                if (ok) "Saved to Pictures/Rangpix" else "Couldn't save the image",
                                 Toast.LENGTH_SHORT,
                             ).show()
                         }

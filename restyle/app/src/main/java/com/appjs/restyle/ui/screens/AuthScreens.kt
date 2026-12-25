@@ -119,7 +119,7 @@ fun LoginScreen(vm: AppViewModel, onSignedIn: () -> Unit, onOtpSent: () -> Unit)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AppMark(44.dp)
-                Text("Restyle AI", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("Rangpix", fontSize = 18.sp, fontWeight = FontWeight.Bold)
             }
 
             Text(
