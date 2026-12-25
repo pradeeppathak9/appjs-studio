@@ -1,8 +1,6 @@
 package com.appjs.restyle.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,8 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -30,11 +26,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -42,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.appjs.restyle.AppViewModel
 import com.appjs.restyle.data.StyleTemplate
+import com.appjs.restyle.data.TopUpOffer
 import com.appjs.restyle.data.UpiApp
 import com.appjs.restyle.data.creditsLabel
 import com.appjs.restyle.ui.components.PrimaryButton
@@ -119,16 +118,7 @@ fun TopUpScreen(
                     if (offer == null) {
                         Text("Coins aren't on sale right now.", fontSize = 14.sp, color = RColors.Muted, modifier = Modifier.padding(top = 20.dp))
                     } else {
-                        Column(Modifier.padding(top = 20.dp).selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            offer.amounts.chunked(2).forEach { pair ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    pair.forEach { n ->
-                                        AmountTile(creditsLabel(n), offer.price(n), n == credits, Modifier.weight(1f)) { chosen = n }
-                                    }
-                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
-                                }
-                            }
-                        }
+                        AmountStepper(offer, credits ?: offer.step, Modifier.padding(top = 24.dp)) { chosen = it }
                     }
                 }
             }
@@ -204,19 +194,33 @@ fun TopUpScreen(
     }
 }
 
+/** How many coins to buy: one [TopUpOffer.step] more or less with each tap. */
 @Composable
-private fun AmountTile(coins: String, price: String, selected: Boolean, modifier: Modifier, onSelect: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
-    Column(
-        modifier
-            .clip(shape)
-            .background(if (selected) RColors.BrandTint else RColors.Surface)
-            .border(2.dp, if (selected) RColors.Brand else Color.Transparent, shape)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+private fun AmountStepper(offer: TopUpOffer, credits: Int, modifier: Modifier, onChange: (Int) -> Unit) {
+    val fewer = (credits - offer.step).takeIf { it in offer.amounts }
+    val more = (credits + offer.step).takeIf { it in offer.amounts }
+    Row(
+        modifier.fillMaxWidth().background(RColors.Surface, RoundedCornerShape(22.dp)).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(coins, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-        Text(price, fontSize = 14.sp, color = RColors.Muted)
+        StepButton(RIcons.Minus, "${creditsLabel(offer.step)} fewer", fewer, onChange)
+        Column(
+            Modifier.weight(1f).padding(horizontal = 8.dp)
+                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(creditsLabel(credits), fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Text(offer.price(credits), fontSize = 15.sp, color = RColors.Muted)
+        }
+        StepButton(RIcons.Plus, "${creditsLabel(offer.step)} more", more, onChange)
     }
 }
+
+/** Changes the amount to [to]; dimmed at the end of the range, where there is none. */
+@Composable
+private fun StepButton(icon: ImageVector, label: String, to: Int?, onChange: (Int) -> Unit) = RoundButton(
+    icon, label, { to?.let(onChange) },
+    Modifier.alpha(if (to == null) 0.4f else 1f),
+    size = 52.dp,
+    enabled = to != null,
+)
