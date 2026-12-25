@@ -101,7 +101,9 @@ scheduled in `workers/phone_worker.py`) do it for every enabled app with keys:
   up at Razorpay (`GET /payments/{id}`) and settled; a charge order the worker
   created but never charged (it died in between) is failed after 1h. The same
   run looks up first payments that were never recorded (`GET /orders/{id}/payments`,
-  subscriptions from the last 90 days).
+  subscriptions from the last 90 days), and closes checkouts nobody paid within 24
+  hours as `EXPIRED`, after asking Razorpay once more. A paid one is activated
+  instead, also when the payment arrives after it expired. No webhook is sent.
 
 **The first payment** (a trial's price, else the first period's) is taken by the authorisation
 order, not by collection. Once captured it is kept on the subscription (`first_payment_amount`,

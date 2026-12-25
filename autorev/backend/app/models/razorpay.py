@@ -39,6 +39,7 @@ class RazorpaySubscription(Base):
     state = Column(String, default="INITIATED", index=True)
     # INITIATED → AUTHORIZATION_PENDING → ACTIVE → HALTED (collection gave up) / CANCELLED
     #                                   ↘ FAILED (mandate rejected)
+    #                                   ↘ EXPIRED (never paid; a late payment still activates it)
 
     razorpay_customer_id = Column(String, nullable=True)
     razorpay_order_id = Column(String, nullable=True)   # authorization/registration order

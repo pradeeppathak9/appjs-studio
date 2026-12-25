@@ -570,6 +570,9 @@ def list_razorpay_subscriptions(
     q = db.query(RazorpaySubscription).filter(RazorpaySubscription.app_id == app_id)
     if state:
         q = q.filter(RazorpaySubscription.state == state)
+    elif not search and not phone_number:
+        # checkouts nobody paid would bury the real subscriptions; state=EXPIRED lists them
+        q = q.filter(RazorpaySubscription.state != "EXPIRED")
     if phone_number:
         q = q.filter(RazorpaySubscription.phone_number == phone_number)
     if search:

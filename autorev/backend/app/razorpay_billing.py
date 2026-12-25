@@ -8,6 +8,7 @@ customer's authorisation runs here:
   * reconcile        settles charges whose webhook never arrived (Celery, hourly)
   * record_missing_first_payments
                      keeps what authorisation payments collected (Celery, hourly)
+  * expire_unpaid    closes checkouts nobody paid within a day (Celery, hourly)
   * apply_* helpers  called by the webhook and the status endpoint
 
 It lives under backend/app/ because both the API and the Celery workers use it
@@ -64,6 +65,13 @@ VALIDITY_GRACE_DAYS = 6
 
 # How far back to look for a first payment that was never recorded.
 FIRST_PAYMENT_LOOKBACK = timedelta(days=90)
+
+# Waiting for the authorisation payment. EXPIRED is the same wait, given up on: a payment that
+# arrives after all activates it like any other.
+UNPAID_STATES = ("INITIATED", "AUTHORIZATION_PENDING")
+ACTIVATABLE_STATES = (*UNPAID_STATES, "EXPIRED")
+# How long a checkout may stay unpaid (AppJs Studio gives up on its order after the same time).
+CHECKOUT_TTL = timedelta(hours=24)
 
 # Razorpay's token.frequency values for UPI Autopay (mandatory on a UPI
 # authorisation order). ON_DEMAND has no fixed cycle: Razorpay's as_presented.
@@ -263,6 +271,55 @@ def record_missing_first_payments(db: Session, handler: RazorpayAPIHandler, app_
         recorded = any(record_first_payment(sub, p) for p in payments)
         counts["recorded" if recorded else "missing"] += 1
         db.commit()
+    return counts
+
+
+def expire_unpaid(db: Session, handler: RazorpayAPIHandler, app_id: str,
+                  now: Optional[datetime] = None, limit: int = 200) -> dict:
+    """Close checkouts nobody paid within CHECKOUT_TTL, asking Razorpay about each one first: one
+    that was paid after all (a lost webhook) is activated instead. Only reads at Razorpay."""
+    now = now or datetime.now(timezone.utc)
+    subs = (
+        db.query(RazorpaySubscription)
+        .filter(
+            RazorpaySubscription.app_id == app_id,
+            RazorpaySubscription.state.in_(UNPAID_STATES),
+            RazorpaySubscription.created_at < now - CHECKOUT_TTL,
+        )
+        .order_by(RazorpaySubscription.created_at.desc())
+        .limit(limit)
+        .all()
+    )
+    counts = {"expired": 0, "activated": 0, "waiting": 0}
+    activated = []
+    for sub in subs:
+        try:
+            order = handler.fetch_order(sub.razorpay_order_id) if sub.razorpay_order_id else {}
+            paid = order.get("status") == "paid"
+            in_flight = order.get("status") == "attempted" and any(
+                p.get("status") in ("created", "authorized", "captured")
+                for p in handler.fetch_order_payments(sub.razorpay_order_id).get("items", [])
+            )
+            token_id = token_for_order(handler, sub) if paid else None
+        except RazorpayException as e:
+            db.rollback()
+            logger.warning(f"razorpay unpaid checkout lookup failed for {sub.id}: {e}")
+            continue
+        # A webhook may have settled it during the lookup: decide on the row as it is now.
+        db.flush()
+        db.refresh(sub, with_for_update=True)
+        if sub.state in UNPAID_STATES:
+            if token_id:
+                activate(sub, token_id)
+                activated.append(sub)
+                counts["activated"] += 1
+            elif paid or in_flight:
+                counts["waiting"] += 1  # money is moving, or moved without a token yet
+            else:
+                sub.state = "EXPIRED"
+                counts["expired"] += 1
+        db.commit()
+    announce(db, changed=activated)
     return counts
 
 
