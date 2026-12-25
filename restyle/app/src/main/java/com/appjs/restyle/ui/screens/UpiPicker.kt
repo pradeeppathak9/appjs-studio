@@ -104,7 +104,7 @@ private fun AppRow(app: UpiApp, recommended: Boolean, onClick: () -> Unit) {
     }
 }
 
-private fun appIcon(context: Context, packageName: String): ImageBitmap? =
+internal fun appIcon(context: Context, packageName: String): ImageBitmap? =
     runCatching { context.packageManager.getApplicationIcon(packageName).toBitmap(144, 144).asImageBitmap() }.getOrNull()
 
 /**

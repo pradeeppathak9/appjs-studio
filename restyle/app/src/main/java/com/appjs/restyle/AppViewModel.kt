@@ -37,6 +37,7 @@ import com.appjs.restyle.data.PlayOutcome
 import com.appjs.restyle.data.RazorpayCheckout
 import com.appjs.restyle.data.UpiApp
 import com.appjs.restyle.data.UpiApps
+import com.appjs.restyle.data.ShareApp
 import com.appjs.restyle.data.SignedIn
 import com.appjs.restyle.data.StyleTemplate
 import com.appjs.restyle.data.Templates
@@ -588,7 +589,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { onResult(store.saveToGallery(c)) }
     }
 
-    fun shareIntent(): Intent? = current?.let { store.shareIntent(it) }
+    fun shareIntent(app: ShareApp? = null): Intent? = current?.let { store.shareIntent(it, app) }
 
     // ---- plans ---------------------------------------------------------------------------------
 

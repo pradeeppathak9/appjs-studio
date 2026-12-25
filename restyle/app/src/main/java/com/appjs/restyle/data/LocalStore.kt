@@ -179,7 +179,8 @@ class LocalStore(private val context: Context) {
         }.getOrDefault(false)
     }
 
-    fun shareIntent(creation: Creation): Intent {
+    /** Sends the result to [app], or without one shows Android's own list of apps. */
+    fun shareIntent(creation: Creation, app: ShareApp? = null): Intent {
         val shareDir = File(context.cacheDir, "share").apply { mkdirs() }
         val file = File(shareDir, "Restyle_${creation.createdAt}.jpg")
         File(creation.resultPath).copyTo(file, overwrite = true)
@@ -189,7 +190,7 @@ class LocalStore(private val context: Context) {
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        return Intent.createChooser(send, "Share your creation")
+        return if (app != null) send.setPackage(app.packageName) else Intent.createChooser(send, "Share your creation")
     }
 
     /** A fresh content:// URI the camera app can write a photo into. */

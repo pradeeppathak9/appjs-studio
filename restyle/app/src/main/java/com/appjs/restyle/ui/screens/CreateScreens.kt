@@ -12,6 +12,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -80,8 +81,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.appjs.restyle.AppViewModel
 import com.appjs.restyle.data.OutputRatio
+import com.appjs.restyle.data.ShareApp
+import com.appjs.restyle.data.ShareApps
 import com.appjs.restyle.data.Templates
 import com.appjs.restyle.data.creditsLabel
 import com.appjs.restyle.ui.components.BeforeAfter
@@ -377,6 +381,12 @@ fun ResultScreen(
     var saving by remember { mutableStateOf(false) }
     var reporting by remember { mutableStateOf(false) }
     val others = Templates.all.filter { it.id != t.id }
+    // looked up again on coming back, in case one was installed or removed
+    var shareApps by remember { mutableStateOf(emptyList<ShareApp>()) }
+    LifecycleResumeEffect(Unit) {
+        shareApps = ShareApps.find(context)
+        onPauseOrDispose {}
+    }
 
     Column(
         Modifier.fillMaxSize().background(RColors.Background),
@@ -442,6 +452,13 @@ fun ResultScreen(
                 )
                 RoundButton(RIcons.Refresh, "Make another version", onRegenerate, size = 56.dp)
             }
+            if (shareApps.isNotEmpty()) {
+                ShareRow(shareApps) { app ->
+                    // an app that was removed or won't take the picture: Android's own list instead
+                    runCatching { vm.shareIntent(app)?.let(context::startActivity) }
+                        .onFailure { vm.shareIntent()?.let(context::startActivity) }
+                }
+            }
             if (others.isNotEmpty()) {
                 Text("Same photo, new style", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp))
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -471,6 +488,29 @@ fun ResultScreen(
                     }
                 },
             )
+        }
+    }
+}
+
+/** One tap to each app on this phone that takes pictures; the Share button above has the rest. */
+@Composable
+private fun ShareRow(apps: List<ShareApp>, onShare: (ShareApp) -> Unit) {
+    val context = LocalContext.current
+    LazyRow(contentPadding = PaddingValues(horizontal = 12.dp)) {
+        items(apps, key = { it.packageName }) { app ->
+            val icon = remember(app.packageName) { appIcon(context, app.packageName) }
+            Column(
+                Modifier
+                    .width(76.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(onClickLabel = "Share to ${app.label}", role = Role.Button) { onShare(app) }
+                    .padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                icon?.let { Image(it, null, Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))) }
+                Text(app.label, fontSize = 12.sp, color = RColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
