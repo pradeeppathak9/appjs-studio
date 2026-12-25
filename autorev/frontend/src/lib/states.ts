@@ -20,6 +20,7 @@ const COLORS: Record<string, string> = {
   REVOKE_IN_PROGRESS: "gray",
   CANCELLED: "gray",
   CANCEL_IN_PROGRESS: "gray",
+  EXPIRED: "gray",
   NOT_FOUND: "gray",
 };
 
@@ -43,7 +44,7 @@ export const PHONEPE_SUBSCRIPTION_STATES = [
   "FAILED",
 ];
 export const PHONEPE_SCHEDULED_STATES = ["", "SCHEDULED", "IN_PROGRESS", "COMPLETED", "FAILED", "CANCELLED", "REVOKED"];
-export const RAZORPAY_SUBSCRIPTION_STATES = ["", "INITIATED", "AUTHORIZATION_PENDING", "ACTIVE", "HALTED", "CANCELLED", "FAILED"];
+export const RAZORPAY_SUBSCRIPTION_STATES = ["", "INITIATED", "AUTHORIZATION_PENDING", "ACTIVE", "HALTED", "CANCELLED", "FAILED", "EXPIRED"];
 export const RAZORPAY_PAYMENT_STATES = ["", "INITIATED", "NOTIFIED", "SUCCESS", "FAILED", "CANCELLED"];
 
 /** What a Razorpay payment was for, as the API's `kind`. */

@@ -71,3 +71,4 @@ def _collect_razorpay_due():
 def _reconcile_razorpay():
     _for_each_app("razorpay-reconcile", billing.reconcile)
     _for_each_app("razorpay-first-payments", billing.record_missing_first_payments)
+    _for_each_app("razorpay-expire-unpaid", billing.expire_unpaid)

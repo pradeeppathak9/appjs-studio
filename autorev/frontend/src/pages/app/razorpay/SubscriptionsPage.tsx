@@ -132,6 +132,9 @@ export function RazorpaySubscriptionsPage() {
       <PageTitle title="Subscriptions" description={`Razorpay · ${app.razorpay_environment}`} />
       <Box mb="md">
         <StatePills states={RAZORPAY_SUBSCRIPTION_STATES} value={state} onChange={setState} />
+        <Text size="xs" c="dimmed" mt={6}>
+          Checkouts not paid within 24 hours are listed only under Expired.
+        </Text>
       </Box>
       <Group mb="md">
         <SearchBox placeholder="Search by phone or email" applied={search} onApply={setSearch} />

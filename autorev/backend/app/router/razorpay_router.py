@@ -585,7 +585,7 @@ async def razorpay_webhook(
             ).first()
             if sub:
                 billing.record_first_payment(sub, payment)
-            if sub and sub.state in ("INITIATED", "AUTHORIZATION_PENDING"):
+            if sub and sub.state in billing.ACTIVATABLE_STATES:
                 token_id = payment.get("token_id")
                 if not token_id:
                     try:
@@ -603,7 +603,7 @@ async def razorpay_webhook(
         token = payload.get("token", {}).get("entity", {})
         sub = _sub_for_token(db, account_apps, token)
         if sub:
-            if event_type == "token.confirmed" and sub.state in ("INITIATED", "AUTHORIZATION_PENDING"):
+            if event_type == "token.confirmed" and sub.state in billing.ACTIVATABLE_STATES:
                 billing.activate(sub, token["id"])
             elif event_type == "token.rejected" and sub.state != "CANCELLED":
                 sub.state = "FAILED"
@@ -649,7 +649,8 @@ def _sub_for_token(db: Session, app_ids: list[str], token: dict) -> Optional[Raz
         .filter(
             RazorpaySubscription.app_id.in_(app_ids),
             RazorpaySubscription.razorpay_customer_id == customer_id,
-            RazorpaySubscription.state.in_(["INITIATED", "AUTHORIZATION_PENDING"]),
+            # expired ones too: they can still be paid, so they count when telling signups apart
+            RazorpaySubscription.state.in_(billing.ACTIVATABLE_STATES),
         )
         .limit(2)
         .all()
