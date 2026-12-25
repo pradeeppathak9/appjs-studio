@@ -8,6 +8,8 @@ from studio.providers.base import (
 )
 
 POLICY_WORDS = ("safety", "policy", "moderation", "blocked", "prohibited", "nsfw")
+# refusals that must not be tried on another model (see ProviderContentPolicyError.final)
+FINAL_POLICY_WORDS = ("prohibited", "csam", "child", "minor", "underage")
 
 
 def status_of(exc: BaseException) -> int | None:
@@ -31,7 +33,7 @@ def translate(exc: BaseException, provider: str) -> ProviderError:
     if status == 429 or (status is not None and status >= 500):
         return ProviderUnavailableError(message)
     if any(w in text for w in POLICY_WORDS):
-        return ProviderContentPolicyError(message)
+        return ProviderContentPolicyError(message, final=any(w in text for w in FINAL_POLICY_WORDS))
     if status in (401, 403):
         return ProviderError(message, code="provider_auth")
     if status is not None and 400 <= status < 500:

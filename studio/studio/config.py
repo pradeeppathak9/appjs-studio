@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     enable_fake_provider: bool = False
     default_image_provider: str | None = None
     default_video_provider: str | None = None
+    # "<provider>/<model>" that gets one try at a template's image when the template's own model refuses
+    # the photo (content_policy); used only when that provider has a key. Empty = off.
+    fallback_image_model: str = "openrouter/black-forest-labs/flux-3-1-image"
 
     # Storage
     data_dir: Path = Path("./data")  # the local store; with ASSET_STORE=s3 only tmp/ is used
