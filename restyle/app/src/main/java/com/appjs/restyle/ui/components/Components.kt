@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -59,6 +58,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -346,16 +346,17 @@ fun StyleCover(t: StyleTemplate, modifier: Modifier = Modifier) {
     image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier) }
 }
 
-/** A style's before photo (null if it has none) and cover. */
+/** A style's before photo (null unless it shows as a split) and cover. */
 private class Pictures(val before: ImageBitmap?, val after: ImageBitmap?)
 
 /**
- * What the style does to a photo: its before photo and cover as a split, or the cover alone for a style
- * without a before photo. Both halves appear together; until then only the style's colour shows.
+ * What the style does to a photo: its before photo and cover as a split when the two line up
+ * ([StyleTemplate.samePose]), or else the cover alone, for a [BeforeInset] to go over. Both halves of a
+ * split appear together; until then only the style's colour shows.
  */
 @Composable
 fun StylePreview(t: StyleTemplate, modifier: Modifier = Modifier) {
-    val beforeUrl = t.beforeUrl
+    val beforeUrl = t.beforeUrl.takeIf { t.samePose }
     val coverUrl = t.coverUrl
     var pictures by remember(beforeUrl, coverUrl) {
         val before = beforeUrl?.let(Covers::cached)
@@ -375,7 +376,7 @@ fun StylePreview(t: StyleTemplate, modifier: Modifier = Modifier) {
         when {
             after == null -> Unit
             before == null -> Image(after, t.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = SplitAlignment)
-            t.samePose -> SplitSlider(
+            else -> SplitSlider(
                 remember(before) { BitmapPainter(before) },
                 remember(after) { BitmapPainter(after) },
                 split = rememberSaveable(t.id) { mutableFloatStateOf(0.5f) },
@@ -383,17 +384,43 @@ fun StylePreview(t: StyleTemplate, modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxSize(),
                 handleAt = 0.54f, // between the mouth and "Add your photo"
             )
-            else -> SideBySide(before, after, "A photo, and the same photo in ${t.name}")
         }
     }
 }
 
-/** The two pictures next to each other, each whole: for a style that changes the pose or the scene. */
+/**
+ * The photo the style's cover was made from, small, to lay over a corner of the cover. Draws nothing until
+ * it has loaded, or if the style has no before photo.
+ */
 @Composable
-private fun SideBySide(before: ImageBitmap, after: ImageBitmap, description: String) {
-    Row(Modifier.fillMaxSize()) {
-        Image(before, null, Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Crop, alignment = SplitAlignment)
-        Box(Modifier.width(3.dp).fillMaxHeight().background(RColors.Brand))
-        Image(after, description, Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Crop, alignment = SplitAlignment)
+fun BeforeInset(t: StyleTemplate, width: Dp, modifier: Modifier = Modifier) {
+    val url = t.beforeUrl ?: return
+    var image by remember(url) { mutableStateOf(Covers.cachedSmall(url)) }
+    LaunchedEffect(url) { if (image == null) image = Covers.loadSmall(url) }
+    val photo = image ?: return
+    val corner = width * 0.18f
+    Box(
+        modifier
+            .size(width, width * 1.25f)
+            .background(RColors.Background, RoundedCornerShape(corner))
+            .padding(3.dp)
+            .clip(RoundedCornerShape(corner - 3.dp))
+            .clearAndSetSemantics {}, // the screen already names the style
+    ) {
+        Image(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = SplitAlignment)
+        Text(
+            "Before",
+            fontSize = 12.sp,
+            lineHeight = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(4.dp)
+                .background(RColors.Scrim, RoundedCornerShape(50))
+                .padding(horizontal = 5.dp, vertical = 2.dp),
+        )
     }
 }

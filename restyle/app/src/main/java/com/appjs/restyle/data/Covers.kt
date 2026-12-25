@@ -37,12 +37,21 @@ object Covers {
     fun cached(url: String): ImageBitmap? = cache.get(url)
 
     /** The picture at [url], or null if it can't be loaded now (the card keeps its colour instead). */
-    suspend fun load(url: String): ImageBitmap? {
-        cache.get(url)?.let { return it }
-        val image = bytes(url)?.let { withContext(Dispatchers.Default) { decode(it) } } ?: return null
-        cache.put(url, image)
+    suspend fun load(url: String): ImageBitmap? = load(url, key = url, MAX_WIDTH)
+
+    /** [cached] and [load] for a picture shown small, which takes a fraction of the memory. */
+    fun cachedSmall(url: String): ImageBitmap? = cache.get(smallKey(url))
+
+    suspend fun loadSmall(url: String): ImageBitmap? = load(url, smallKey(url), SMALL_WIDTH)
+
+    private suspend fun load(url: String, key: String, maxWidth: Int): ImageBitmap? {
+        cache.get(key)?.let { return it }
+        val image = bytes(url)?.let { withContext(Dispatchers.Default) { decode(it, maxWidth) } } ?: return null
+        cache.put(key, image)
         return image
     }
+
+    private fun smallKey(url: String) = "$url#small"
 
     /** Bring every picture in [urls] onto the phone, so that opening a style doesn't wait for the network. */
     suspend fun prefetch(urls: List<String>) {
@@ -86,12 +95,12 @@ object Covers {
         }
     }
 
-    private fun decode(data: ByteArray): ImageBitmap? {
+    private fun decode(data: ByteArray, maxWidth: Int): ImageBitmap? {
         val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(data, 0, data.size, size)
         val opts = BitmapFactory.Options().apply {
             inSampleSize = 1
-            while (size.outWidth / inSampleSize > MAX_WIDTH) inSampleSize *= 2
+            while (size.outWidth / inSampleSize > maxWidth) inSampleSize *= 2
         }
         return BitmapFactory.decodeByteArray(data, 0, data.size, opts)?.asImageBitmap()
     }
@@ -102,4 +111,7 @@ object Covers {
 
     /** About a phone's width: the picture fills it when a style is opened. */
     private const val MAX_WIDTH = 1080
+
+    /** Enough for a [loadSmall] picture about 100 dp wide. */
+    private const val SMALL_WIDTH = 400
 }

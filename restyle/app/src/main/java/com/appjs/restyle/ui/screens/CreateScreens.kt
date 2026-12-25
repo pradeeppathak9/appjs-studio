@@ -15,6 +15,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -77,8 +78,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.appjs.restyle.AppViewModel
 import com.appjs.restyle.data.OutputRatio
@@ -86,8 +89,10 @@ import com.appjs.restyle.data.PhotoSlot
 import com.appjs.restyle.data.ShareApp
 import com.appjs.restyle.data.ShareApps
 import com.appjs.restyle.data.StyleOption
+import com.appjs.restyle.data.StyleTemplate
 import com.appjs.restyle.data.Templates
 import com.appjs.restyle.data.creditsLabel
+import com.appjs.restyle.ui.components.BeforeInset
 import com.appjs.restyle.ui.components.PhotoShade
 import com.appjs.restyle.ui.components.PrimaryButton
 import com.appjs.restyle.ui.components.RoundButton
@@ -145,22 +150,24 @@ fun UploadScreen(
                 val photo = if (single) vm.photo(0) else null
                 if (!single) {
                     Box(Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)).background(t.color)) {
-                        StylePreview(t, Modifier.fillMaxSize())
-                        PhotoSlots(
-                            t.slots,
-                            vm::photo,
-                            onTap = { if (!vm.generating) choosing = it },
-                            Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(PhotoShade).padding(top = 64.dp, bottom = 20.dp),
-                        )
+                        PreviewWithPicker(t, roomFrom = 470.dp) {
+                            PhotoSlots(
+                                t.slots,
+                                vm::photo,
+                                onTap = { if (!vm.generating) choosing = it },
+                                Modifier.fillMaxWidth().background(PhotoShade).padding(top = 64.dp, bottom = 20.dp),
+                            )
+                        }
                     }
                 } else if (photo == null && t.coverUrl != null) {
                     Box(Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))) {
-                        StylePreview(t, Modifier.fillMaxSize())
-                        AddPhoto(
-                            openCamera,
-                            openGallery,
-                            Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(PhotoShade).padding(top = 64.dp, start = 20.dp, end = 20.dp, bottom = 20.dp),
-                        )
+                        PreviewWithPicker(t, roomFrom = 410.dp) {
+                            AddPhoto(
+                                openCamera,
+                                openGallery,
+                                Modifier.fillMaxWidth().background(PhotoShade).padding(top = 64.dp, start = 20.dp, end = 20.dp, bottom = 20.dp),
+                            )
+                        }
                     }
                 } else if (photo == null) {
                     AddPhoto(
@@ -266,6 +273,26 @@ fun UploadScreen(
             )
         }
         if (vm.generating) GeneratingOverlay(t.name)
+    }
+}
+
+/**
+ * The style's preview with [picker], the place to add photos, along the bottom. A style whose two pictures
+ * don't line up has its before photo small over the cover: above the picker on the left, or, when the
+ * preview is lower than [roomFrom] (a style with options, a short phone), at the top across from Back.
+ */
+@Composable
+private fun PreviewWithPicker(t: StyleTemplate, roomFrom: Dp, picker: @Composable () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val roomy = maxHeight >= roomFrom
+        StylePreview(t, Modifier.fillMaxSize())
+        Column(Modifier.align(Alignment.BottomCenter), verticalArrangement = Arrangement.spacedBy((-48).dp)) {
+            if (!t.samePose && roomy) BeforeInset(t, 104.dp, Modifier.zIndex(1f).padding(start = 20.dp))
+            picker()
+        }
+        if (!t.samePose && !roomy) {
+            BeforeInset(t, 72.dp, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp))
+        }
     }
 }
 
