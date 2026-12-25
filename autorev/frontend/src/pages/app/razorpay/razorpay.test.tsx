@@ -44,6 +44,7 @@ test("Razorpay-only apps land on subscriptions; with no count, Next follows a fu
   expect(screen.getByRole("button", { name: /Next/ })).toBeDisabled();
   expect(calls(fetch, "/razorpay-subscriptions").map((u) => u.searchParams.get("offset"))).toContain("50");
 
+  expect(screen.queryByText("Jane Doe")).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "rsub_1" }));
   const drawer = await screen.findByRole("dialog");
   expect(await within(drawer).findByText("pay_1")).toBeInTheDocument();

@@ -33,7 +33,6 @@ function RazorpaySubscriptionDrawer({
           <Fields
             items={[
               ["Subscription ID", <Mono value={sub.id} />],
-              ["Name", sub.name],
               ["Email", sub.email],
               ["Phone number", <Mono value={sub.phone_number} />],
               ["Amount", rupeesExact(sub.amount)],
@@ -139,12 +138,11 @@ export function RazorpaySubscriptionsPage() {
         </Paper>
       ) : (
         <Box style={{ opacity: list.isPlaceholderData ? 0.6 : 1, transition: "opacity 120ms" }}>
-          <TableCard minWidth={1450}>
+          <TableCard minWidth={1350}>
             <Table.Thead>
               <Table.Tr>
                 <Th>Subscription ID</Th>
                 <Th>Customer ID</Th>
-                <Th>Name</Th>
                 <Th>Phone</Th>
                 <Th>Email</Th>
                 <Th>Amount</Th>
@@ -166,7 +164,6 @@ export function RazorpaySubscriptionsPage() {
                   <Table.Td>
                     <Mono value={r.razorpay_customer_id} />
                   </Table.Td>
-                  <Table.Td>{r.name}</Table.Td>
                   <Table.Td>
                     <Mono value={r.phone_number} />
                   </Table.Td>
