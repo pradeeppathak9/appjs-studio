@@ -1,7 +1,7 @@
 # Play listing for Rangpix (`com.appjs.restyle`)
 
 Until 0.1.6 the app was called Restyle AI. Google rejected 0.1.7 on 2026-12-25 under its Impersonation policy (the name, the full
-description and the feature graphic "mimic an existing brand"), so don't bring that name back into the listing.
+description and the feature graphic "mimic an existing brand"), so don't bring that name back into the listing, and keep other companies' names out of it.
 
 ## App name (30 characters at most)
 
@@ -13,7 +13,7 @@ Turn your photo into a film poster, painting, toy or festive portrait with AI.
 
 ## Full description
 
-Rangpix turns your everyday photos into eye-catching, styled images in seconds. Pick a look, add a photo from your gallery or camera, and let AI redraw it. Save the result to your phone or share it straight to WhatsApp, Instagram and other apps.
+Rangpix turns your everyday photos into eye-catching, styled images in seconds. Pick a look, add a photo from your gallery or camera, and let AI redraw it. Save the result to your phone or share it straight to your favourite apps.
 
 How it works
 • Choose a look from the collection: illustrated, painted, cinematic, festive and more, with new ones added regularly.
@@ -42,4 +42,4 @@ Rangpix is made by APPJS Technologies Private Limited.
 
 ## What's new in 0.1.8
 
-New name: Rangpix. Drag to compare before and after. Share your pictures straight to WhatsApp, Instagram and Snapchat. Top up coins any time, and pay by UPI or QR code. A smoother start and fixes.
+New name: Rangpix. Drag to compare before and after. Share your pictures in one tap. Top up coins any time, and pay by UPI or QR code. A smoother start and fixes.
