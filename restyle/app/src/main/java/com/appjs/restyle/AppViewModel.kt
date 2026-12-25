@@ -203,7 +203,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     val template: StyleTemplate get() = Templates.byId(templateId) ?: Templates.trending
     var ratio by mutableStateOf(OutputRatio.Portrait)
-    /** The photos picked, by slot position; kept when the style changes. */
+    /** The photos picked, by slot position (see [selectTemplate] for what a change of style keeps). */
     private val photos = mutableStateMapOf<Int, Bitmap>()
     /** Option values the person changed, by "style/option". */
     private val optionValues = mutableStateMapOf<String, String>()
@@ -520,7 +520,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- creating ------------------------------------------------------------------------------
 
-    fun selectTemplate(id: String) { templateId = id }
+    fun selectTemplate(id: String) {
+        val old = template
+        templateId = id
+        val new = template
+        if (new.id == old.id) return
+        // the main photo moves to the new style; another only to a slot of the same name, so nobody's photo
+        // is sent somewhere it wasn't picked for
+        val kept = new.slots.indices.mapNotNull { i ->
+            val from = if (i == new.mainSlot) old.mainSlot else old.slots.indexOfFirst { it.name == new.slots[i].name }
+            photos[from].takeIf { i == new.mainSlot || from != old.mainSlot }?.let { i to it }
+        }
+        photos.clear()
+        photos.putAll(kept)
+    }
 
     fun photo(slot: Int): Bitmap? = photos[slot]
 
@@ -604,9 +617,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** "Try another style" from the result screen: reuse the original photo. */
     fun restyleCurrent(templateId: String? = null) {
         val c = current ?: return
-        templateId?.let { this.templateId = it }
-        ratio = c.ratio
         if (c.id != photosFor) photos.clear() // the others were for another creation
+        selectTemplate(templateId ?: c.templateId)
+        ratio = c.ratio
         currentOriginal?.let { photos[template.mainSlot] = it }
     }
 

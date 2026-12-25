@@ -206,10 +206,11 @@ fun UploadScreen(
             }
 
             // ---- style, its options and size: scrolls when there's a lot, so the picture and the button stay in view
+            val share = if (t.options.isEmpty()) 0.42f else 0.5f // room for about two options before it scrolls
             Column(
                 Modifier
                     .widthIn(max = 600.dp)
-                    .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.42f).dp)
+                    .heightIn(max = (LocalConfiguration.current.screenHeightDp * share).dp)
                     .verticalScroll(rememberScrollState())
                     .padding(top = 20.dp, bottom = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -306,7 +307,7 @@ private fun PhotoSlots(slots: List<PhotoSlot>, photo: (Int) -> Bitmap?, onTap: (
                         .width(108.dp)
                         .clip(shape)
                         .clickable(role = Role.Button) { onTap(i) }
-                        .semantics(mergeDescendants = true) { contentDescription = if (picture == null) "Add photo" else "Change photo" },
+                        .semantics(mergeDescendants = true) { contentDescription = "$label, ${if (picture == null) "add photo" else "change photo"}" },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
