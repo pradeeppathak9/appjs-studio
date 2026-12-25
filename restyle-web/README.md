@@ -33,7 +33,8 @@ docker run -p 8081:80 -e APP_KEY=cak_... -e STUDIO_API=http://api:8000 --network
 - nginx forwards only `/v1/app` and `/v1/app/*` to `STUDIO_API` (the console and admin API are not
   reachable through this site) and keeps the browser's `Host`, which Studio checks on writes made
   before sign-in.
-- In production it runs next to Studio: [`../studio/deploy`](../studio/deploy) (`RESTYLE_DOMAIN`).
+- Not deployed: retired on 2026-12-25. `RESTYLE_DOMAIN` redirects to the Android app's Play Store listing
+  (`../infra/caddy/Caddyfile`).
 
 ## Layout
 

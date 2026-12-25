@@ -24,8 +24,9 @@
 	}
 }
 
+# Restyle AI is Android only: its web app is retired, so old links go to the Play Store listing.
 {$RESTYLE_DOMAIN} {
-	reverse_proxy restyle-web:80
+	redir https://play.google.com/store/apps/details?id=com.appjs.restyle 302
 }
 
 {$AUTOREV_DOMAIN} {

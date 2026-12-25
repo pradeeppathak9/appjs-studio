@@ -10,7 +10,7 @@ in that folder: read it before changing the service.
 - `restyle/`: Restyle, the Android app on Studio. Gradle (`./gradlew assembleDebug`, JDK from Android
   Studio); `local.properties` (gitignored) holds its Studio app key and Google client id. It follows
   `studio/docs/APPS_API.md`: change Studio's API first, then the app.
-- `restyle-web/`: the Restyle web app (React + Vite, `npm run dev` on :5180 proxies /v1 to Studio on
+- `restyle-web/`: the Restyle web app, not deployed since 2026-12-25 (React + Vite, `npm run dev` on :5180 proxies /v1 to Studio on
   :8010; key in `.env.local`). Same API contract as the Android app; its Docker image's nginx only
   forwards `/v1/app/*`.
 - `autorev/`: autorev payments. Deployed with `fab deploy` (skip with `--no-with-autorev`; stop with
