@@ -134,6 +134,8 @@ def public_of(view: TemplateView, url_base: str) -> TemplatePublic:
         has_reference_images=bool(v.reference_uploads),
         cover_url=cover_url(view, url_base),
         before_url=before_url(view, url_base),
+        category=v.category,
+        tags=v.tags,
         credit_cost=t.credit_cost,
         requires=required_features(v.media_type, v.inputs),
     )
@@ -156,6 +158,8 @@ def version_of(v, user) -> TemplateVersionOut:
         reference_uploads=v.reference_uploads,
         cover_upload=v.cover_upload,
         before_upload=v.before_upload,
+        category=v.category,
+        tags=v.tags,
         note=v.note,
         created_by=UserRef(id=user.id, name=user.name),
         created_at=v.created_at,

@@ -274,6 +274,8 @@ deleted templates are never returned.
       "has_reference_images": false,
       "cover_url": "/v1/app/templates/ghibli-gemini/cover?v=3",
       "before_url": "/v1/app/templates/ghibli-gemini/before?v=3",
+      "category": "Anime",
+      "tags": ["before-after-split"],
       "credit_cost": 2,
       "requires": []
     }
@@ -285,8 +287,10 @@ How to build the screen from it:
 - One card per template: `title`, `description`, cover image from `cover_url` (send the same headers;
   it changes when the template changes, so it is safe to cache by URL), or a placeholder when `null`.
 - `before_url`: the photo the cover was made from, for a before/after split. The style may have changed the
-  pose or the scene, so the two do not always line up. It can be
+  pose or the scene, so the two line up only when `tags` has `before-after-split`. It can be
   `null`: show the cover alone then. Load it the same way as `cover_url`.
+- `category`: the group to list it under (`""` when none is set).
+- `tags`: how to show the template (see "Tags" below).
 - `inputs`: one image picker per entry; `label` is the text to show; `name` is the form field name.
 - `variables`: a text field per entry (max `max_length`), or a dropdown when `choices` is set;
   prefill with `default`. Users may leave them unchanged.
@@ -310,8 +314,22 @@ result**. Each other thing a template needs has a feature name, listed in its `r
 - Templates that need a feature the app didn't send are left out of the list. Fetching or running one
   anyway is 409 `app_update_required` with `details: [{"requires": ["video_output"]}]`; nothing is charged.
 - An optional extra slot needs no feature: an app that ignores it still works.
-- No Restyle AI app plays video yet, so none sends `video_output` and video templates stay hidden in all of them.
+- Restyle AI for Android sends `inputs` since 0.1.7. No Restyle AI app plays video yet, so none sends `video_output` and video templates stay hidden in all of them.
 - Send a feature only once the app really supports it. Unknown names are ignored.
+
+### Tags
+
+`tags` are hints an editor sets on a template in the console. An app acts on the ones it knows and **ignores the
+rest**, so a template always works without them:
+
+| Tag | What the app does | An app that doesn't know it |
+|---|---|---|
+| `before-after-split` | shows `before_url` and `cover_url` as one picture with a line to drag between them (they have the same pose and framing) | shows the two side by side, or the cover alone |
+| `new` | puts a "New" badge on its tile | nothing |
+
+A tag never says what a template needs in order to run, such as a second photo or a video player: that is
+worked out from its inputs and output and listed in `requires` (above), so the two can't disagree. For two
+photos, name the slots with their labels ("Him", "Her"): the app draws one picker per entry of `inputs`.
 
 ### Run a template — `POST /v1/app/templates/{slug}/generations`
 

@@ -474,6 +474,8 @@ function EditorForm({
     has_reference_images: v.reference_uploads.length > 0,
     cover_url: v.cover_upload ? `/v1/apps/${app.id}/uploads/${v.cover_upload}` : null,
     before_url: v.cover_upload && v.before_upload ? `/v1/apps/${app.id}/uploads/${v.before_upload}` : null,
+    category: v.category,
+    tags: v.tags,
     credit_cost: Number(v.credit_cost) || 0,
     requires: [], // the server works it out on save
   };
@@ -553,6 +555,12 @@ function EditorForm({
                   />
                 </Group>
                 <Textarea label="Description" autosize minRows={2} {...form.getInputProps("description")} />
+                <TextInput
+                  label="Category"
+                  description="The group apps list it under, such as Retro or Wedding. Spell it the same on each template."
+                  maxLength={40}
+                  {...form.getInputProps("category")}
+                />
                 <NumberInput
                   label="Credits per run"
                   description="What a signed-in app user pays each time they run it (refunded if the job fails). 0 = free."
@@ -656,6 +664,13 @@ function EditorForm({
               <Stack gap="lg">
                 <PicturePicker form={form} field="cover_upload" />
                 <PicturePicker form={form} field="before_upload" />
+                <TagsInput
+                  label="Tags"
+                  description="How apps show this template. before-after-split: the cover and before photo have the same pose and framing, so apps show one picture with a line to drag. new: a New badge. Apps ignore tags they don't know."
+                  placeholder="Enter to add"
+                  data={["before-after-split", "new"]}
+                  {...form.getInputProps("tags")}
+                />
                 <ReferenceImages form={form} />
               </Stack>
             </Section>

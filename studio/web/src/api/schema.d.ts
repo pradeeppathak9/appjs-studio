@@ -3862,6 +3862,13 @@ export interface components {
             cover_upload?: string | null;
             /** Before Upload */
             before_upload?: string | null;
+            /**
+             * Category
+             * @default
+             */
+            category: string;
+            /** Tags */
+            tags?: string[];
             /** Note */
             note?: string | null;
             /** Slug */
@@ -3978,6 +3985,16 @@ export interface components {
              */
             before_url?: string | null;
             /**
+             * Category
+             * @description the group to list it under; empty when none is set
+             */
+            category: string;
+            /**
+             * Tags
+             * @description how to show it, such as `before-after-split`; ignore unknown ones
+             */
+            tags: string[];
+            /**
              * Credit Cost
              * @description credits a signed-in user pays per run
              */
@@ -4037,6 +4054,13 @@ export interface components {
             cover_upload?: string | null;
             /** Before Upload */
             before_upload?: string | null;
+            /**
+             * Category
+             * @default
+             */
+            category: string;
+            /** Tags */
+            tags?: string[];
             /** Note */
             note?: string | null;
             /** Base Version */
@@ -4075,6 +4099,10 @@ export interface components {
             cover_upload?: string | null;
             /** Before Upload */
             before_upload?: string | null;
+            /** Category */
+            category: string;
+            /** Tags */
+            tags: string[];
             /** Note */
             note: string | null;
             created_by: components["schemas"]["UserRef"];
