@@ -97,7 +97,14 @@ scheduled in `workers/phone_worker.py`) do it for every enabled app with keys:
   `HALTED`.
 - **`razorpay-reconcile`** (hourly, :40): charges unsettled after 6h are looked
   up at Razorpay (`GET /payments/{id}`) and settled; a charge order the worker
-  created but never charged (it died in between) is failed after 1h.
+  created but never charged (it died in between) is failed after 1h. The same
+  run looks up first payments that were never recorded (`GET /orders/{id}/payments`,
+  subscriptions from the last 90 days).
+
+**The first payment** (a trial's price, else the first period's) is taken by the authorisation
+order, not by collection. Once captured it is kept on the subscription (`first_payment_amount`,
+`first_payment_id`, `first_paid_at`), never as a `RazorpayTransaction`: settling one of those moves
+`next_payment_date`. `total_payments` counts renewals only. The console lists both together.
 
 `POST /notify-redemption` and `/execute-redemption` answer `410 Gone`.
 

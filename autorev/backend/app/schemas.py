@@ -1,5 +1,6 @@
 import re
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
@@ -274,6 +275,9 @@ class RazorpaySubscriptionResponse(BaseModel):
     next_payment_date: int | None
     last_payment_status: str | None
     total_payments: int
+    first_payment_amount: int | None   # what the authorisation payment collected
+    first_payment_id: str | None
+    first_paid_at: datetime | None
     trail_days: int
     expire_at: int | None
     created_at: datetime
@@ -284,6 +288,8 @@ class RazorpaySubscriptionResponse(BaseModel):
 class RazorpayTransactionResponse(BaseModel):
     id: str
     subscription_id: str
+    # TRIAL / FIRST: the authorisation payment, with and without a trial
+    kind: Literal["TRIAL", "FIRST", "RENEWAL"]
     amount: int
     state: str
     razorpay_order_id: str | None

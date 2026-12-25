@@ -8,7 +8,7 @@ import { Fields, Mono, PageTitle, Pager, SearchBox, StateBadge, StatePills, Tabl
 import { EmptyState, ListSkeleton } from "../../../components/ui";
 import { useAppContext } from "../../../lib/appContext";
 import { fmtDate, fmtDateTime, rupeesExact } from "../../../lib/format";
-import { RAZORPAY_SUBSCRIPTION_STATES } from "../../../lib/states";
+import { RAZORPAY_PAYMENT_KINDS, RAZORPAY_SUBSCRIPTION_STATES } from "../../../lib/states";
 
 function RazorpaySubscriptionDrawer({
   appId,
@@ -33,10 +33,13 @@ function RazorpaySubscriptionDrawer({
           <Fields
             items={[
               ["Subscription ID", <Mono value={sub.id} />],
-              ["Name", sub.name],
               ["Email", sub.email],
               ["Phone number", <Mono value={sub.phone_number} />],
               ["Amount", rupeesExact(sub.amount)],
+              [
+                sub.trail_days > 0 ? "Trial payment" : "First payment",
+                sub.first_payment_amount != null ? `${rupeesExact(sub.first_payment_amount)}, paid ${fmtDateTime(sub.first_paid_at)}` : null,
+              ],
               ["Max amount", sub.max_amount ? rupeesExact(sub.max_amount) : null],
               ["Amount type", sub.amount_type],
               ["Frequency", sub.frequency],
@@ -46,7 +49,7 @@ function RazorpaySubscriptionDrawer({
               ["Razorpay token ID", <Mono value={sub.razorpay_token_id} />],
               ["Next payment", fmtDate(sub.next_payment_date)],
               ["Last payment status", sub.last_payment_status],
-              ["Total payments", sub.total_payments],
+              ["Renewals paid", sub.total_payments],
             ]}
           />
           <Divider />
@@ -65,10 +68,11 @@ function RazorpaySubscriptionDrawer({
                 No payments yet.
               </Text>
             ) : (
-              <TableCard minWidth={760}>
+              <TableCard minWidth={840}>
                 <Table.Thead>
                   <Table.Tr>
                     <Th>ID</Th>
+                    <Th>Type</Th>
                     <Th>Amount</Th>
                     <Th>State</Th>
                     <Th>Razorpay order ID</Th>
@@ -82,6 +86,7 @@ function RazorpaySubscriptionDrawer({
                       <Table.Td>
                         <Mono value={tx.id} />
                       </Table.Td>
+                      <Table.Td>{RAZORPAY_PAYMENT_KINDS[tx.kind]}</Table.Td>
                       <Table.Td className="tabular">{rupeesExact(tx.amount)}</Table.Td>
                       <Table.Td>
                         <StateBadge state={tx.state} />
@@ -133,19 +138,20 @@ export function RazorpaySubscriptionsPage() {
         </Paper>
       ) : (
         <Box style={{ opacity: list.isPlaceholderData ? 0.6 : 1, transition: "opacity 120ms" }}>
-          <TableCard minWidth={1200}>
+          <TableCard minWidth={1350}>
             <Table.Thead>
               <Table.Tr>
                 <Th>Subscription ID</Th>
                 <Th>Customer ID</Th>
-                <Th>Name</Th>
                 <Th>Phone</Th>
+                <Th>Email</Th>
                 <Th>Amount</Th>
+                <Th>First payment</Th>
                 <Th>Method</Th>
                 <Th>Frequency</Th>
                 <Th>State</Th>
                 <Th>Next payment</Th>
-                <Th>Total paid</Th>
+                <Th>Renewals paid</Th>
                 <Th>Created</Th>
               </Table.Tr>
             </Table.Thead>
@@ -158,11 +164,12 @@ export function RazorpaySubscriptionsPage() {
                   <Table.Td>
                     <Mono value={r.razorpay_customer_id} />
                   </Table.Td>
-                  <Table.Td>{r.name}</Table.Td>
                   <Table.Td>
                     <Mono value={r.phone_number} />
                   </Table.Td>
+                  <Table.Td>{r.email ?? "—"}</Table.Td>
                   <Table.Td className="tabular">{rupeesExact(r.amount)}</Table.Td>
+                  <Table.Td className="tabular">{r.first_payment_amount != null ? rupeesExact(r.first_payment_amount) : "—"}</Table.Td>
                   <Table.Td>{r.method}</Table.Td>
                   <Table.Td>{r.frequency}</Table.Td>
                   <Table.Td>

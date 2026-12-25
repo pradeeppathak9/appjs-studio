@@ -583,6 +583,8 @@ async def razorpay_webhook(
                 RazorpaySubscription.app_id.in_(account_apps),
                 RazorpaySubscription.razorpay_order_id == order_id,
             ).first()
+            if sub:
+                billing.record_first_payment(sub, payment)
             if sub and sub.state in ("INITIATED", "AUTHORIZATION_PENDING"):
                 token_id = payment.get("token_id")
                 if not token_id:

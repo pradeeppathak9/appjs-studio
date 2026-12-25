@@ -814,6 +814,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/{app_id}/razorpay/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Payment
+         * @description Start a one-time payment: a Razorpay order the payer pays once in Checkout. No mandate.
+         */
+        post: operations["create_payment_api_v1__app_id__razorpay_payments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{app_id}/razorpay/payments/{payment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Payment Status
+         * @description A one-time payment's state; while PENDING, Razorpay is asked first.
+         */
+        get: operations["payment_status_api_v1__app_id__razorpay_payments__payment_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/{app_id}/razorpay/{phone_number}/subscriptions": {
         parameters: {
             query?: never;
@@ -936,8 +976,14 @@ export interface paths {
         put?: never;
         /**
          * Razorpay Webhook
-         * @description Razorpay's events for this app. Every branch is idempotent: Razorpay
-         *     redelivers, and an event that changes nothing is acknowledged all the same.
+         * @description Razorpay's events for this app's Razorpay account. Every branch is idempotent:
+         *     Razorpay redelivers, and an event that changes nothing is acknowledged all the same.
+         *
+         *     Razorpay webhooks belong to the account, not to an app, so one registered webhook (any
+         *     one app's URL) serves every app using the same key id: events are matched against all
+         *     of those apps' subscriptions, by the order or token they name, and each change is
+         *     announced to the app that owns the subscription. Registering several apps' URLs on one
+         *     account still works; the second delivery of an event changes nothing.
          */
         post: operations["razorpay_webhook_api_v1__app_id__razorpay_webhook_post"];
         delete?: never;
@@ -1406,6 +1452,26 @@ export interface components {
             /** Password */
             password: string;
         };
+        /** RazorpayPaymentPayload */
+        RazorpayPaymentPayload: {
+            /** Name */
+            name: string;
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /** Phone Number */
+            phone_number: string;
+            /** External Ref */
+            external_ref?: string | null;
+            /** Notes */
+            notes?: {
+                [key: string]: string;
+            } | null;
+            /** Amount */
+            amount: number;
+        };
         /** RazorpaySetupPayload */
         RazorpaySetupPayload: {
             /** Name */
@@ -1417,6 +1483,12 @@ export interface components {
             email: string;
             /** Phone Number */
             phone_number: string;
+            /** External Ref */
+            external_ref?: string | null;
+            /** Notes */
+            notes?: {
+                [key: string]: string;
+            } | null;
             /** Amount */
             amount?: number | null;
             /** Max Amount */
@@ -1442,12 +1514,6 @@ export interface components {
             first_amount?: number | null;
             /** Trial Days */
             trial_days?: number | null;
-            /** External Ref */
-            external_ref?: string | null;
-            /** Notes */
-            notes?: {
-                [key: string]: string;
-            } | null;
         };
         /** RazorpaySubscriptionResponse */
         RazorpaySubscriptionResponse: {
@@ -1485,6 +1551,12 @@ export interface components {
             last_payment_status: string | null;
             /** Total Payments */
             total_payments: number;
+            /** First Payment Amount */
+            first_payment_amount: number | null;
+            /** First Payment Id */
+            first_payment_id: string | null;
+            /** First Paid At */
+            first_paid_at: string | null;
             /** Trail Days */
             trail_days: number;
             /** Expire At */
@@ -1501,6 +1573,11 @@ export interface components {
             id: string;
             /** Subscription Id */
             subscription_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "TRIAL" | "FIRST" | "RENEWAL";
             /** Amount */
             amount: number;
             /** State */
@@ -3396,6 +3473,77 @@ export interface operations {
             };
             path: {
                 subscription_id: string;
+                app_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_payment_api_v1__app_id__razorpay_payments_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                app_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RazorpayPaymentPayload"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    payment_status_api_v1__app_id__razorpay_payments__payment_id__get: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                payment_id: string;
                 app_id: string;
             };
             cookie?: never;

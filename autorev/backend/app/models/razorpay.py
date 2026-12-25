@@ -48,6 +48,12 @@ class RazorpaySubscription(Base):
     last_payment_status = Column(String, nullable=True)
     total_payments = Column(Integer, default=0)
 
+    # The authorisation payment (a trial's price, else the first period's), once captured.
+    # Not a RazorpayTransaction: those are renewals, and settling one moves next_payment_date.
+    first_payment_amount = Column(Integer, nullable=True)   # in paise
+    first_payment_id = Column(String, nullable=True)
+    first_paid_at = Column(DateTime(timezone=True), nullable=True)
+
     trail_days = Column(Integer, default=0)
     expire_at = Column(BigInteger, nullable=True)            # epoch ms
 

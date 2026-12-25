@@ -3,7 +3,7 @@ from datetime import date, datetime, timedelta, timezone
 IST = timezone(timedelta(hours=5, minutes=30))
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import func
+from sqlalchemy import case, func, literal, select, union_all
 from sqlalchemy.orm import Session
 
 import logging
@@ -594,6 +594,43 @@ def get_razorpay_subscription(
 
 # ── Razorpay Transactions ────────────────────────────────────────────────────────
 
+def _razorpay_payments(db: Session, app_id: str, *, state=None, subscription_id=None, limit=None, offset=0):
+    """Everything an app's subscriptions paid, newest first: the renewals, and each
+    subscription's first payment, which is kept on the subscription and always collected."""
+    renewals = (
+        select(
+            RazorpayTransaction.id,
+            RazorpayTransaction.subscription_id,
+            literal("RENEWAL").label("kind"),
+            RazorpayTransaction.amount,
+            RazorpayTransaction.state,
+            RazorpayTransaction.razorpay_order_id,
+            RazorpayTransaction.razorpay_payment_id,
+            RazorpayTransaction.created_at,
+        )
+        .join(RazorpaySubscription, RazorpaySubscription.id == RazorpayTransaction.subscription_id)
+        .where(RazorpaySubscription.app_id == app_id)
+    )
+    first = select(
+        RazorpaySubscription.first_payment_id.label("id"),
+        RazorpaySubscription.id.label("subscription_id"),
+        case((RazorpaySubscription.trail_days > 0, "TRIAL"), else_="FIRST").label("kind"),
+        RazorpaySubscription.first_payment_amount.label("amount"),
+        literal("SUCCESS").label("state"),
+        RazorpaySubscription.razorpay_order_id,
+        RazorpaySubscription.first_payment_id.label("razorpay_payment_id"),
+        RazorpaySubscription.first_paid_at.label("created_at"),
+    ).where(RazorpaySubscription.app_id == app_id, RazorpaySubscription.first_payment_id.isnot(None))
+    both = union_all(renewals, first).subquery()
+    q = select(both)
+    if state:
+        q = q.where(both.c.state == state)
+    if subscription_id:
+        q = q.where(both.c.subscription_id == subscription_id)
+    q = q.order_by(both.c.created_at.desc(), both.c.id).offset(offset).limit(limit)
+    return [dict(row) for row in db.execute(q).mappings()]
+
+
 @router.get("/razorpay-transactions", response_model=list[RazorpayTransactionResponse])
 def list_razorpay_transactions(
     app_id: str,
@@ -605,17 +642,8 @@ def list_razorpay_transactions(
     current_user: User = Depends(get_current_user),
 ):
     _get_app(app_id, current_user, db)
-    q = (
-        db.query(RazorpayTransaction)
-        .join(RazorpaySubscription)
-        .filter(RazorpaySubscription.app_id == app_id)
-    )
-    if state:
-        q = q.filter(RazorpayTransaction.state == state)
-    if subscription_id:
-        q = q.filter(RazorpayTransaction.subscription_id == subscription_id)
-    return (
-        q.order_by(RazorpayTransaction.created_at.desc()).offset(offset).limit(limit).all()
+    return _razorpay_payments(
+        db, app_id, state=state, subscription_id=subscription_id, limit=limit, offset=offset
     )
 
 
@@ -630,9 +658,4 @@ def list_razorpay_subscription_transactions(
     current_user: User = Depends(get_current_user),
 ):
     _get_app(app_id, current_user, db)
-    return (
-        db.query(RazorpayTransaction)
-        .filter(RazorpayTransaction.subscription_id == subscription_id)
-        .order_by(RazorpayTransaction.created_at.desc())
-        .all()
-    )
+    return _razorpay_payments(db, app_id, subscription_id=subscription_id)
