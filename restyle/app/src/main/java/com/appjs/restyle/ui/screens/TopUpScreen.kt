@@ -66,15 +66,15 @@ fun TopUpScreen(
     val credits = chosen?.takeIf { offer != null && it in offer.amounts } ?: offer?.step
     var pickingUpiApp by rememberSaveable { mutableStateOf(false) }
 
-    fun pay(app: UpiApp?) {
+    fun pay(app: UpiApp?, qrTerms: String? = null) {
+        pickingUpiApp = false
         val activity = context.findActivity() ?: return
-        if (credits != null) vm.topUp(activity, credits, app, onBought)
+        if (credits != null) vm.topUp(activity, credits, app, qrTerms, onBought)
     }
-    // With no UPI app on the phone, Razorpay's own checkout offers the other ways to pay
     fun pickUpiApp() {
         vm.clearNotice()
         vm.checkUpi()
-        if (vm.upiApps.isEmpty()) pay(null) else pickingUpiApp = true
+        pickingUpiApp = true
     }
     val suggestNumber = rememberNumberHint { number ->
         vm.onPayerPhoneChange(number)
@@ -181,17 +181,19 @@ fun TopUpScreen(
     }
 
     if (pickingUpiApp && offer != null && credits != null) {
+        val terms = "${creditsLabel(credits)}, one-time payment."
         UpiPicker(
             apps = vm.upiApps,
             amount = offer.price(credits),
-            terms = "${creditsLabel(credits)}, one-time payment.",
-            onPay = { app ->
-                pickingUpiApp = false
-                pay(app)
-            },
+            terms = terms,
+            onPay = { pay(it) },
+            onQr = { pay(null, qrTerms = terms) },
             onDismiss = { pickingUpiApp = false },
+            // Razorpay's own checkout
+            onOther = { pay(null) },
         )
     }
+    QrSheet(vm)
 }
 
 /** How many coins to buy: one [TopUpOffer.step] more or less with each tap. */

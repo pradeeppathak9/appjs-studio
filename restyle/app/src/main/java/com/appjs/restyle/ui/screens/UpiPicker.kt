@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
@@ -39,17 +40,27 @@ import com.appjs.restyle.data.UpiApp
 import com.appjs.restyle.data.UpiApps
 import com.appjs.restyle.ui.components.Pill
 import com.appjs.restyle.ui.components.PrimaryButton
+import com.appjs.restyle.ui.components.SecondaryButton
 import com.appjs.restyle.ui.theme.RColors
 import com.google.android.gms.auth.api.identity.GetPhoneNumberHintIntentRequest
 import com.google.android.gms.auth.api.identity.Identity
 
 /**
  * The UPI apps on this phone, after tapping Start trial / Subscribe in an upiDirect build. The one
- * picked goes to [onPay]. [amount] is what is charged now, [terms] what follows.
+ * picked goes to [onPay]; [onQr] shows a code for a UPI app on another phone instead. [amount] is what is
+ * charged now, [terms] what follows. [onOther], if any, is offered when the phone has no UPI app.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun UpiPicker(apps: List<UpiApp>, amount: String, terms: String, onPay: (UpiApp) -> Unit, onDismiss: () -> Unit) {
+fun UpiPicker(
+    apps: List<UpiApp>,
+    amount: String,
+    terms: String,
+    onPay: (UpiApp) -> Unit,
+    onQr: () -> Unit,
+    onDismiss: () -> Unit,
+    onOther: (() -> Unit)? = null,
+) {
     val context = LocalContext.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -69,7 +80,7 @@ fun UpiPicker(apps: List<UpiApp>, amount: String, terms: String, onPay: (UpiApp)
             Text(terms, fontSize = 14.sp, lineHeight = 20.sp, color = RColors.Muted)
             if (apps.isEmpty()) {
                 Text(
-                    "There's no UPI app on this phone. Install one, link your bank account, then come back.",
+                    "There's no UPI app on this phone. Install one and link your bank account, or pay from another phone with a QR code.",
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
                     color = RColors.Error,
@@ -79,6 +90,17 @@ fun UpiPicker(apps: List<UpiApp>, amount: String, terms: String, onPay: (UpiApp)
                 AppRow(app, recommended = app == apps.first()) { onPay(app) }
             }
             if (apps.isEmpty()) PrimaryButton("Find a UPI app", { UpiApps.findOne(context) })
+            SecondaryButton("Show QR code", onQr, Modifier.fillMaxWidth())
+            if (apps.isNotEmpty()) {
+                Text(
+                    "Scan it with a UPI app on another phone.",
+                    fontSize = 13.sp,
+                    color = RColors.Muted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (apps.isEmpty() && onOther != null) SecondaryButton("Other ways to pay", onOther, Modifier.fillMaxWidth())
         }
     }
 }

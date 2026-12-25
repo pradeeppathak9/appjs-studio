@@ -14,6 +14,7 @@ import com.razorpay.PaymentData
 import com.razorpay.PaymentResultWithDataListener
 import com.razorpay.Razorpay
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 enum class CheckoutOutcome {
@@ -40,7 +41,7 @@ object RazorpayCheckout {
     private val main = Handler(Looper.getMainLooper())
     private var waiting: CompletableDeferred<CheckoutOutcome>? = null
     private var leftForCheckout = false
-    /** Set while paying straight in a UPI app ([openUpiApp]). */
+    /** Set while paying straight in a UPI app ([openUpiApp]) or by QR code ([upiLink]). */
     private var upi: Razorpay? = null
     private var upiPage: WebView? = null
     private var hostPaused = false
@@ -97,18 +98,7 @@ object RazorpayCheckout {
         val result = CompletableDeferred<CheckoutOutcome>()
         waiting = result
         leftForCheckout = false
-        val payload = JSONObject()
-            .put("order_id", r.orderId)
-            .apply { r.customerId?.let { put("customer_id", it).put("recurring", "1") } }
-            .put("amount", r.amount)
-            .put("currency", r.currency)
-            .put("method", "upi")
-            .put("_[flow]", "intent")
-            .put("upi_app_package_name", app.packageName)
-            .apply {
-                r.email?.let { put("email", it) }
-                r.phone?.let { put("contact", it) }
-            }
+        val payload = upiPayload(r).put("upi_app_package_name", app.packageName)
         val listener = object : PaymentResultWithDataListener {
             override fun onPaymentSuccess(paymentId: String?, data: PaymentData?) = finish(CheckoutOutcome.Authorised)
 
@@ -127,17 +117,17 @@ object RazorpayCheckout {
             }
         }
         try {
-            val page = WebView(activity).apply {
-                isFocusable = false
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            }
-            activity.findViewById<ViewGroup>(android.R.id.content).addView(page, 0)
-            upiPage = page
-            upi = Razorpay(activity, r.keyId).apply {
-                setWebView(page)
-                // Takes the place of the SDK's own bridge, added by setWebView
-                page.addJavascriptInterface(UpiBridge(activity, this, app) { waiting === result }, "CheckoutBridge")
-                submit(payload, listener)
+            startUpi(activity, r.keyId, payload, listener) { url ->
+                if (waiting !== result) return@startUpi
+                val intent = url?.let { UpiApps.payIntent(activity, app, it) }
+                try {
+                    if (intent == null) throw IllegalStateException("no link opens ${app.packageName}")
+                    @Suppress("DEPRECATION")
+                    activity.startActivityForResult(intent, UPI_REQUEST_CODE)
+                } catch (e: Exception) {
+                    android.util.Log.w("Restyle", "couldn't open ${app.packageName}: ${e.javaClass.simpleName}")
+                    deliver(CheckoutOutcome.NotStarted)
+                }
             }
         } catch (e: Exception) {
             android.util.Log.w("Restyle", "Razorpay couldn't start the UPI payment", e)
@@ -154,15 +144,74 @@ object RazorpayCheckout {
     }
 
     /**
+     * The order's own `upi://` link (autopay or one-time payment), to show as a QR code for a UPI app on another
+     * phone; null when Razorpay gives none. Nothing here says when it's paid: ask Studio. Razorpay's page stays
+     * open behind the app until [closeUpi], so call that once the code is gone. Another call for the same order
+     * gives a fresh link.
+     */
+    suspend fun upiLink(activity: Activity, r: RazorpayOrder): String? {
+        waiting?.complete(CheckoutOutcome.Unknown)
+        waiting = null
+        closeUpi()
+        val link = CompletableDeferred<String?>()
+        val listener = object : PaymentResultWithDataListener {
+            override fun onPaymentSuccess(paymentId: String?, data: PaymentData?) = Unit
+
+            override fun onPaymentError(code: Int, response: String?, data: PaymentData?) {
+                android.util.Log.w("Restyle", "UPI link ended with code $code")
+                link.complete(null)
+            }
+        }
+        try {
+            startUpi(activity, r.keyId, upiPayload(r), listener) { url ->
+                link.complete(url?.takeIf { it.startsWith("upi://") })
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("Restyle", "Razorpay couldn't make a UPI link", e)
+            link.complete(null)
+        }
+        return withTimeoutOrNull(30_000) { link.await() }
+    }
+
+    private fun upiPayload(r: RazorpayOrder) = JSONObject()
+        .put("order_id", r.orderId)
+        .apply { r.customerId?.let { put("customer_id", it).put("recurring", "1") } }
+        .put("amount", r.amount)
+        .put("currency", r.currency)
+        .put("method", "upi")
+        .put("_[flow]", "intent")
+        .apply {
+            r.email?.let { put("email", it) }
+            r.phone?.let { put("contact", it) }
+        }
+
+    /** Submit [payload] on a web page behind the app's own screen; [onLink] gets the UPI link, on the main thread. */
+    private fun startUpi(
+        activity: Activity,
+        keyId: String,
+        payload: JSONObject,
+        listener: PaymentResultWithDataListener,
+        onLink: (String?) -> Unit,
+    ) {
+        val page = WebView(activity).apply {
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }
+        activity.findViewById<ViewGroup>(android.R.id.content).addView(page, 0)
+        upiPage = page
+        upi = Razorpay(activity, keyId).apply {
+            setWebView(page)
+            // Takes the place of the SDK's own bridge, added by setWebView
+            page.addJavascriptInterface(UpiBridge(this) { url -> activity.runOnUiThread { onLink(url) } }, "CheckoutBridge")
+            submit(payload, listener)
+        }
+    }
+
+    /**
      * What Razorpay's payment page calls. Everything goes on to the SDK except opening the UPI app: the SDK
      * knows only `upi://mandate`, which an app with no linked bank account doesn't take ([UpiApps.payIntent]).
      */
-    internal class UpiBridge(
-        private val activity: Activity,
-        private val sdk: Razorpay,
-        private val app: UpiApp,
-        private val current: () -> Boolean,
-    ) {
+    internal class UpiBridge(private val sdk: Razorpay, private val onLink: (String?) -> Unit) {
         @JavascriptInterface
         fun setPaymentID(id: String?) = sdk.setPaymentID(id)
 
@@ -170,20 +219,7 @@ object RazorpayCheckout {
         fun oncomplete(result: String?) = sdk.oncomplete(result)
 
         @JavascriptInterface
-        fun callNativeIntent(url: String?) {
-            activity.runOnUiThread {
-                if (!current()) return@runOnUiThread
-                val intent = url?.let { UpiApps.payIntent(activity, app, it) }
-                try {
-                    if (intent == null) throw IllegalStateException("no link opens ${app.packageName}")
-                    @Suppress("DEPRECATION")
-                    activity.startActivityForResult(intent, UPI_REQUEST_CODE)
-                } catch (e: Exception) {
-                    android.util.Log.w("Restyle", "couldn't open ${app.packageName}: ${e.javaClass.simpleName}")
-                    deliver(CheckoutOutcome.NotStarted)
-                }
-            }
-        }
+        fun callNativeIntent(url: String?) = onLink(url)
     }
 
     /** From the Activity's onActivityResult: the UPI app returned. The SDK then asks Razorpay how it went. */
@@ -191,7 +227,8 @@ object RazorpayCheckout {
         if (requestCode == UPI_REQUEST_CODE) upi?.onActivityResult(requestCode, resultCode, data)
     }
 
-    private fun closeUpi() {
+    /** Closes the page behind [openUpiApp] or [upiLink]. */
+    fun closeUpi() {
         upi = null
         upiPage?.let { page ->
             page.stopLoading()

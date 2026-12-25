@@ -34,7 +34,9 @@ import com.appjs.restyle.data.Plan
 import com.appjs.restyle.data.PlayBilling
 import com.appjs.restyle.data.PlayOffer
 import com.appjs.restyle.data.PlayOutcome
+import com.appjs.restyle.data.QrPayment
 import com.appjs.restyle.data.RazorpayCheckout
+import com.appjs.restyle.data.RazorpayOrder
 import com.appjs.restyle.data.TopUpOffer
 import com.appjs.restyle.data.creditsLabel
 import com.appjs.restyle.data.UpiApp
@@ -51,6 +53,8 @@ import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.PhoneAuthCredential
 import com.google.firebase.auth.PhoneAuthProvider
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -651,10 +655,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Buy [p]. With Google Play on (APPS_API.md, "Buying a plan (Google Play)"), Play's purchase flow
      * runs and Studio verifies the purchase; a Razorpay pick on Play's choice screen goes to
      * [payWithRazorpay] with Play's token. With Play off, nothing is sold in the app (Play's payments
-     * policy). An [upiDirect] build pays in [upiApp], which the payer picked. [onDone] runs once the plan
-     * is active.
+     * policy). An [upiDirect] build pays in [upiApp], which the payer picked, or by QR code with [qrTerms]
+     * under it. [onDone] runs once the plan is active.
      */
-    fun subscribe(activity: Activity, p: Plan, upiApp: UpiApp? = null, onDone: () -> Unit) {
+    fun subscribe(activity: Activity, p: Plan, upiApp: UpiApp? = null, qrTerms: String? = null, onDone: () -> Unit) {
         if (!paymentsEnabled) {
             error = "The ${p.title} plan isn't on sale in the app yet. It's coming soon."
             refresh()
@@ -667,7 +671,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch {
                 paying = true
                 try {
-                    payWithRazorpay(activity, p, onDone, playToken = null, upiApp = upiApp)
+                    payWithRazorpay(activity, p, onDone, playToken = null, upiApp = upiApp, qrTerms = qrTerms)
                 } finally {
                     paying = false
                 }
@@ -722,7 +726,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Pay for [p] through Razorpay: straight in [upiApp] when the payer picked one, otherwise (or if that
-     * app couldn't be opened) in Razorpay Checkout. [playToken] when the user picked Razorpay on Play's
+     * app couldn't be opened) in Razorpay Checkout; or by QR code, with [qrTerms] under it. [playToken] when the user picked Razorpay on Play's
      * choice screen.
      */
     private suspend fun payWithRazorpay(
@@ -731,6 +735,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         onDone: () -> Unit,
         playToken: String?,
         upiApp: UpiApp? = null,
+        qrTerms: String? = null,
     ) {
         if (!payerDetailsReady()) return
         if (needEmail) store.payerEmail = payerEmail
@@ -751,11 +756,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 outcome = RazorpayCheckout.openUpiApp(activity, rzp, upiApp)
                 notice = null
             }
-            if (outcome == CheckoutOutcome.NotStarted) {
-                outcome = RazorpayCheckout.open(activity, rzp, "Restyle AI · ${p.title} plan")
-            }
             // Even a closed or failed Checkout is checked: the mandate may have gone through anyway.
-            val latest = pollWhile(waitFor(outcome), { it.status == "pending" }) { api.order(order.id) }
+            val latest = if (qrTerms != null) {
+                outcome = CheckoutOutcome.Unknown
+                val code = QrPayment(Plan.formatPrice(rzp.amount, rzp.currency), qrTerms, autopay = true)
+                payByQr(activity, rzp, code, { it.status == "pending" }) { api.order(order.id) }
+            } else {
+                if (outcome == CheckoutOutcome.NotStarted) {
+                    outcome = RazorpayCheckout.open(activity, rzp, "Restyle AI · ${p.title} plan")
+                }
+                pollWhile(waitFor(outcome), { it.status == "pending" }) { api.order(order.id) }
+            }
             meta.settled(latest)
             when {
                 latest.status == "active" -> {
@@ -821,9 +832,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Buy [credits] coins with a one-time UPI payment: in [upiApp], or in Razorpay Checkout when there is none
-     * or it couldn't be opened. [onDone] runs once they're in the balance.
+     * or it couldn't be opened; or by QR code, with [qrTerms] under it. [onDone] runs once they're in the balance.
      */
-    fun topUp(activity: Activity, credits: Int, upiApp: UpiApp?, onDone: () -> Unit) {
+    fun topUp(activity: Activity, credits: Int, upiApp: UpiApp?, qrTerms: String? = null, onDone: () -> Unit) {
         if (paying || topUpOffer == null) return
         error = null
         notice = null
@@ -841,11 +852,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     outcome = RazorpayCheckout.openUpiApp(activity, rzp, upiApp)
                     notice = null
                 }
-                if (outcome == CheckoutOutcome.NotStarted) {
-                    outcome = RazorpayCheckout.open(activity, rzp, "Restyle AI · ${creditsLabel(credits)}")
-                }
                 // Even a closed or failed Checkout is checked: the payment may have gone through anyway.
-                val latest = pollWhile(waitFor(outcome), { it.status == "pending" }) { api.topUp(topUp.id) }
+                val latest = if (qrTerms != null) {
+                    outcome = CheckoutOutcome.Unknown
+                    val code = QrPayment(Plan.formatPrice(rzp.amount, rzp.currency), qrTerms, autopay = false)
+                    payByQr(activity, rzp, code, { it.status == "pending" }) { api.topUp(topUp.id) }
+                } else {
+                    if (outcome == CheckoutOutcome.NotStarted) {
+                        outcome = RazorpayCheckout.open(activity, rzp, "Restyle AI · ${creditsLabel(credits)}")
+                    }
+                    pollWhile(waitFor(outcome), { it.status == "pending" }) { api.topUp(topUp.id) }
+                }
                 when {
                     latest.status == "paid" -> {
                         runCatching { api.me() }.onSuccess(::apply)
@@ -868,6 +885,74 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } finally {
                 paying = false
             }
+        }
+    }
+
+    /** The payment on screen as a QR code, if any. */
+    var qr by mutableStateOf<QrPayment?>(null)
+        private set
+    /** Set by [newQr]: the code is to be replaced. */
+    private var qrWanted: Activity? = null
+
+    /** Stop showing the QR code. A payment already made still counts. */
+    fun closeQr() { qr = null }
+
+    /** Replace a code that ran out. */
+    fun newQr(activity: Activity) { qrWanted = activity }
+
+    /**
+     * Show [code] as a QR code for the order [r] until [fetch] says it's no longer [pending] or the payer closes
+     * it. A replaced code is for the same order. Returns the last state seen.
+     */
+    private suspend fun <T> payByQr(
+        activity: Activity,
+        r: RazorpayOrder,
+        code: QrPayment,
+        pending: (T) -> Boolean,
+        fetch: suspend () -> T,
+    ): T {
+        var on: Activity? = activity
+        var shownAt = 0L
+        var askedAt = 0L
+        qrWanted = null
+        qr = code
+        try {
+            while (qr != null) {
+                on?.let {
+                    on = null
+                    qr = code
+                    val link = coroutineScope {
+                        val making = async { RazorpayCheckout.upiLink(it, r) }
+                        while (making.isActive && qr != null) delay(100)
+                        if (qr == null) making.cancel()
+                        if (qr == null) null else making.await()
+                    }
+                    if (qr != null) {
+                        if (link == null) {
+                            // The code before this one may have been paid
+                            runCatching { fetch() }.getOrNull()?.let { latest -> if (!pending(latest)) return latest }
+                            throw IllegalStateException("no UPI link for ${r.orderId}")
+                        }
+                        qr = code.copy(link = link)
+                    }
+                    shownAt = System.currentTimeMillis()
+                    askedAt = shownAt
+                }
+                delay(500)
+                val now = System.currentTimeMillis()
+                // Also asked about once it ran out: a payment made just before can arrive late
+                if (now - askedAt >= QR_POLL_MS) {
+                    askedAt = now
+                    runCatching { fetch() }.getOrNull()?.let { if (!pending(it)) return it }
+                }
+                if (now - shownAt >= QR_VALID_MS) qr = qr?.copy(expired = true)
+                on = qrWanted
+                qrWanted = null
+            }
+            return fetch()
+        } finally {
+            qr = null
+            RazorpayCheckout.closeUpi()
         }
     }
 
@@ -934,6 +1019,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         val PAID = setOf("razorpay", "google_play")
+        /** How often a payment shown as a QR code is asked about. */
+        const val QR_POLL_MS = 5_000L
+        /** How long Razorpay's UPI links work by default. */
+        const val QR_VALID_MS = 10 * 60_000L
         val EMAIL = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
         val MOBILE = Regex("^[6-9]\\d{9}$")
     }
