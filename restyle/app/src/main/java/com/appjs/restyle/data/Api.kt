@@ -25,6 +25,12 @@ class ApiClient(
     private val deviceId: String,
     private val token: () -> String?,
 ) {
+    private companion object {
+        /** What this version can do beyond one photo in and an image out: a picker for each of a style's
+         *  photos. The server hides styles that need anything else (docs/APPS_API.md, "Kinds of template"). */
+        const val FEATURES = "inputs"
+    }
+
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
@@ -38,6 +44,7 @@ class ApiClient(
             .url(baseUrl + path)
             .header("X-App-Key", appKey)
             .header("X-Device-Id", deviceId)
+            .header("X-App-Features", FEATURES)
             .header("Accept", "application/json")
         token()?.let { b.header("Authorization", "Bearer $it") }
         return b
@@ -139,6 +146,7 @@ class ApiClient(
     suspend fun templates(): List<StyleTemplate> {
         val arr = JSONObject(get("/v1/app/templates")).getJSONArray("templates")
         return (0 until arr.length()).map { i -> Templates.fromApi(arr.getJSONObject(i), first = i == 0) }
+            .filter { it.slots.isNotEmpty() } // a style here always starts from a photo
     }
 
     /** Download a style cover or before photo ([StyleTemplate.coverUrl], [StyleTemplate.beforeUrl]); the route needs only the app key. */
@@ -156,16 +164,24 @@ class ApiClient(
 
     // ---- generation ----------------------------------------------------------------------------
 
-    /** Run [templateSlug] on [photo], wait for the result and return it. Credits are charged by the
+    /** Run [templateSlug] on [photos] (slot name to picture) with [options] (name to value), wait for the result and return it. Credits are charged by the
      *  server when the run is accepted (the new balance goes to [onCharged] right away), and refunded
      *  by it if the job fails. */
-    suspend fun generate(templateSlug: String, photo: Bitmap, onCharged: (credits: Int) -> Unit = {}): Generated {
-        val jpeg = withContext(Dispatchers.Default) {
-            ByteArrayOutputStream().also { photo.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+    suspend fun generate(
+        templateSlug: String,
+        photos: List<Pair<String, Bitmap>>,
+        options: Map<String, String>,
+        onCharged: (credits: Int) -> Unit = {},
+    ): Generated {
+        val form = withContext(Dispatchers.Default) {
+            MultipartBody.Builder().setType(MultipartBody.FORM).apply {
+                photos.forEach { (slot, photo) ->
+                    val jpeg = ByteArrayOutputStream().also { photo.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+                    addFormDataPart(slot, "$slot.jpg", jpeg.toRequestBody("image/jpeg".toMediaType()))
+                }
+                if (options.isNotEmpty()) addFormDataPart("variables", JSONObject(options).toString())
+            }.build()
         }
-        val form = MultipartBody.Builder().setType(MultipartBody.FORM)
-            .addFormDataPart("photo", "photo.jpg", jpeg.toRequestBody("image/jpeg".toMediaType()))
-            .build()
         var job = JSONObject(send(request("/v1/app/templates/$templateSlug/generations").post(form).build()))
         if (job.has("credits") && !job.isNull("credits")) onCharged(job.getInt("credits"))
         val id = job.getString("id")

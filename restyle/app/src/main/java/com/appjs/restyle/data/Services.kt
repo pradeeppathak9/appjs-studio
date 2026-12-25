@@ -13,27 +13,31 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 interface ImageGenerator {
-    /** Produces a styled image from [source] at [ratio]. Runs off the main thread. [onCharged] gets the
+    /** Produces a styled image from [photos] (slot name to picture, in the style's order) at [ratio]. Runs off the main thread. [onCharged] gets the
      *  user's balance as soon as the server accepts (and charges) the run, before the image is ready. */
     suspend fun generate(
-        source: Bitmap,
+        photos: List<Pair<String, Bitmap>>,
         template: StyleTemplate,
         ratio: OutputRatio,
+        options: Map<String, String>,
         onCharged: (credits: Int) -> Unit = {},
     ): Generated
 }
 
-/** Runs the style's template on AppJs Studio: the photo is cropped to the chosen ratio first, so
- *  the template (aspect ratio "auto") returns an image of the same shape. */
+/** Runs the style's template on AppJs Studio: the first photo is cropped to the chosen ratio, and
+ *  the template (aspect ratio "auto") returns an image of the same shape. The other photos go whole. */
 class ApiImageGenerator(private val api: ApiClient) : ImageGenerator {
     override suspend fun generate(
-        source: Bitmap,
+        photos: List<Pair<String, Bitmap>>,
         template: StyleTemplate,
         ratio: OutputRatio,
+        options: Map<String, String>,
         onCharged: (credits: Int) -> Unit,
     ): Generated {
-        val cropped = withContext(Dispatchers.Default) { ImageUtils.cropToRatio(source, ratio) }
-        return api.generate(template.id, cropped, onCharged)
+        val sent = withContext(Dispatchers.Default) {
+            photos.mapIndexed { i, (slot, photo) -> slot to if (i == 0) ImageUtils.cropToRatio(photo, ratio) else photo }
+        }
+        return api.generate(template.id, sent, options, onCharged)
     }
 }
 

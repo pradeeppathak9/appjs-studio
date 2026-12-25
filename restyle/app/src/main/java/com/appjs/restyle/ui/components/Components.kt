@@ -381,7 +381,7 @@ fun StylePreview(t: StyleTemplate, modifier: Modifier = Modifier) {
                 split = rememberSaveable(t.id) { mutableFloatStateOf(0.5f) },
                 description = "A photo, and the same photo in ${t.name}. Slide to compare",
                 modifier = Modifier.fillMaxSize(),
-                handleAt = 0.46f, // above "Add your photo", which covers the bottom half
+                handleAt = 0.54f, // between the mouth and "Add your photo"
             )
             else -> SideBySide(before, after, "A photo, and the same photo in ${t.name}")
         }

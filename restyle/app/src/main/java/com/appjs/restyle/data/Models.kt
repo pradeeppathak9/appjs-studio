@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import org.json.JSONArray
 import org.json.JSONObject
 import java.text.NumberFormat
 import java.util.Locale
@@ -24,9 +25,22 @@ data class StyleTemplate(
     val coverUrl: String? = null,
     /** The photo the cover was made from, for a before/after split; null if the style has none. */
     val beforeUrl: String? = null,
-    /** The style keeps the photo's pose, so its two pictures line up as one split picture. */
+    /** Tagged [SPLIT_TAG] in Studio: its two pictures line up, so they show as one with a line to drag. */
     val samePose: Boolean = false,
-)
+    /** The photos it takes, one picker each, in the order the server gives them. */
+    val slots: List<PhotoSlot> = listOf(PhotoSlot("photo", "Your photo")),
+    /** What else the person can set, such as a mood or a name. */
+    val options: List<StyleOption> = emptyList(),
+) {
+    /** The slot whose photo stands for the whole creation: the first one that must be filled. */
+    val mainSlot: Int get() = slots.indexOfFirst { it.required }.coerceAtLeast(0)
+}
+
+/** One photo a style takes: [name] is what the server calls it, [label] what the person sees. */
+data class PhotoSlot(val name: String, val label: String, val required: Boolean = true)
+
+/** A value the person can change before a run: one of [choices], or short text when there are none. */
+data class StyleOption(val name: String, val label: String, val initial: String, val maxLength: Int, val choices: List<String>)
 
 enum class OutputRatio(val label: String, val hint: String, val w: Int, val h: Int) {
     Square("1:1", "Post", 1, 1),
@@ -53,7 +67,8 @@ class Generated(val image: android.graphics.Bitmap, val jobId: String)
 
 /**
  * The app's styles, as last loaded from the server (observable by Compose). The server decides which
- * styles exist, their order and price; [hints] only add the design's colour and category.
+ * styles exist, their order, price, category, photos and options, so a new one needs no app update;
+ * [hints] only add the design's colour, and a category to styles that have none in Studio.
  */
 object Templates {
     var all by mutableStateOf<List<StyleTemplate>>(emptyList())
@@ -95,10 +110,9 @@ object Templates {
         "funny-caricature" to Hint("Cartoon", "Cartoon · Caricature", Color(0xFF4A4030)),
     )
 
-    private val samePose = setOf(
-        "ghibli-style", "anime-watercolor", "80s-style", "oil-portrait", "comic-pop", "clay-figure",
-        "pixel-art", "90s-film", "cyber-neon", "y2k-digicam", "black-saree",
-    )
+    // The tags this app acts on; it ignores any other (Studio's docs/APPS_API.md, "Tags").
+    private const val SPLIT_TAG = "before-after-split"
+    private const val NEW_TAG = "new"
 
     private val palette = listOf(
         Color(0xFF2F4B3A), Color(0xFF3B1F5C), Color(0xFF7A3B1D), Color(0xFF1E3A5F),
@@ -109,21 +123,43 @@ object Templates {
         val slug = o.getString("slug")
         val description = o.str("description").orEmpty()
         val hint = hints[slug]
+        val tags = o.optJSONArray("tags").strings()
         return StyleTemplate(
             id = slug,
             name = o.getString("title"),
             meta = hint?.meta ?: description.ifEmpty { "Style" },
-            category = hint?.category ?: "More",
+            category = o.str("category")?.ifBlank { null } ?: hint?.category ?: "More",
             color = hint?.color ?: palette[abs(slug.hashCode()) % palette.size],
             credits = o.optInt("credit_cost", 1),
-            isNew = hint?.isNew ?: false,
+            isNew = NEW_TAG in tags || hint?.isNew ?: false,
             trending = first,
             subtitle = description,
             coverUrl = o.str("cover_url"),
             beforeUrl = o.str("before_url"),
-            samePose = slug in samePose,
+            samePose = SPLIT_TAG in tags,
+            slots = o.getJSONArray("inputs").objects().map {
+                val name = it.getString("name")
+                PhotoSlot(name, it.str("label")?.ifBlank { null } ?: name, it.optBoolean("required", true))
+            },
+            options = o.optJSONArray("variables").objects().map {
+                val name = it.getString("name")
+                val choices = it.optJSONArray("choices").strings()
+                val default = it.str("default").orEmpty()
+                StyleOption(
+                    name = name,
+                    label = it.str("label")?.ifBlank { null } ?: name,
+                    // the server takes nothing but a choice where there are choices
+                    initial = if (choices.isEmpty() || default in choices) default else choices.first(),
+                    maxLength = it.optInt("max_length", 100),
+                    choices = choices,
+                )
+            },
         )
     }
+
+    private fun JSONArray?.objects(): List<JSONObject> = this?.let { a -> (0 until a.length()).map(a::getJSONObject) }.orEmpty()
+
+    private fun JSONArray?.strings(): List<String> = this?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty()
 }
 
 /** A subscription plan offered by the app (from the server). On Play, [price] becomes Play's price. */

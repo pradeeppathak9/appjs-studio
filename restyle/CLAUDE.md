@@ -17,7 +17,11 @@ which pieces still use fakes before assuming either way.
   `payments.google_play` is on, plans are bought through Play and a Razorpay pick on Play's choice screen
   runs Razorpay Checkout with Play's token; with it off the app sells nothing and shows "coming soon",
   because Play's payments policy forbids an in-app checkout of its own), `MetaEvents.kt` (Meta app events for ads: install, sign-up, checkout, StartTrial / Subscribe; needs `meta.appId`), `LocalStore.kt`, `Models.kt` (plans, placeholder prices)
-- `ui/screens/`: `AuthScreens`, `HomeScreen`, `CreateScreens`, `SubscribeScreen` · `ui/components/`, `ui/theme/`
+- `ui/screens/`: `AuthScreens`, `HomeScreen`, `CreateScreens`, `SplashScreen`, `SubscribeScreen` · `ui/components/`, `ui/theme/`
+
+A new photo style needs no app release: its name, price, category, photo slots, options and tags come from Studio
+(`Templates.fromApi`). Don't add per-style code or slugs. The app sends `X-App-Features: inputs` and acts on the tags
+`before-after-split` and `new`; a new kind of behaviour means a new tag or feature in `../studio/docs/APPS_API.md` first.
 
 ## Config: `local.properties` (not in VCS, holds secrets)
 
