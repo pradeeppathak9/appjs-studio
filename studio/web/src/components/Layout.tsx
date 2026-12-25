@@ -47,7 +47,7 @@ import { useMyApps } from "../api/queries";
 import type { MyApp } from "../api/types";
 import { appTabsFor, isAdmin } from "../auth/roles";
 import { useSession } from "../auth/session";
-import { AppAvatar, Logo, RoleBadge, SystemStatus, ThemeToggle, UserAvatar } from "./ui";
+import { AppAvatar, Logo, RoleBadge, RunningJobs, SystemStatus, ThemeToggle, UserAvatar } from "./ui";
 
 const TAB_ICONS: Record<string, typeof IconLayoutGrid> = {
   "": IconLayoutGrid,
@@ -318,7 +318,10 @@ export function Layout() {
               <Crumbs app={current} />
             </Box>
           </Group>
-          <SystemStatus />
+          <Group gap="md" wrap="nowrap">
+            <RunningJobs />
+            <SystemStatus />
+          </Group>
         </Group>
       </AppShell.Header>
 
