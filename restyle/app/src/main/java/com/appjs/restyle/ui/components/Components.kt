@@ -408,19 +408,22 @@ fun BeforeInset(t: StyleTemplate, width: Dp, modifier: Modifier = Modifier) {
             .clearAndSetSemantics {}, // the card or screen already names the style
     ) {
         Image(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = SplitAlignment)
-        Text(
-            "Before",
-            fontSize = if (width < 72.dp) 10.sp else 12.sp,
-            lineHeight = if (width < 72.dp) 12.sp else 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = Color.White,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(4.dp)
-                .background(RColors.Scrim, RoundedCornerShape(50))
-                .padding(horizontal = 5.dp, vertical = 2.dp),
-        )
+        // on a tile's smaller photo the label would cover the faces
+        if (width >= 72.dp) {
+            Text(
+                "Before",
+                fontSize = 12.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(4.dp)
+                    .background(RColors.Scrim, RoundedCornerShape(50))
+                    .padding(horizontal = 5.dp, vertical = 2.dp),
+            )
+        }
     }
 }
