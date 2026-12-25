@@ -53,6 +53,8 @@ import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.PhoneAuthCredential
 import com.google.firebase.auth.PhoneAuthProvider
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -900,7 +902,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Show [code] as a QR code for the order [r] until [fetch] says it's no longer [pending] or the payer closes
-     * it. A replaced code is for the same order, so it can't be paid twice. Returns the last state seen.
+     * it. A replaced code is for the same order. Returns the last state seen.
      */
     private suspend fun <T> payByQr(
         activity: Activity,
@@ -919,8 +921,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 on?.let {
                     on = null
                     qr = code
-                    val link = RazorpayCheckout.upiLink(it, r)
-                    if (qr != null) qr = code.copy(link = link ?: throw IllegalStateException("no UPI link for ${r.orderId}"))
+                    val link = coroutineScope {
+                        val making = async { RazorpayCheckout.upiLink(it, r) }
+                        while (making.isActive && qr != null) delay(100)
+                        if (qr == null) making.cancel()
+                        if (qr == null) null else making.await()
+                    }
+                    if (qr != null) {
+                        if (link == null) {
+                            // The code before this one may have been paid
+                            runCatching { fetch() }.getOrNull()?.let { latest -> if (!pending(latest)) return latest }
+                            throw IllegalStateException("no UPI link for ${r.orderId}")
+                        }
+                        qr = code.copy(link = link)
+                    }
                     shownAt = System.currentTimeMillis()
                     askedAt = shownAt
                 }
