@@ -4,7 +4,10 @@
 {$APPJS_DOMAIN} {
 	root * /srv/website
 	try_files {path} {path}.html /index.html
-	file_server
+	file_server {
+		# website/CLAUDE.md is working notes, not a page
+		hide *.md
+	}
 }
 
 {$STUDIO_DOMAIN} {
