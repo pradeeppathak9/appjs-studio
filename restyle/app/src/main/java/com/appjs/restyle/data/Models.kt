@@ -219,3 +219,15 @@ data class TopUpOffer(val step: Int, val max: Int, val creditPriceMinor: Int, va
 
     fun price(credits: Int): String = Plan.formatPrice(credits * creditPriceMinor, currency)
 }
+
+/**
+ * A payment shown as a QR code: [amount] is charged now, [terms] says what for. [link] is null while Razorpay
+ * makes it; an [expired] code needs a new one. [autopay]: whoever scans it also pays the renewals.
+ */
+data class QrPayment(
+    val amount: String,
+    val terms: String,
+    val autopay: Boolean,
+    val link: String? = null,
+    val expired: Boolean = false,
+)

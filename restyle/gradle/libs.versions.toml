@@ -14,6 +14,7 @@ razorpayCustomUi = "3.10.22"
 billing = "9.2.1"
 firebaseBom = "35.3.0"
 facebook = "19.1.0"
+zxing = "3.5.4"
 
 [libraries]
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
@@ -37,6 +38,7 @@ play-billing = { group = "com.android.billingclient", name = "billing-ktx", vers
 firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
 facebook-core = { group = "com.facebook.android", name = "facebook-core", version.ref = "facebook" }
 firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
+zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

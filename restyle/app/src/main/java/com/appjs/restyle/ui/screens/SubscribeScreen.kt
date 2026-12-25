@@ -264,17 +264,23 @@ fun SubscribeScreen(
     }
 
     if (pickingUpiApp && selected != null) {
+        val terms = if (trial) TrialText.note(selected) else "Renews every ${selected.period}. Cancel anytime from your profile."
         UpiPicker(
             apps = vm.upiApps,
             amount = if (trial) selected.trialPrice else selected.price,
-            terms = if (trial) TrialText.note(selected) else "Renews every ${selected.period}. Cancel anytime from your profile.",
+            terms = terms,
             onPay = { app ->
                 pickingUpiApp = false
-                context.findActivity()?.let { vm.subscribe(it, selected, app, onSubscribed) }
+                context.findActivity()?.let { vm.subscribe(it, selected, app, onDone = onSubscribed) }
+            },
+            onQr = {
+                pickingUpiApp = false
+                context.findActivity()?.let { vm.subscribe(it, selected, qrTerms = terms, onDone = onSubscribed) }
             },
             onDismiss = { pickingUpiApp = false },
         )
     }
+    QrSheet(vm)
 }
 
 @Composable
