@@ -290,8 +290,9 @@ users get the app's signup credits instead); `POST /v1/app/me/trial` answers 410
   `trial_credits`, and no monthly grants; the first `subscription.next_payment_updated` converts it:
   `current_period_start` = trial end, month 1's credits, monthly grants from there. Cancelling in the
   trial revokes the mandate; access runs to the trial's end and nothing more is charged. Collection
-  starts a day before the due date (Razorpay's pre-debit notice), so cancelling on the last day may be
-  too late.
+  starts 22 hours before the trial's end (Razorpay's pre-debit notice), so cancelling on the last day may
+  be too late. The money lands a few hours after the end; Studio keeps the trial active until then
+  (`_hold_trial`) and grants month 1 only once autorev reports the payment.
 - **Google Play**: a single-payment introductory offer on the base plan (₹49, 1 week) in Play Console.
   The app picks it while `me.trial_used` is false. Studio reads the purchase's `offerPhase`:
   `introductoryPrice` (or `freeTrial`) starts the trial like above; the first renewal at `basePrice`

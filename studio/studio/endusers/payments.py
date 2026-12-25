@@ -137,6 +137,11 @@ class AutorevClient:
         return await self._call("GET", f"/razorpay/payments/{payment_id}")
 
 
+# How long before a trial's end to extend it while its first full payment is on the way (`_hold_trial`):
+# several sweeps, and short enough that `current_period_end` is the trial's end until then.
+TRIAL_HOLD_AHEAD = timedelta(hours=1)
+
+
 def sign(secret: str, body: bytes) -> str:
     """autorev's X-Autorev-Signature: sha256=<HMAC-SHA256 of the raw body>."""
     return "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
@@ -631,6 +636,22 @@ class PaymentService:
         except Exception:
             log.exception("google play: reporting external transactions failed; reconcile will retry")
 
+    async def _hold_trial(self, subscription_id: UUID, until: datetime) -> None:
+        """The first full payment lands a few hours after the trial ends. Keep the subscription active
+        until then (at most autorev's grace), so the user isn't asked to subscribe, and pay, twice."""
+        async with self.db.begin() as s:
+            await s.execute(
+                update(Subscription)
+                .where(
+                    Subscription.id == subscription_id,
+                    Subscription.status == "active",
+                    Subscription.trial_ends_at.is_not(None),
+                    Subscription.cancel_at_period_end.is_(False),
+                    Subscription.current_period_end < until,
+                )
+                .values(current_period_end=until, updated_at=func.now())
+            )
+
     async def _stop_renewing(self, autorev_sub_id: str, data: dict) -> None:
         """Halted (collection gave up) or revoked: no more renewals; access to the paid-up date."""
         await self._fail_order(autorev_sub_id, "the payment was cancelled before it went through")
@@ -707,8 +728,12 @@ class PaymentService:
                             or_(
                                 and_(
                                     Subscription.status == "active",
-                                    Subscription.current_period_end
-                                    < now + timedelta(hours=cfg.payments_reconcile_lookahead_h),
+                                    or_(
+                                        Subscription.current_period_end
+                                        < now + timedelta(hours=cfg.payments_reconcile_lookahead_h),
+                                        # held past its trial (`_hold_trial`): the payment is due
+                                        Subscription.trial_ends_at < now,
+                                    ),
                                 ),
                                 and_(
                                     Subscription.status == "expired",
@@ -737,7 +762,7 @@ class PaymentService:
             for sub in subs:
                 result.subscriptions_checked += 1
                 try:
-                    await self._reconcile_subscription(apps[user_app[sub.app_user_id]], sub, result)
+                    await self._reconcile_subscription(apps[user_app[sub.app_user_id]], sub, now, result)
                 except Exception:
                     result.errors += 1
                     log.exception("reconcile: subscription %s failed", sub.id)
@@ -781,7 +806,9 @@ class PaymentService:
                 )
             r.orders_abandoned += done.rowcount
 
-    async def _reconcile_subscription(self, app: App, sub: Subscription, r: Reconciled) -> None:
+    async def _reconcile_subscription(
+        self, app: App, sub: Subscription, now: datetime, r: Reconciled
+    ) -> None:
         try:
             status = await self.client(app).razorpay_status(sub.provider_ref)
         except ServiceError as e:
@@ -791,7 +818,11 @@ class PaymentService:
         state = status.get("state")
         if state == "ACTIVE":
             end = validity_end(status.get("subscription_validity_end_date"))
-            if end is not None and end > sub.current_period_end:
+            if sub.trial_ends_at is not None and status.get("last_payment_status") != "SUCCESS":
+                # the date is autorev's grace, not a payment: no plan month and no credits yet
+                if end is not None and sub.trial_ends_at < now + TRIAL_HOLD_AHEAD:
+                    await self._hold_trial(sub.id, end)
+            elif end is not None and end > sub.current_period_end:
                 await self._renew(sub.provider_ref, status)
                 r.subscriptions_renewed += 1
         elif state in ("HALTED", "CANCELLED"):

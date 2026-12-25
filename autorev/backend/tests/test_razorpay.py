@@ -99,13 +99,37 @@ def test_paid_trial_authorises_the_trial_price_and_collects_the_plan_price_after
     assert client.get(f"{BASE}/status/{sub_id}", headers=AUTH).json()["state"] == "ACTIVE"
     db.refresh(sub)
     assert sub.next_payment_date == ms(TODAY + timedelta(days=7))  # the trial, not a month
-    # nothing is collected during the trial; the day before it ends the plan's price is
+    # nothing is collected until 22 hours before the trial ends, so "cancel at least a day
+    # before" holds (it used to start at midnight, up to 48 hours before); then the plan's price is
     charge_routes(rzp)
-    assert billing.collect_due(db, handler(), APP_ID, now=NOW + timedelta(days=5))["collect"] == 0
-    assert billing.collect_due(db, handler(), APP_ID, now=NOW + timedelta(days=6))["collect"] == 1
+    for wait in (timedelta(days=5), timedelta(days=5, hours=20), timedelta(days=6), timedelta(days=6, hours=1)):
+        assert billing.collect_due(db, handler(), APP_ID, now=NOW + wait)["collect"] == 0, wait
+    assert billing.collect_due(db, handler(), APP_ID, now=NOW + timedelta(days=6, hours=2))["collect"] == 1
+    assert billing.collect_due(db, handler(), APP_ID, now=NOW + timedelta(days=6, hours=3))["wait"] == 1
     assert rzp.sent("POST", "/payments/create/recurring")[0]["amount"] == 49900
     txn = db.query(RazorpayTransaction).filter_by(subscription_id=sub_id).one()
     assert txn.amount == 49900 and txn.payment_due_date == ms(TODAY + timedelta(days=7))
+
+
+def test_the_trial_is_counted_from_its_payment_and_only_delays_the_first_renewal(db, client, rzp):
+    sub_id = active_sub(db, client, rzp, due=TODAY + timedelta(days=1))
+    sub = db.get(RazorpaySubscription, sub_id)
+    # set up 7 days ago, but paid 5 hours later: the trial runs from the payment
+    sub.trail_days, sub.created_at = 7, NOW - timedelta(days=6, hours=6)
+    sub.first_paid_at = NOW - timedelta(days=6, hours=1)
+    db.commit()
+    charge_routes(rzp)
+    assert collect(db)["skip"] == 1
+    assert billing.collect_due(db, handler(), APP_ID, now=NOW + timedelta(hours=1))["collect"] == 1
+    # a failed first charge is retried on the usual schedule, and later cycles start a day ahead
+    txn = db.query(RazorpayTransaction).one()
+    billing.apply_failure(txn)
+    db.commit()
+    assert billing.collect_due(db, handler(), APP_ID, now=NOW + timedelta(hours=26))["collect"] == 1
+    db.query(RazorpayTransaction).delete()
+    sub.total_payments, sub.first_paid_at = 1, NOW
+    db.commit()
+    assert collect(db)["collect"] == 1
 
 
 def test_paid_trial_cancelled_in_the_trial_is_never_charged(db, client, rzp):
