@@ -25,12 +25,6 @@ class ApiClient(
     private val deviceId: String,
     private val token: () -> String?,
 ) {
-    private companion object {
-        /** What this version can do beyond one photo in and an image out: a picker for each of a style's
-         *  photos. The server hides styles that need anything else (docs/APPS_API.md, "Kinds of template"). */
-        const val FEATURES = "inputs"
-    }
-
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
@@ -244,6 +238,9 @@ class ApiClient(
     }
 
     companion object {
+        /** What this version can do beyond one photo in and an image out: a picker for each of a style's
+         *  photos. The server hides styles that need anything else (docs/APPS_API.md, "Kinds of template"). */
+        private const val FEATURES = "inputs"
         private val JSON = "application/json".toMediaType()
     }
 }
