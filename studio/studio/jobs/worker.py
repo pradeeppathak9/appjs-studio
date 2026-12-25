@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import logging
 import os
 import socket
@@ -14,11 +15,15 @@ from studio.db.tables import Asset, Job
 from studio.jobs.repository import JobQueue, JobRepository, Lease
 from studio.jobs.webhooks import WebhookSender
 from studio.providers.base import (
+    GeneratedAsset,
     GenerationRequest,
     InputImage,
     MediaType,
+    Provider,
+    ProviderContentPolicyError,
     ProviderError,
     ProviderOperationTimeout,
+    UnsupportedRequestError,
 )
 from studio.providers.registry import ProviderRegistry
 from studio.storage.base import AssetStore
@@ -235,32 +240,70 @@ class Worker:
             input_images=images,
         )
 
+    async def _provider(self, job: Job, name: str) -> Provider | None:
+        if self.providers is not None:
+            return await self.providers.get(job.app_id, name)
+        return self.registry.get(name)
+
+    async def _generate(self, provider: Provider, req: GenerationRequest) -> list[GeneratedAsset]:
+        image = req.media_type == MediaType.IMAGE
+        timeout = self.settings.job_timeout_image_s if image else self.settings.job_timeout_video_s
+        try:
+            if image:
+                return await asyncio.wait_for(provider.generate_image(req), timeout)
+            return [await asyncio.wait_for(provider.generate_video(req), timeout)]
+        except TimeoutError as e:
+            raise ProviderOperationTimeout(f"no result after {timeout:.0f}s") from e
+
+    async def _fallback(
+        self, job: Job, req: GenerationRequest, refusal: ProviderContentPolicyError
+    ) -> tuple[list[GeneratedAsset], tuple[str, str]] | None:
+        """One try at a refused template image on FALLBACK_IMAGE_MODEL: the result and the (provider,
+        model) that made it. None when there is no fallback for this job or it failed too, so the job
+        ends with the first model's refusal."""
+        name, _, model = self.settings.fallback_image_model.partition("/")
+        if (
+            refusal.final
+            or job.template_id is None
+            or req.media_type != MediaType.IMAGE
+            or not model
+            or (name, model) == (job.provider, job.model)
+        ):
+            return None
+        provider = await self._provider(job, name)
+        if provider is None:
+            return None
+        req = dataclasses.replace(req, model=model)
+        try:
+            provider.validate(req)
+            results = await self._generate(provider, req)
+        except (ProviderError, UnsupportedRequestError) as e:
+            log.warning("job %s: refused by %s, and %s/%s failed: %s", job.id, job.model, name, model, e)
+            return None
+        log.info("job %s: refused by %s, made by %s/%s", job.id, job.model, name, model)
+        for r in results:
+            r.metadata = {**r.metadata, "refused_by": f"{job.provider}/{job.model}"}
+        return results, (name, model)
+
     async def _execute(self, job: Job) -> None:
         lease = Lease(job.id, self.id, job.attempt)
         written: list[str] = []
         try:
-            if self.providers is not None:
-                provider = await self.providers.get(job.app_id, job.provider)
-            else:
-                provider = self.registry.get(job.provider)
+            provider = await self._provider(job, job.provider)
             if provider is None:
                 raise ProviderError(
                     f"provider {job.provider} is not configured on this worker",
                     code="provider_not_configured",
                 )
             req = await self._build_request(job)
-            timeout = (
-                self.settings.job_timeout_image_s
-                if req.media_type == MediaType.IMAGE
-                else self.settings.job_timeout_video_s
-            )
+            made_by = None
             try:
-                if req.media_type == MediaType.IMAGE:
-                    results = await asyncio.wait_for(provider.generate_image(req), timeout)
-                else:
-                    results = [await asyncio.wait_for(provider.generate_video(req), timeout)]
-            except TimeoutError as e:
-                raise ProviderOperationTimeout(f"no result after {timeout:.0f}s") from e
+                results = await self._generate(provider, req)
+            except ProviderContentPolicyError as refusal:
+                fallback = await self._fallback(job, req, refusal)
+                if fallback is None:
+                    raise
+                results, made_by = fallback
 
             assets = []
             for idx, result in enumerate(results):
@@ -281,7 +324,7 @@ class Worker:
                         metadata_=result.metadata,
                     )
                 )
-            if not await self.queue.mark_succeeded(lease, assets):
+            if not await self.queue.mark_succeeded(lease, assets, made_by):
                 log.warning("job %s was taken over before it finished; dropping its result", job.id)
                 await self.store.delete_paths(written)
                 return

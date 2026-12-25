@@ -1,7 +1,8 @@
 """Deterministic provider for tests and local runs. Prompt keywords:
 FAIL_TRANSIENT       every attempt fails with a retryable error
 FAIL_TRANSIENT:<k>   the first k attempts of a job fail, then it succeeds
-FAIL_POLICY          fails with content_policy (never retried)
+FAIL_POLICY          fails with content_policy (never retried on the same model)
+FAIL_POLICY_FINAL    the same, for content no other model should be asked to make
 SLEEP:<seconds>      waits before answering
 Image inputs are flipped and tinted so tests can tell the output from the input.
 Video comes back as an animated GIF (no ffmpeg needed)."""
@@ -62,7 +63,8 @@ class FakeProvider(Provider):
         if m := re.search(r"SLEEP:(\d+(?:\.\d+)?)", req.prompt):
             await asyncio.sleep(float(m.group(1)))
         if "FAIL_POLICY" in req.prompt:
-            raise ProviderContentPolicyError("fake: prompt rejected by policy")
+            final = "FAIL_POLICY_FINAL" in req.prompt
+            raise ProviderContentPolicyError("fake: prompt rejected by policy", final=final)
         if m := re.search(r"FAIL_TRANSIENT(?::(\d+))?", req.prompt):
             limit = int(m.group(1)) if m.group(1) else None
             if limit is None or _calls[req.job_id] <= limit:

@@ -159,14 +159,19 @@ class PgJobQueue:
         async with self.sessions() as s:
             return await s.get(Job, job_id)
 
-    async def mark_succeeded(self, lease: Lease, assets: list[Asset]) -> bool:
+    async def mark_succeeded(
+        self, lease: Lease, assets: list[Asset], made_by: tuple[str, str] | None = None
+    ) -> bool:
+        """`made_by`: the (provider, model) that made the result, when it isn't the job's own."""
+        provider, model = made_by or (None, None)
         async with self.sessions.begin() as s:
             done = await s.execute(
                 text(
                     f"UPDATE jobs SET status='succeeded', finished_at=now(), updated_at=now(), "
-                    f"heartbeat_at=now() WHERE {FENCE}"
+                    f"heartbeat_at=now(), provider=COALESCE(CAST(:provider AS text), provider), "
+                    f"model=COALESCE(CAST(:model AS text), model) WHERE {FENCE}"
                 ),
-                _lease_params(lease),
+                {**_lease_params(lease), "provider": provider, "model": model},
             )
             if done.rowcount != 1:
                 return False

@@ -88,7 +88,14 @@ class ProviderInvalidRequestError(ProviderError):
 
 
 class ProviderContentPolicyError(ProviderError):
+    """The provider refused the photo or prompt. `final`: for something no other model should be asked
+    to make either (prohibited content, minors), as opposed to a filter being over-careful."""
+
     code = "content_policy"
+
+    def __init__(self, message: str, *, final: bool = False):
+        super().__init__(message)
+        self.final = final
 
 
 class ProviderOperationTimeout(ProviderError):

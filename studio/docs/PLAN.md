@@ -550,7 +550,7 @@ Tests stay small: vitest for `client.ts` (error-body parsing, 401 -> login with 
 
 ## Risks
 
-- Content-policy rejections -> `failed/content_policy`, never retried; partial results are success with fewer assets.
+- Content-policy rejections -> `failed/content_policy`, never retried on the same model (a template image gets one try on `FALLBACK_IMAGE_MODEL` first); partial results are success with fewer assets.
 - Large videos streamed to `DATA_DIR/tmp` then `os.replace`d; no retention policy in v1 (follow-up: `ASSET_RETENTION_DAYS`, `DELETE /v1/generations/{id}`).
 - Retries after a mid-flight cancel can double-bill a provider; bounded by `max_attempts` and non-retryable timeout.
 - Prompts are stored in Postgres and returned by GET; logs never contain them unless `LOG_PROMPTS`.
@@ -568,7 +568,7 @@ Tests stay small: vitest for `client.ts` (error-body parsing, 401 -> login with 
 - API tokens don't expire; they last until revoked or the owner is deactivated. A token expiry option is a follow-up.
 - The provider calls with input images are not verified yet (see "Image input"). Some image models may not take input images at all, or take fewer than a template needs; the save-time checks only know what `image_input_models` and `max_input_images` say.
 - Users upload personal photos, often with faces. They are stored with the job until it's deleted, sent to the chosen provider (fal: to fal's storage), and visible to the uploader, all creators and the admin. Metadata is stripped on upload, but there's no retention policy in v1; the `ASSET_RETENTION_DAYS` follow-up must cover `inputs/` too. Check each provider's data-use terms before real user traffic.
-- Providers refuse some photo edits (minors, real public figures, named artists' styles); these end as `failed/content_policy`, never retried. Template prompts should describe a style rather than name a studio or artist.
+- Providers refuse some photo edits (minors, real public figures, named artists' styles); these end as `failed/content_policy` unless `FALLBACK_IMAGE_MODEL` can make them. Template prompts should describe a style rather than name a studio or artist.
 - Template prompts are the creators' work and are hidden from testers in the API, but a determined tester can often infer them from outputs; hiding is a convenience, not a secret.
 - No per-user quotas or spend limits in v1: a tester can run active templates as often as they like. Follow-up: per-user daily job limits.
 
