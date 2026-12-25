@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -62,6 +63,7 @@ fun TopUpScreen(
 ) {
     val context = LocalContext.current
     val offer = vm.topUpOffer
+    val scroll = rememberScrollState()
     var chosen by rememberSaveable { mutableStateOf<Int?>(null) }
     val credits = chosen?.takeIf { offer != null && it in offer.amounts } ?: offer?.step
     var pickingUpiApp by rememberSaveable { mutableStateOf(false) }
@@ -94,7 +96,7 @@ fun TopUpScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.weight(1f)) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxSize().verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.fillMaxWidth().height(180.dp)) {
                     CoverStrip(forTemplate)
                     RoundButton(
@@ -133,6 +135,9 @@ fun TopUpScreen(
                 }
             }
             StatusBarShade()
+            // Once text scrolls up there, the clock needs a plain background
+            val coverGone = with(LocalDensity.current) { scroll.value.toDp() } > 140.dp
+            if (coverGone) Box(Modifier.fillMaxWidth().background(RColors.Background).statusBarsPadding())
         }
 
         Column(Modifier.widthIn(max = 560.dp).padding(horizontal = 24.dp).padding(top = 12.dp, bottom = 16.dp)) {
