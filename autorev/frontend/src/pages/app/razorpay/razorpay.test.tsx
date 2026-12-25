@@ -29,28 +29,34 @@ test("Razorpay-only apps land on subscriptions; with no count, Next follows a fu
     "/api/apps/app1": APP,
     "/api/apps/app1/razorpay-subscriptions": (u: URL) =>
       u.pathname.endsWith("/transactions")
-        ? [{ id: "tx_1", subscription_id: "rsub_1", kind: "RENEWAL", amount: 9900, state: "SUCCESS", razorpay_order_id: "order_2", razorpay_payment_id: "pay_1", created_at: "2026-11-08T10:00:00+05:30" },
-           { id: "pay_trial", subscription_id: "rsub_1", kind: "TRIAL", amount: 4900, state: "SUCCESS", razorpay_order_id: "order_1", razorpay_payment_id: "pay_trial", created_at: "2026-11-01T10:01:00+05:30" }]
+        ? [{ id: "tx_1", subscription_id: "rsub_1", kind: "RENEWAL", phone_number: SUB.phone_number, email: SUB.email, amount: 9900, state: "SUCCESS", razorpay_order_id: "order_2", razorpay_payment_id: "pay_1", created_at: "2026-11-08T10:00:00+05:30" },
+           { id: "pay_trial", subscription_id: "rsub_1", kind: "TRIAL", phone_number: SUB.phone_number, email: SUB.email, amount: 4900, state: "SUCCESS", razorpay_order_id: "order_1", razorpay_payment_id: "pay_trial", created_at: "2026-11-01T10:01:00+05:30" }]
         : u.searchParams.get("offset") === "0"
-          ? Array.from({ length: 50 }, (_, i) => ({ ...SUB, id: `rsub_${i}` }))
+          ? Array.from({ length: 50 }, (_, i) => ({ ...SUB, id: `rsub_${i}`, email: `jane${i}@example.com` }))
           : [SUB],
   });
   renderAt("/apps/app1", <App />);
-  expect(await screen.findByText("rsub_0")).toBeInTheDocument();
+  expect(await screen.findByText("jane0@example.com")).toBeInTheDocument();
   expect(screen.getByText("Page 1")).toBeInTheDocument();
-  expect(screen.getByRole("row", { name: /rsub_0.*9876543210.*jane@example.com.*₹99.*₹49/ })).toBeInTheDocument();
+  expect(screen.getByRole("row", { name: /jane0@example.com.*9876543210.*₹99 \/ month.*UPI Autopay.*₹49.*Active/ })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: /Next/ }));
   expect(await screen.findByText("Page 2")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Next/ })).toBeDisabled();
   expect(calls(fetch, "/razorpay-subscriptions").map((u) => u.searchParams.get("offset"))).toContain("50");
 
   expect(screen.queryByText("Jane Doe")).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "rsub_1" }));
+  await userEvent.click(screen.getByRole("button", { name: "Open jane@example.com" }));
   const drawer = await screen.findByRole("dialog");
   expect(await within(drawer).findByText("pay_1")).toBeInTheDocument();
   await waitFor(() => expect(within(drawer).getByText("token_1")).toBeInTheDocument());
   // the trial's price is shown as collected, next to the renewals
   expect(within(drawer).getByText(/₹49.*, paid /)).toBeInTheDocument();
-  expect(within(drawer).getByRole("row", { name: /pay_trial.*Trial.*₹49/ })).toBeInTheDocument();
-  expect(within(drawer).getByRole("row", { name: /tx_1.*Renewal.*₹99/ })).toBeInTheDocument();
+  expect(within(drawer).getByRole("row", { name: /Trial.*₹49.*pay_trial/ })).toBeInTheDocument();
+  expect(within(drawer).getByRole("row", { name: /Renewal.*₹99.*pay_1/ })).toBeInTheDocument();
+  expect(within(drawer).getByText("rsub_1")).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+
+  await userEvent.type(screen.getByPlaceholderText("Search by phone or email"), "jane@");
+  await userEvent.click(screen.getByRole("button", { name: "Search" }));
+  await waitFor(() => expect(calls(fetch, "/razorpay-subscriptions").at(-1)?.searchParams.get("search")).toBe("jane@"));
 });

@@ -2000,6 +2000,24 @@
       }
      },
      {
+      "name": "search",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "part of a phone number or email",
+       "title": "Search"
+      },
+      "description": "part of a phone number or email"
+     },
+     {
       "name": "limit",
       "in": "query",
       "required": false,
@@ -5432,6 +5450,21 @@
       "type": "string",
       "title": "Subscription Id"
      },
+     "phone_number": {
+      "type": "string",
+      "title": "Phone Number"
+     },
+     "email": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Email"
+     },
      "kind": {
       "type": "string",
       "enum": [
@@ -5481,6 +5514,8 @@
     "required": [
      "id",
      "subscription_id",
+     "phone_number",
+     "email",
      "kind",
      "amount",
      "state",

@@ -168,8 +168,10 @@ Restyle AI shows credits to its users as **coins** (since 0.1.7). The API keeps 
   `current_period_end`), and the user has `trial_credits` (note "<plan>: trial"); no monthly grants yet.
   When the first full payment lands, `trial` turns false, `trial_ends_at` null, and month 1's credits are
   granted. Cancelling during the trial (`POST /v1/app/subscriptions/current/cancel`) keeps access to the
-  trial's end and the plan's price is never charged. Razorpay starts collecting about a day before the
-  due date (it sends the payer a pre-debit notice), so say "cancel at least a day before the trial ends".
+  trial's end and the plan's price is never charged. autorev starts collecting 22 hours before the
+  trial ends (Razorpay sends the payer a pre-debit notice), so say "cancel at least a day before the trial ends".
+  The payment lands a few hours after the end; until then the subscription stays active, still `trial`, with
+  no new credits, and `current_period_end` moves past `trial_ends_at`.
   One trial per user per app: `me.trial_used` true means their checkout is at the full price.
 - **After sign-in (Restyle AI):** if `me.subscription` is null, show the "Set up your subscription" prompt
   with the plans. With a trial on offer (`trial_used` false and a plan with `trial_enabled`), lead with

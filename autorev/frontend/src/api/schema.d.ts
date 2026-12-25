@@ -1573,6 +1573,10 @@ export interface components {
             id: string;
             /** Subscription Id */
             subscription_id: string;
+            /** Phone Number */
+            phone_number: string;
+            /** Email */
+            email: string | null;
             /**
              * Kind
              * @enum {string}
@@ -2883,6 +2887,8 @@ export interface operations {
             query?: {
                 state?: string | null;
                 phone_number?: string | null;
+                /** @description part of a phone number or email */
+                search?: string | null;
                 limit?: number;
                 offset?: number;
             };

@@ -3,7 +3,7 @@ from datetime import date, datetime, timedelta, timezone
 IST = timezone(timedelta(hours=5, minutes=30))
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import case, func, literal, select, union_all
+from sqlalchemy import case, func, literal, or_, select, union_all
 from sqlalchemy.orm import Session
 
 import logging
@@ -560,6 +560,7 @@ def list_razorpay_subscriptions(
     app_id: str,
     state: str | None = Query(None),
     phone_number: str | None = Query(None),
+    search: str | None = Query(None, description="part of a phone number or email"),
     limit: int = Query(50, le=200),
     offset: int = Query(0),
     db: Session = Depends(get_db),
@@ -571,6 +572,11 @@ def list_razorpay_subscriptions(
         q = q.filter(RazorpaySubscription.state == state)
     if phone_number:
         q = q.filter(RazorpaySubscription.phone_number == phone_number)
+    if search:
+        q = q.filter(or_(
+            RazorpaySubscription.phone_number.contains(search, autoescape=True),
+            RazorpaySubscription.email.icontains(search, autoescape=True),
+        ))
     return q.order_by(RazorpaySubscription.created_at.desc()).offset(offset).limit(limit).all()
 
 
@@ -601,6 +607,8 @@ def _razorpay_payments(db: Session, app_id: str, *, state=None, subscription_id=
         select(
             RazorpayTransaction.id,
             RazorpayTransaction.subscription_id,
+            RazorpaySubscription.phone_number,
+            RazorpaySubscription.email,
             literal("RENEWAL").label("kind"),
             RazorpayTransaction.amount,
             RazorpayTransaction.state,
@@ -614,6 +622,8 @@ def _razorpay_payments(db: Session, app_id: str, *, state=None, subscription_id=
     first = select(
         RazorpaySubscription.first_payment_id.label("id"),
         RazorpaySubscription.id.label("subscription_id"),
+        RazorpaySubscription.phone_number,
+        RazorpaySubscription.email,
         case((RazorpaySubscription.trail_days > 0, "TRIAL"), else_="FIRST").label("kind"),
         RazorpaySubscription.first_payment_amount.label("amount"),
         literal("SUCCESS").label("state"),

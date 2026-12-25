@@ -120,6 +120,11 @@ def test_the_console_lists_first_payments_with_the_renewals(db, client, rzp):
         assert rows(state="FAILED") == [renewal]
         assert rows("razorpay-subscriptions/s_trial/transactions") == [renewal, trial]
         subs = client.get(f"/api/apps/{APP_ID}/razorpay-subscriptions").json()
+        db.get(RazorpaySubscription, "s_trial").email = "Jane_D@example.com"
+        db.commit()
+        for search, found in (("jane_d", {"s_trial"}), ("76543", {"s_trial", "s_plain"}), ("jane%", set())):
+            r = client.get(f"/api/apps/{APP_ID}/razorpay-subscriptions", params={"search": search})
+            assert {s["id"] for s in r.json()} == found, search
         assert {s["first_payment_amount"] for s in subs} == {4900}
     finally:
         fastapi_app.dependency_overrides.clear()

@@ -37,6 +37,11 @@ IST = timezone(timedelta(hours=5, minutes=30))
 # charge is created, so a charge started the day before lands on the due date.
 COLLECT_AHEAD_DAYS = 1
 
+# The charge that ends a trial starts later: apps promise that cancelling at least a day before
+# the trial's end costs nothing. The 2 hours to spare are for integrations whose trial starts a
+# little after the payment. The debit lands a few hours after the trial's end.
+TRIAL_CHARGE_LEAD = timedelta(hours=22)
+
 # Attempts per billing cycle, and the wait between them. After the last one
 # fails the subscription is HALTED: no further attempts, and the customer's
 # paid-up period runs out on its own.
@@ -118,6 +123,15 @@ def epoch_ms_to_date(ms: int) -> date:
 
 def today_ist(now: Optional[datetime] = None) -> date:
     return (now or datetime.now(timezone.utc)).astimezone(IST).date()
+
+
+def trial_end(sub: RazorpaySubscription) -> Optional[datetime]:
+    """When a trial that no renewal has followed yet runs out, to the minute (next_payment_date is
+    only a day). None without a trial, or once the first renewal is paid."""
+    start = sub.first_paid_at or sub.created_at
+    if not sub.trail_days or sub.total_payments or not start:
+        return None
+    return start + timedelta(days=sub.trail_days)
 
 
 def validity_end_date(sub: RazorpaySubscription) -> Optional[str]:
@@ -305,6 +319,9 @@ def next_action(db: Session, sub: RazorpaySubscription, now: datetime) -> str:
         return "skip"
     due = epoch_ms_to_date(sub.next_payment_date)
     if due > today_ist(now) + timedelta(days=COLLECT_AHEAD_DAYS):
+        return "skip"
+    ends = trial_end(sub)
+    if ends and now < ends - TRIAL_CHARGE_LEAD:
         return "skip"
     attempts = _cycle_attempts(db, sub)
     for a in attempts:

@@ -94,7 +94,9 @@ scheduled in `workers/phone_worker.py`) do it for every enabled app with keys:
   `RazorpayTransaction` carrying the `payment_due_date` it pays for: a cycle is
   never charged while an attempt for it is in flight (72h), never after it is
   paid, retried 24h after a failure, and after 3 failures the subscription is
-  `HALTED`.
+  `HALTED`. The first charge after a trial waits until 22 hours before the trial
+  ends (counted from the first payment), so cancelling a day before the end is
+  always in time; its debit lands a few hours after the end.
 - **`razorpay-reconcile`** (hourly, :40): charges unsettled after 6h are looked
   up at Razorpay (`GET /payments/{id}`) and settled; a charge order the worker
   created but never charged (it died in between) is failed after 1h. The same

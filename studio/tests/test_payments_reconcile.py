@@ -10,7 +10,18 @@ from sqlalchemy import update
 
 from studio.db.tables import PaymentOrder
 from tests.test_billing import MONTHLY
-from tests.test_payments import AUTOREV_APP, active, checkout, me, paid_until, paying_app, status, webhook
+from tests.test_payments import (
+    AUTOREV_APP,
+    TRIAL,
+    active,
+    checkout,
+    me,
+    paid_until,
+    paying_app,
+    status,
+    trial_started,
+    webhook,
+)
 from tests.test_provider_keys import secrets_key  # noqa: F401
 
 pytestmark = pytest.mark.usefixtures("secrets_key")
@@ -181,3 +192,68 @@ async def test_admins_run_it_and_the_worker_sweeps(app, state, admin, autorev):
     route.mock(return_value=status("ACTIVE"))
     await make_worker(state).payments_sweep()
     assert await order_status(c, order["id"]) == "active"
+
+
+# ---- the end of a paid trial ---------------------------------------------------------------------------
+
+
+def trial_status(state="ACTIVE", days=13, paid=None):
+    r = status(state, days).json()
+    return httpx.Response(200, json={**r, "last_payment_status": paid})
+
+
+async def test_a_trial_waits_for_its_first_payment_without_ending_or_granting(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev, **TRIAL)
+    await trial_started(c, autorev)
+    route = autorev.get("/razorpay/status/rzsub_1")
+    route.mock(return_value=trial_status())  # ACTIVE, with autorev's grace in the date, nothing paid
+    before = (await me(c))["subscription"]
+
+    # the day before the end: nothing changes, and no month is granted ahead of the money
+    r = await state.payments.reconcile(now=later(days=6, hours=2))
+    assert (r.subscriptions_checked, r.subscriptions_renewed) == (1, 0)
+    assert (await me(c))["credits"] == 5 and (await me(c))["subscription"] == before
+
+    # at the end it stays on, so the app doesn't ask for a second subscription
+    await state.payments.reconcile(now=later(days=6, hours=23, minutes=30))
+    await state.billing.grant_due_credits(later(days=7, hours=3))
+    user = await me(c)
+    assert user["credits"] == 5 and user["subscription"]["trial"] is True
+    assert user["subscription"]["trial_ends_at"] == before["trial_ends_at"]
+    r = await c.post("/v1/app/subscriptions", json={"plan_id": c.plan["id"], "email": "a@b.co"})
+    assert r.status_code == 409
+
+    # the payment lands and its webhook is lost: the sweep still finds it, once
+    route.mock(return_value=trial_status(days=44, paid="SUCCESS"))
+    r = await state.payments.reconcile(now=later(days=7, hours=5))
+    assert r.subscriptions_renewed == 1
+    await state.payments.reconcile(now=later(days=7, hours=6))
+    user = await me(c)
+    assert user["credits"] == 5 + MONTHLY["credits_per_month"] and user["subscription"]["trial"] is False
+
+
+async def test_a_trial_whose_payment_never_comes_ends_without_credits(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev, **TRIAL)
+    await trial_started(c, autorev)
+    route = autorev.get("/razorpay/status/rzsub_1")
+    route.mock(return_value=trial_status(paid="FAILED"))
+    await state.payments.reconcile(now=later(days=6, hours=23, minutes=30))
+    route.mock(return_value=trial_status("HALTED", days=7, paid="FAILED"))
+    r = await state.payments.reconcile(now=later(days=9))
+    assert r.subscriptions_stopped == 1
+    await state.billing.grant_due_credits(later(days=9))
+    user = await me(c)
+    assert user["subscription"] is None and user["credits"] == 5
+
+
+async def test_a_cancelled_trial_is_not_held(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev, **TRIAL)
+    await trial_started(c, autorev)
+    autorev.post("/razorpay/revoke/rzsub_1").mock(
+        return_value=httpx.Response(200, json={"state": "CANCELLED"})
+    )
+    await c.post("/v1/app/subscriptions/current/cancel")
+    r = await state.payments.reconcile(now=later(days=6, hours=23, minutes=30))
+    assert r.subscriptions_checked == 0
+    await state.billing.grant_due_credits(later(days=7, minutes=1))
+    assert (await me(c))["subscription"] is None

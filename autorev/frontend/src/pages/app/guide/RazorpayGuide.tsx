@@ -249,7 +249,8 @@ export function RazorpayGuide({ app, apiBase }: { app: App; apiBase: string }) {
         <List size="sm" spacing={6}>
           <List.Item>
             <strong>A day early.</strong> An <C>ACTIVE</C> subscription is charged the day before its due date. Razorpay sends the
-            customer the pre-debit notice and debits about 25 hours later; a UPI payment can take 24–36 hours to confirm (
+            customer the pre-debit notice and debits about 25 hours later. The first charge after a trial starts 22 hours before the
+            trial ends, so a customer who cancels a day before is never charged; it lands a few hours after the end. A UPI payment can take 24–36 hours to confirm (
             <Ext href={RZP_DOCS.subsequent}>Razorpay docs</Ext>).
           </List.Item>
           <List.Item>
