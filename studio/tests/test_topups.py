@@ -131,10 +131,16 @@ async def test_only_the_steps_on_offer_can_be_bought(app, state, admin, autorev)
     assert (await buy(c, autorev, 5000)).status_code == 201
 
 
-async def test_without_an_active_plan_a_plan_comes_first(app, state, admin, autorev):
+async def test_without_a_plan_coins_can_be_bought_and_no_plan_starts(app, state, admin, autorev):
     c = await seller(app, state, admin, autorev, subscribed=False)
+    before = (await c.get("/v1/app/me")).json()
+    assert before["subscription"] is None
     r = await buy(c, autorev)
-    assert r.status_code == 409 and r.json()["error"]["code"] == "subscription_required"
+    assert r.status_code == 201
+    autorev.get("/razorpay/payments/pay_1").respond(200, json=payment("PAID", 50000))
+    assert (await c.get(f"/v1/app/topups/{r.json()['id']}")).json()["status"] == "paid"
+    after = (await c.get("/v1/app/me")).json()
+    assert after["credits"] == before["credits"] + 500 and after["subscription"] is None
 
 
 async def test_a_trial_user_can_buy(app, state, admin, autorev):

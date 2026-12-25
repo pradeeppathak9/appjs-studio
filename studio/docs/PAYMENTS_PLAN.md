@@ -301,8 +301,9 @@ users get the app's signup credits instead); `POST /v1/app/me/trial` answers 410
 
 ## 11. Coin top-ups (one-time payments)
 
-Decided 2026-12-25: someone on a plan or trial can buy more coins (credits) at 1 coin = ₹1, in steps of 500
-up to 5,000. Without an active plan the app offers the subscription instead.
+Decided 2026-12-25: any signed-in user can buy more coins (credits) at 1 coin = ₹1, in steps of 500 up to
+5,000, from their profile. When someone without a plan is short of coins for a style, the app still offers the
+subscription first.
 
 - autorev: `POST /razorpay/payments` makes an auto-captured order with no mandate (`razorpay_payments`),
   and sends `payment.succeeded` once. See `autorev/backend/readme.md`.

@@ -136,7 +136,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Coins on sale to this person: only on an active plan or trial (everyone else is offered a plan), and only
      * in an [upiDirect] build, since on Play they would have to be in-app products.
      */
-    val topUpOffer: TopUpOffer? get() = config?.topUp?.takeIf { upiDirect && planId != null }
+    val topUpOffer: TopUpOffer? get() = config?.topUp?.takeIf { upiDirect }
     /** A paid plan that will renew: nothing to buy, cancel from the profile. */
     val hasRenewingPlan get() = subscriptionProvider in PAID && !cancelAtPeriodEnd
     /**
@@ -864,8 +864,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 handleBackground(e)
-                // The plan ended since the account was last loaded: reload it, so the screen offers the plans instead
-                if (e is ApiException && e.code == "subscription_required") runCatching { api.me() }.onSuccess(::apply)
                 error = if (e is IllegalStateException) "The payment couldn't be started. Try again." else messageFor(e)
             } finally {
                 paying = false
@@ -964,7 +962,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         e.code == "invalid_token" -> "We couldn't verify your sign-in. Try again."
         e.code == "trial_used" -> "You've already used your free trial."
         e.code == "insufficient_credits" -> "You need more coins for this style."
-        e.code == "subscription_required" -> "Your plan has ended. Subscribe again to get coins."
         e.code == "app_update_required" -> "Update Restyle AI on Google Play to use this style."
         e.code == "content_policy" -> "This photo can't be styled. Try a different one. Your coins were refunded."
         e.code == "provider_unavailable" && e.status == 503 ->

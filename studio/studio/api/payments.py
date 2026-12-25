@@ -130,8 +130,8 @@ async def buy_credits(
 ):
     """Start a one-time purchase of credits (coins), offered in `GET /v1/app` as `payments.topup`. Open
     Razorpay Checkout with `razorpay`; when it closes, poll `GET /topups/{id}`. 409
-    `subscription_required` without an active plan or trial, 409 `payments_unavailable` if the app sells
-    none, 422 for another amount, or an email or mobile number the account doesn't have."""
+    `payments_unavailable` if the app sells none, 422 for another amount, or an email or mobile number
+    the account doesn't have."""
     topup, razorpay = await state.payments.topups.checkout(
         a.app, a.user, body.credits, name=body.name, email=body.email, phone=body.phone
     )

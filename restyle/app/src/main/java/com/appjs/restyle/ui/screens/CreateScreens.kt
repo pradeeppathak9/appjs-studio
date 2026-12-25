@@ -236,7 +236,7 @@ fun UploadScreen(
                         )
                     } else {
                         PrimaryButton(
-                            text = if (vm.topUpOffer != null) "Top up coins" else "Subscribe to restyle",
+                            text = if (vm.hasPlan && vm.topUpOffer != null) "Top up coins" else "Subscribe to restyle",
                             onClick = onGetCredits,
                         )
                     }

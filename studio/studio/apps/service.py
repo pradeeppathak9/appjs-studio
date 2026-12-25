@@ -86,7 +86,7 @@ class AppFields(BaseModel):
     autorev_app_id: str | None = Field(None, max_length=64)
     autorev_api_key: str | None = Field(None, max_length=200)
     autorev_webhook_secret: str | None = Field(None, max_length=200)
-    # credit top-ups for subscribers: steps of topup_step up to topup_max, priced per credit; 0 = not sold
+    # credit top-ups: steps of topup_step up to topup_max, priced per credit; 0 = not sold
     topup_step: int = Field(0, ge=0, le=100_000)
     topup_max: int = Field(0, ge=0, le=1_000_000)
     topup_credit_price_minor: int = Field(100, ge=1, le=100_000)

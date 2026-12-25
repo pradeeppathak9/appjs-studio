@@ -225,8 +225,8 @@ keep failing. Show "Ends on <date>" and offer to subscribe again.
 
 ## Buying coins (one-time top-ups)
 
-A user with an active subscription, a trial included, can buy more credits with a single payment; everyone
-else is offered a plan. The app sells them only while `payments.topup` in `GET /v1/app` isn't `null`: offer
+Any signed-in user can buy credits with a single payment, on a plan or not; it doesn't start or change a
+plan. The app sells them only while `payments.topup` in `GET /v1/app` isn't `null`: offer
 `step`, 2 × `step`, … up to `max` credits, at `credit_price_minor` paise each (100 = ₹1). Set in the console:
 App settings → Payments → Coin top-ups. A Play-installed app selling through Google Play Billing has no
 top-ups yet: they would need in-app products there.
@@ -239,8 +239,7 @@ top-ups yet: they would need in-app products there.
     "razorpay": {"key_id": "rzp_test_…", "order_id": "order_…", "amount": 150000, "currency": "INR",
                  "name": "Priya", "email": "priya@example.com", "phone": "9876543210"}}
    ```
-   Errors: 409 `subscription_required` (no active plan: show the Subscribe screen), 409
-   `payments_unavailable`, 422 `validation_error` with `field` `credits`, `email` or `phone`, 502
+   Errors: 409 `payments_unavailable`, 422 `validation_error` with `field` `credits`, `email` or `phone`, 502
    `payment_gateway_error`.
 2. **Pay:** open Razorpay Checkout with `key` = `razorpay.key_id`, `order_id` and `prefill`. It is not a
    mandate: send **no** `customer_id` and no `recurring`.
@@ -435,7 +434,6 @@ Every error is JSON: `{"error": {"code": "...", "message": "...", "field": "..."
 | 403 | `account_blocked` | the user was blocked by an admin |
 | 403 | `sign_in_method_disabled` | this sign-in method is off for the app |
 | 404 | `not_found` | template no longer enabled/active, or job not visible; refresh the list |
-| 409 | `subscription_required` | coins are only sold to users with an active plan or trial; show the Subscribe screen |
 | 409 | `app_update_required` | this app version can't run the template; ask the user to update the app |
 | 413 | `payload_too_large` | photo over 10 MB |
 | 422 | `validation_error` | `details[]` has `{field, message}`: `photo` (not an image / missing), `variables.mood`, `model` |

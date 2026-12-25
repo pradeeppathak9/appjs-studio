@@ -4601,7 +4601,7 @@
      "app clients: payments"
     ],
     "summary": "Buy Credits",
-    "description": "Start a one-time purchase of credits (coins), offered in `GET /v1/app` as `payments.topup`. Open\nRazorpay Checkout with `razorpay`; when it closes, poll `GET /topups/{id}`. 409\n`subscription_required` without an active plan or trial, 409 `payments_unavailable` if the app sells\nnone, 422 for another amount, or an email or mobile number the account doesn't have.",
+    "description": "Start a one-time purchase of credits (coins), offered in `GET /v1/app` as `payments.topup`. Open\nRazorpay Checkout with `razorpay`; when it closes, poll `GET /topups/{id}`. 409\n`payments_unavailable` if the app sells none, 422 for another amount, or an email or mobile number\nthe account doesn't have.",
     "operationId": "buy_credits_v1_app_topups_post",
     "requestBody": {
      "required": true,
@@ -5418,7 +5418,7 @@
      "topup_step": {
       "type": "integer",
       "title": "Topup Step",
-      "description": "subscribers buy credits in multiples of this; 0 = not sold",
+      "description": "users buy credits in multiples of this; 0 = not sold",
       "default": 0
      },
      "topup_max": {
@@ -6160,7 +6160,7 @@
      "topup_step": {
       "type": "integer",
       "title": "Topup Step",
-      "description": "subscribers buy credits in multiples of this; 0 = not sold",
+      "description": "users buy credits in multiples of this; 0 = not sold",
       "default": 0
      },
      "topup_max": {
@@ -8600,7 +8600,7 @@
      "topup_step": {
       "type": "integer",
       "title": "Topup Step",
-      "description": "subscribers buy credits in multiples of this; 0 = not sold",
+      "description": "users buy credits in multiples of this; 0 = not sold",
       "default": 0
      },
      "topup_max": {

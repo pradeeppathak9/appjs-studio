@@ -50,7 +50,7 @@ import com.appjs.restyle.ui.theme.RColors
 import com.appjs.restyle.ui.theme.RIcons
 
 /**
- * Buy more coins with a one-time payment, for someone on a plan or trial. [forTemplate] is the style that
+ * Buy more coins with a one-time payment, whether or not they're on a plan. [forTemplate] is the style that
  * needed them, if any. The amounts and the price come from Studio.
  */
 @Composable
@@ -59,7 +59,6 @@ fun TopUpScreen(
     forTemplate: StyleTemplate?,
     onClose: () -> Unit,
     onBought: () -> Unit,
-    onSubscribe: () -> Unit,
 ) {
     val context = LocalContext.current
     val offer = vm.topUpOffer
@@ -118,8 +117,7 @@ fun TopUpScreen(
                         modifier = Modifier.padding(top = 8.dp),
                     )
                     if (offer == null) {
-                        val text = if (!vm.hasPlan) "Subscribe to a plan to get more coins." else "Coins aren't on sale right now."
-                        Text(text, fontSize = 14.sp, color = RColors.Muted, modifier = Modifier.padding(top = 20.dp))
+                        Text("Coins aren't on sale right now.", fontSize = 14.sp, color = RColors.Muted, modifier = Modifier.padding(top = 20.dp))
                     } else {
                         Column(Modifier.padding(top = 20.dp).selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             offer.amounts.chunked(2).forEach { pair ->
@@ -165,7 +163,6 @@ fun TopUpScreen(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                 )
             }
-            if (offer == null && !vm.hasPlan) PrimaryButton(text = "See plans", onClick = onSubscribe)
             if (offer != null && credits != null) {
                 if (vm.needEmail || vm.needPhone) {
                     PayerFields(vm)
@@ -182,7 +179,7 @@ fun TopUpScreen(
                     loading = vm.paying,
                 )
                 Text(
-                    "One-time payment through Razorpay. Your plan doesn't change.",
+                    if (vm.hasPlan) "One-time payment through Razorpay. Your plan doesn't change." else "One-time payment through Razorpay. It doesn't start a plan.",
                     fontSize = 12.sp,
                     lineHeight = 18.sp,
                     color = RColors.Muted,

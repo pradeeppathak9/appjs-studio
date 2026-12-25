@@ -105,7 +105,7 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
 
     /** More coins: a top-up for someone on a plan, the plans for everyone else. */
     fun getCoins(forTemplateId: String? = null) =
-        nav.navigate(if (vm.topUpOffer != null) Routes.topUp(forTemplateId) else Routes.subscribe(forTemplateId))
+        nav.navigate(if (vm.hasPlan && vm.topUpOffer != null) Routes.topUp(forTemplateId) else Routes.subscribe(forTemplateId))
 
     /** Coins or a plan were bought: on to the style that needed them, if there is enough now. */
     fun afterBuying(forTemplate: StyleTemplate?) {
@@ -172,6 +172,7 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
                     nav.navigate(Routes.Upload)
                 },
                 onGetCredits = { getCoins() },
+                onTopUp = { nav.navigate(Routes.topUp()) },
                 onSubscribe = { nav.navigate(Routes.subscribe()) },
                 onOpenCreation = {
                     vm.openCreation(it)
@@ -210,9 +211,6 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
                 forTemplate,
                 onClose = { nav.popBackStack() },
                 onBought = { afterBuying(forTemplate) },
-                onSubscribe = {
-                    nav.navigate(Routes.subscribe(forTemplate?.id)) { popUpTo(Routes.TopUp) { inclusive = true } }
-                },
             )
         }
         composable(Routes.Upload) {

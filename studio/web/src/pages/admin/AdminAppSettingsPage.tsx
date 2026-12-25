@@ -492,8 +492,7 @@ function PaymentSettings(props: SectionProps) {
                 Coin top-ups
               </Text>
               <Text size="xs" c="dimmed" mb="xs">
-                People on a plan or trial can buy more credits, which the app
-                calls coins, with a one-time payment. 0 coins per step turns it off.
+                Anyone signed in can buy more credits, which the app calls coins, with a one-time payment. 0 coins per step turns it off.
               </Text>
               <Group align="flex-start" grow>
                 <NumberInput
