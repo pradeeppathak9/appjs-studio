@@ -3108,6 +3108,125 @@
     }
    }
   },
+  "/api/v1/{app_id}/razorpay/payments": {
+   "post": {
+    "tags": [
+     "razorpay"
+    ],
+    "summary": "Create Payment",
+    "description": "Start a one-time payment: a Razorpay order the payer pays once in Checkout. No mandate.",
+    "operationId": "create_payment_api_v1__app_id__razorpay_payments_post",
+    "parameters": [
+     {
+      "name": "app_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "App Id"
+      }
+     },
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RazorpayPaymentPayload"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/{app_id}/razorpay/payments/{payment_id}": {
+   "get": {
+    "tags": [
+     "razorpay"
+    ],
+    "summary": "Payment Status",
+    "description": "A one-time payment's state; while PENDING, Razorpay is asked first.",
+    "operationId": "payment_status_api_v1__app_id__razorpay_payments__payment_id__get",
+    "parameters": [
+     {
+      "name": "payment_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Payment Id"
+      }
+     },
+     {
+      "name": "app_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "App Id"
+      }
+     },
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/{app_id}/razorpay/{phone_number}/subscriptions": {
    "get": {
     "tags": [
@@ -3465,7 +3584,7 @@
      "razorpay"
     ],
     "summary": "Razorpay Webhook",
-    "description": "Razorpay's events for this app. Every branch is idempotent: Razorpay\nredelivers, and an event that changes nothing is acknowledged all the same.",
+    "description": "Razorpay's events for this app's Razorpay account. Every branch is idempotent:\nRazorpay redelivers, and an event that changes nothing is acknowledged all the same.\n\nRazorpay webhooks belong to the account, not to an app, so one registered webhook (any\none app's URL) serves every app using the same key id: events are matched against all\nof those apps' subscriptions, by the order or token they name, and each change is\nannounced to the app that owns the subscription. Registering several apps' URLs on one\naccount still works; the second delivery of an event changes nothing.",
     "operationId": "razorpay_webhook_api_v1__app_id__razorpay_webhook_post",
     "parameters": [
      {
@@ -4907,6 +5026,62 @@
     ],
     "title": "LoginRequest"
    },
+   "RazorpayPaymentPayload": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "email": {
+      "type": "string",
+      "format": "email",
+      "title": "Email"
+     },
+     "phone_number": {
+      "type": "string",
+      "title": "Phone Number"
+     },
+     "external_ref": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 200
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "External Ref"
+     },
+     "notes": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Notes"
+     },
+     "amount": {
+      "type": "integer",
+      "minimum": 100.0,
+      "title": "Amount"
+     }
+    },
+    "type": "object",
+    "required": [
+     "name",
+     "email",
+     "phone_number",
+     "amount"
+    ],
+    "title": "RazorpayPaymentPayload"
+   },
    "RazorpaySetupPayload": {
     "properties": {
      "name": {
@@ -4921,6 +5096,32 @@
      "phone_number": {
       "type": "string",
       "title": "Phone Number"
+     },
+     "external_ref": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 200
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "External Ref"
+     },
+     "notes": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Notes"
      },
      "amount": {
       "anyOf": [
@@ -5008,32 +5209,6 @@
        }
       ],
       "title": "Trial Days"
-     },
-     "external_ref": {
-      "anyOf": [
-       {
-        "type": "string",
-        "maxLength": 200
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "External Ref"
-     },
-     "notes": {
-      "anyOf": [
-       {
-        "additionalProperties": {
-         "type": "string"
-        },
-        "type": "object"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Notes"
      }
     },
     "type": "object",
@@ -5164,6 +5339,40 @@
       "type": "integer",
       "title": "Total Payments"
      },
+     "first_payment_amount": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "First Payment Amount"
+     },
+     "first_payment_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "First Payment Id"
+     },
+     "first_paid_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "First Paid At"
+     },
      "trail_days": {
       "type": "integer",
       "title": "Trail Days"
@@ -5204,6 +5413,9 @@
      "next_payment_date",
      "last_payment_status",
      "total_payments",
+     "first_payment_amount",
+     "first_payment_id",
+     "first_paid_at",
      "trail_days",
      "expire_at",
      "created_at"
@@ -5219,6 +5431,15 @@
      "subscription_id": {
       "type": "string",
       "title": "Subscription Id"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "TRIAL",
+       "FIRST",
+       "RENEWAL"
+      ],
+      "title": "Kind"
      },
      "amount": {
       "type": "integer",
@@ -5260,6 +5481,7 @@
     "required": [
      "id",
      "subscription_id",
+     "kind",
      "amount",
      "state",
      "razorpay_order_id",

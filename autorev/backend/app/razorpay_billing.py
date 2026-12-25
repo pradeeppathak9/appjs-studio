@@ -6,6 +6,8 @@ customer's authorisation runs here:
 
   * collect_due      charges every ACTIVE subscription coming due (Celery, hourly)
   * reconcile        settles charges whose webhook never arrived (Celery, hourly)
+  * record_missing_first_payments
+                     keeps what authorisation payments collected (Celery, hourly)
   * apply_* helpers  called by the webhook and the status endpoint
 
 It lives under backend/app/ because both the API and the Celery workers use it
@@ -54,6 +56,9 @@ ABANDONED_AFTER = timedelta(hours=1)
 # Access continues this long past the due date while collection is retried,
 # matching PhonePe's VALIDITY_GRACE_DAYS.
 VALIDITY_GRACE_DAYS = 6
+
+# How far back to look for a first payment that was never recorded.
+FIRST_PAYMENT_LOOKBACK = timedelta(days=90)
 
 # Razorpay's token.frequency values for UPI Autopay (mandatory on a UPI
 # authorisation order). ON_DEMAND has no fixed cycle: Razorpay's as_presented.
@@ -174,10 +179,14 @@ def token_for_order(handler: RazorpayAPIHandler, sub: RazorpaySubscription) -> O
     customer can hold tokens from earlier subscriptions. The authorisation
     payment names its own token; only if no payment carries one do we fall back
     to the customer's newest token.
+
+    Those payments also show what was collected, so it is recorded on `sub` on the way.
     """
     if sub.razorpay_order_id:
         payments = handler.fetch_order_payments(sub.razorpay_order_id).get("items", [])
         ranked = sorted(payments, key=lambda p: p.get("status") != "captured")  # captured first
+        if ranked:
+            record_first_payment(sub, ranked[0])
         for p in ranked:
             if p.get("token_id"):
                 return p["token_id"]
@@ -196,6 +205,51 @@ def activate(sub: RazorpaySubscription, token_id: str) -> None:
         next_date = get_next_payment_date(start, sub.frequency, sub.trail_days or 0)
         if next_date:
             sub.next_payment_date = date_to_epoch_ms(next_date)
+
+
+def record_first_payment(sub: RazorpaySubscription, payment: dict) -> bool:
+    """Keep what the authorisation payment collected, once it is captured. Changes nothing
+    else about the subscription, and a repeat changes nothing at all."""
+    if sub.first_payment_id or payment.get("status") != "captured":
+        return False
+    if not payment.get("id") or not payment.get("amount"):
+        return False
+    sub.first_payment_id = payment["id"]
+    sub.first_payment_amount = payment["amount"]
+    paid_at = payment.get("created_at")
+    sub.first_paid_at = datetime.fromtimestamp(paid_at, tz=timezone.utc) if paid_at else datetime.now(timezone.utc)
+    return True
+
+
+def record_missing_first_payments(db: Session, handler: RazorpayAPIHandler, app_id: str,
+                                  now: Optional[datetime] = None, limit: int = 50) -> dict:
+    """Look up the first payments neither a webhook nor a status check recorded: subscriptions
+    activated by token.confirmed, and those from before AutoRev kept it. Only reads at Razorpay."""
+    now = now or datetime.now(timezone.utc)
+    subs = (
+        db.query(RazorpaySubscription)
+        .filter(
+            RazorpaySubscription.app_id == app_id,
+            RazorpaySubscription.razorpay_token_id.isnot(None),
+            RazorpaySubscription.razorpay_order_id.isnot(None),
+            RazorpaySubscription.first_payment_id.is_(None),
+            RazorpaySubscription.created_at > now - FIRST_PAYMENT_LOOKBACK,
+        )
+        .order_by(RazorpaySubscription.created_at.desc())
+        .limit(limit)
+        .all()
+    )
+    counts = {"recorded": 0, "missing": 0}
+    for sub in subs:
+        try:
+            payments = handler.fetch_order_payments(sub.razorpay_order_id).get("items", [])
+        except RazorpayException as e:
+            logger.warning(f"razorpay first payment lookup failed for {sub.id}: {e}")
+            continue
+        recorded = any(record_first_payment(sub, p) for p in payments)
+        counts["recorded" if recorded else "missing"] += 1
+        db.commit()
+    return counts
 
 
 # ── Settlement ────────────────────────────────────────────────────────────────

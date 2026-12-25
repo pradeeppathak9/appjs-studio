@@ -10,10 +10,11 @@ const APP = {
   phonepe_environment: "UAT", razorpay_environment: "TEST", phonepe_client_id: null, razorpay_key_id: "rzp",
 };
 const SUB = {
-  id: "rsub_1", app_id: "app1", phone_number: "9876543210", name: "Jane Doe", email: null, amount: 9900, max_amount: 50000,
+  id: "rsub_1", app_id: "app1", phone_number: "9876543210", name: "Jane Doe", email: "jane@example.com", amount: 9900, max_amount: 50000,
   amount_type: "FIXED", frequency: "MONTHLY", method: "upi", state: "ACTIVE", razorpay_customer_id: "cust_1",
   razorpay_order_id: "order_1", razorpay_token_id: "token_1", next_payment_date: null, last_payment_status: null,
-  total_payments: 1, trail_days: 0, expire_at: null, created_at: "2026-11-01T10:00:00+05:30",
+  total_payments: 0, first_payment_amount: 4900, first_payment_id: "pay_trial",
+  first_paid_at: "2026-11-01T10:01:00+05:30", trail_days: 7, expire_at: null, created_at: "2026-11-01T10:00:00+05:30",
 };
 
 beforeEach(() => {
@@ -28,7 +29,8 @@ test("Razorpay-only apps land on subscriptions; with no count, Next follows a fu
     "/api/apps/app1": APP,
     "/api/apps/app1/razorpay-subscriptions": (u: URL) =>
       u.pathname.endsWith("/transactions")
-        ? [{ id: "tx_1", subscription_id: "rsub_1", amount: 9900, state: "SUCCESS", razorpay_order_id: "order_2", razorpay_payment_id: "pay_1", created_at: "2026-11-02T10:00:00+05:30" }]
+        ? [{ id: "tx_1", subscription_id: "rsub_1", kind: "RENEWAL", amount: 9900, state: "SUCCESS", razorpay_order_id: "order_2", razorpay_payment_id: "pay_1", created_at: "2026-11-08T10:00:00+05:30" },
+           { id: "pay_trial", subscription_id: "rsub_1", kind: "TRIAL", amount: 4900, state: "SUCCESS", razorpay_order_id: "order_1", razorpay_payment_id: "pay_trial", created_at: "2026-11-01T10:01:00+05:30" }]
         : u.searchParams.get("offset") === "0"
           ? Array.from({ length: 50 }, (_, i) => ({ ...SUB, id: `rsub_${i}` }))
           : [SUB],
@@ -36,6 +38,7 @@ test("Razorpay-only apps land on subscriptions; with no count, Next follows a fu
   renderAt("/apps/app1", <App />);
   expect(await screen.findByText("rsub_0")).toBeInTheDocument();
   expect(screen.getByText("Page 1")).toBeInTheDocument();
+  expect(screen.getByRole("row", { name: /rsub_0.*9876543210.*jane@example.com.*₹99.*₹49/ })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: /Next/ }));
   expect(await screen.findByText("Page 2")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Next/ })).toBeDisabled();
@@ -45,4 +48,8 @@ test("Razorpay-only apps land on subscriptions; with no count, Next follows a fu
   const drawer = await screen.findByRole("dialog");
   expect(await within(drawer).findByText("pay_1")).toBeInTheDocument();
   await waitFor(() => expect(within(drawer).getByText("token_1")).toBeInTheDocument());
+  // the trial's price is shown as collected, next to the renewals
+  expect(within(drawer).getByText(/₹49.*, paid /)).toBeInTheDocument();
+  expect(within(drawer).getByRole("row", { name: /pay_trial.*Trial.*₹49/ })).toBeInTheDocument();
+  expect(within(drawer).getByRole("row", { name: /tx_1.*Renewal.*₹99/ })).toBeInTheDocument();
 });

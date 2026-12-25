@@ -8,7 +8,7 @@ import { Mono, PageTitle, Pager, StateBadge, StatePills, TableCard, Th } from ".
 import { EmptyState, ListSkeleton } from "../../../components/ui";
 import { useAppContext } from "../../../lib/appContext";
 import { fmtDate, rupeesExact } from "../../../lib/format";
-import { RAZORPAY_PAYMENT_STATES } from "../../../lib/states";
+import { RAZORPAY_PAYMENT_KINDS, RAZORPAY_PAYMENT_STATES } from "../../../lib/states";
 
 export function RazorpayPaymentsPage() {
   const { app } = useAppContext();
@@ -33,11 +33,12 @@ export function RazorpayPaymentsPage() {
         </Paper>
       ) : (
         <Box style={{ opacity: list.isPlaceholderData ? 0.6 : 1, transition: "opacity 120ms" }}>
-          <TableCard minWidth={900}>
+          <TableCard minWidth={1000}>
             <Table.Thead>
               <Table.Tr>
                 <Th>Order ref</Th>
                 <Th>Subscription</Th>
+                <Th>Type</Th>
                 <Th>Amount</Th>
                 <Th>State</Th>
                 <Th>Razorpay payment ID</Th>
@@ -53,6 +54,7 @@ export function RazorpayPaymentsPage() {
                   <Table.Td>
                     <Mono value={r.subscription_id} />
                   </Table.Td>
+                  <Table.Td>{RAZORPAY_PAYMENT_KINDS[r.kind]}</Table.Td>
                   <Table.Td className="tabular">{rupeesExact(r.amount)}</Table.Td>
                   <Table.Td>
                     <StateBadge state={r.state} />

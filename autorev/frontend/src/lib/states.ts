@@ -45,3 +45,6 @@ export const PHONEPE_SUBSCRIPTION_STATES = [
 export const PHONEPE_SCHEDULED_STATES = ["", "SCHEDULED", "IN_PROGRESS", "COMPLETED", "FAILED", "CANCELLED", "REVOKED"];
 export const RAZORPAY_SUBSCRIPTION_STATES = ["", "INITIATED", "AUTHORIZATION_PENDING", "ACTIVE", "HALTED", "CANCELLED", "FAILED"];
 export const RAZORPAY_PAYMENT_STATES = ["", "INITIATED", "NOTIFIED", "SUCCESS", "FAILED", "CANCELLED"];
+
+/** What a Razorpay payment was for, as the API's `kind`. */
+export const RAZORPAY_PAYMENT_KINDS = { TRIAL: "Trial", FIRST: "First payment", RENEWAL: "Renewal" } as const;
