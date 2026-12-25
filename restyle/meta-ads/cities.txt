@@ -1,0 +1,243 @@
+Ahmedabad, Gujarat
+Bengaluru, Karnataka
+Chennai, Tamil Nadu
+Delhi, Delhi
+Hyderabad, Telangana
+Kolkata, West Bengal
+Mumbai, Maharashtra
+Pune, Maharashtra
+Agra, Uttar Pradesh
+Aligarh, Uttar Pradesh
+Bareilly, Uttar Pradesh
+Ghaziabad, Uttar Pradesh
+Gorakhpur, Uttar Pradesh
+Jhansi, Uttar Pradesh
+Kanpur, Uttar Pradesh
+Lucknow, Uttar Pradesh
+Mathura, Uttar Pradesh
+Meerut, Uttar Pradesh
+Moradabad, Uttar Pradesh
+Noida, Uttar Pradesh
+Prayagraj, Uttar Pradesh
+Saharanpur, Uttar Pradesh
+Varanasi, Uttar Pradesh
+Ajmer, Rajasthan
+Bikaner, Rajasthan
+Jaipur, Rajasthan
+Jodhpur, Rajasthan
+Kota, Rajasthan
+Akola, Maharashtra
+Amravati, Maharashtra
+Aurangabad, Maharashtra
+Bhiwandi, Maharashtra
+Dhule, Maharashtra
+Dombivli, Maharashtra
+Jalgaon, Maharashtra
+Kolhapur, Maharashtra
+Nagpur, Maharashtra
+Nanded, Maharashtra
+Nashik, Maharashtra
+Pimpri-Chinchwad, Maharashtra
+Sangli, Maharashtra
+Solapur, Maharashtra
+Vasai-Virar, Maharashtra
+Amritsar, Punjab
+Jalandhar, Punjab
+Ludhiana, Punjab
+Mohali, Punjab
+Anand, Gujarat
+Bhavnagar, Gujarat
+Jamnagar, Gujarat
+Nadiad, Gujarat
+Rajkot, Gujarat
+Surat, Gujarat
+Vadodara, Gujarat
+Asansol, West Bengal
+Bardhaman, West Bengal
+Durgapur, West Bengal
+Siliguri, West Bengal
+Belagavi, Karnataka
+Ballari, Karnataka
+Hubballi, Karnataka
+Kalaburagi, Karnataka
+Mangaluru, Karnataka
+Mysuru, Karnataka
+Raichur, Karnataka
+Vijayapura, Karnataka
+Berhampur, Odisha
+Bhubaneswar, Odisha
+Cuttack, Odisha
+Rourkela, Odisha
+Bhopal, Madhya Pradesh
+Gwalior, Madhya Pradesh
+Indore, Madhya Pradesh
+Jabalpur, Madhya Pradesh
+Ratlam, Madhya Pradesh
+Ujjain, Madhya Pradesh
+Bhilai, Chhattisgarh
+Bilaspur, Chhattisgarh
+Raipur, Chhattisgarh
+Bokaro Steel City, Jharkhand
+Dhanbad, Jharkhand
+Jamshedpur, Jharkhand
+Ranchi, Jharkhand
+Chandigarh, Chandigarh
+Coimbatore, Tamil Nadu
+Erode, Tamil Nadu
+Kumbakonam, Tamil Nadu
+Madurai, Tamil Nadu
+Salem, Tamil Nadu
+Thanjavur, Tamil Nadu
+Tiruchirappalli, Tamil Nadu
+Tirunelveli, Tamil Nadu
+Tiruvannamalai, Tamil Nadu
+Vellore, Tamil Nadu
+Dehradun, Uttarakhand
+Faridabad, Haryana
+Gurgaon, Haryana
+Karnal, Haryana
+Guntur, Andhra Pradesh
+Kakinada, Andhra Pradesh
+Kurnool, Andhra Pradesh
+Nellore, Andhra Pradesh
+Rajahmundry, Andhra Pradesh
+Vijayawada, Andhra Pradesh
+Visakhapatnam, Andhra Pradesh
+Guwahati, Assam
+Shimla, Himachal Pradesh
+Jammu, Jammu and Kashmir
+Srinagar, Jammu and Kashmir
+Kannur, Kerala
+Kochi, Kerala
+Kollam, Kerala
+Kozhikode, Kerala
+Malappuram, Kerala
+Thiruvananthapuram, Kerala
+Thrissur, Kerala
+Karimnagar, Telangana
+Warangal, Telangana
+Patna, Bihar
+Puducherry, Puducherry
+Ayodhya, Uttar Pradesh
+Bulandshahr, Uttar Pradesh
+Firozabad, Uttar Pradesh
+Hapur, Uttar Pradesh
+Muzaffarnagar, Uttar Pradesh
+Rae Bareli, Uttar Pradesh
+Rampur, Uttar Pradesh
+Shahjahanpur, Uttar Pradesh
+Jaunpur, Uttar Pradesh
+Alwar, Rajasthan
+Bharatpur, Rajasthan
+Bhilwara, Rajasthan
+Pali, Rajasthan
+Sikar, Rajasthan
+Sri Ganganagar, Rajasthan
+Udaipur, Rajasthan
+Ahmednagar, Maharashtra
+Chandrapur, Maharashtra
+Ichalkaranji, Maharashtra
+Latur, Maharashtra
+Malegaon, Maharashtra
+Panvel, Maharashtra
+Satara, Maharashtra
+Bathinda, Punjab
+Hoshiarpur, Punjab
+Pathankot, Punjab
+Patiala, Punjab
+Bharuch, Gujarat
+Gandhidham, Gujarat
+Gandhinagar, Gujarat
+Junagadh, Gujarat
+Morbi, Gujarat
+Navsari, Gujarat
+Valsad, Gujarat
+Vapi, Gujarat
+Mehsana, Gujarat
+Bhuj, Gujarat
+Baharampur, West Bengal
+Haldia, West Bengal
+Jalpaiguri, West Bengal
+Kharagpur, West Bengal
+Malda, West Bengal
+Cooch Behar, West Bengal
+Bidar, Karnataka
+Davanagere, Karnataka
+Hassan, Karnataka
+Shivamogga, Karnataka
+Tumakuru, Karnataka
+Udupi, Karnataka
+Balasore, Odisha
+Puri, Odisha
+Sambalpur, Odisha
+Burhanpur, Madhya Pradesh
+Chhindwara, Madhya Pradesh
+Dewas, Madhya Pradesh
+Katni, Madhya Pradesh
+Rewa, Madhya Pradesh
+Sagar, Madhya Pradesh
+Satna, Madhya Pradesh
+Durg, Chhattisgarh
+Korba, Chhattisgarh
+Raigarh, Chhattisgarh
+Rajnandgaon, Chhattisgarh
+Deoghar, Jharkhand
+Hazaribagh, Jharkhand
+Cuddalore, Tamil Nadu
+Dindigul, Tamil Nadu
+Hosur, Tamil Nadu
+Kanchipuram, Tamil Nadu
+Nagercoil, Tamil Nadu
+Thoothukudi, Tamil Nadu
+Tiruppur, Tamil Nadu
+Haldwani, Uttarakhand
+Haridwar, Uttarakhand
+Rishikesh, Uttarakhand
+Roorkee, Uttarakhand
+Rudrapur, Uttarakhand
+Ambala, Haryana
+Bhiwani, Haryana
+Hisar, Haryana
+Kurukshetra, Haryana
+Panchkula, Haryana
+Panipat, Haryana
+Rohtak, Haryana
+Sirsa, Haryana
+Sonipat, Haryana
+Yamunanagar, Haryana
+Anantapur, Andhra Pradesh
+Eluru, Andhra Pradesh
+Kadapa, Andhra Pradesh
+Ongole, Andhra Pradesh
+Tirupati, Andhra Pradesh
+Vizianagaram, Andhra Pradesh
+Khammam, Telangana
+Nizamabad, Telangana
+Dibrugarh, Assam
+Jorhat, Assam
+Silchar, Assam
+Dharamshala, Himachal Pradesh
+Solan, Himachal Pradesh
+Alappuzha, Kerala
+Kottayam, Kerala
+Palakkad, Kerala
+Arrah, Bihar
+Begusarai, Bihar
+Bhagalpur, Bihar
+Bihar Sharif, Bihar
+Chapra, Bihar
+Darbhanga, Bihar
+Gaya, Bihar
+Hajipur, Bihar
+Katihar, Bihar
+Muzaffarpur, Bihar
+Purnia, Bihar
+Samastipur, Bihar
+Panaji, Goa
+Margao, Goa
+Vasco da Gama, Goa
+Imphal, Manipur
+Shillong, Meghalaya
+Agartala, Tripura
+Aizawl, Mizoram
+Gangtok, Sikkim
