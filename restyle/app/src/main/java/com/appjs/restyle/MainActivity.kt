@@ -202,7 +202,15 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
             arguments = listOf(navArgument("for") { type = NavType.StringType; nullable = true; defaultValue = null }),
         ) { entry ->
             val forTemplate = Templates.byId(entry.arguments?.getString("for"))
-            TopUpScreen(vm, forTemplate, onClose = { nav.popBackStack() }, onBought = { afterBuying(forTemplate) })
+            TopUpScreen(
+                vm,
+                forTemplate,
+                onClose = { nav.popBackStack() },
+                onBought = { afterBuying(forTemplate) },
+                onSubscribe = {
+                    nav.navigate(Routes.subscribe(forTemplate?.id)) { popUpTo(Routes.TopUp) { inclusive = true } }
+                },
+            )
         }
         composable(Routes.Upload) {
             UploadScreen(

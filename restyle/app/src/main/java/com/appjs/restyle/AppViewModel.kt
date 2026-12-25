@@ -195,6 +195,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Buying [p] now starts its paid trial. */
     fun startsTrial(p: Plan): Boolean = !trialUsed && p.trialEnabled
 
+    /** On a plan or trial, whether or not that plan is still on offer. */
+    val hasPlan: Boolean get() = planId != null
     /** The user's current plan, when it's one of the plans on offer. */
     val plan: Plan? get() = plans.firstOrNull { it.id == planId }
     var catalogLoading by mutableStateOf(false)
@@ -849,6 +851,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 handleBackground(e)
+                // The plan ended since the account was last loaded: reload it, so the screen offers the plans instead
+                if (e is ApiException && e.code == "subscription_required") runCatching { api.me() }.onSuccess(::apply)
                 error = if (e is IllegalStateException) "The payment couldn't be started. Try again." else messageFor(e)
             } finally {
                 paying = false

@@ -53,7 +53,13 @@ import com.appjs.restyle.ui.theme.RIcons
  * needed them, if any. The amounts and the price come from Studio.
  */
 @Composable
-fun TopUpScreen(vm: AppViewModel, forTemplate: StyleTemplate?, onClose: () -> Unit, onBought: () -> Unit) {
+fun TopUpScreen(
+    vm: AppViewModel,
+    forTemplate: StyleTemplate?,
+    onClose: () -> Unit,
+    onBought: () -> Unit,
+    onSubscribe: () -> Unit,
+) {
     val context = LocalContext.current
     val offer = vm.topUpOffer
     var chosen by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -87,42 +93,46 @@ fun TopUpScreen(vm: AppViewModel, forTemplate: StyleTemplate?, onClose: () -> Un
         Modifier.fillMaxSize().background(RColors.Background).navigationBarsPadding().imePadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.fillMaxWidth().height(180.dp)) {
-                CoverStrip(forTemplate)
-                RoundButton(
-                    RIcons.Close, "Close", onClose,
-                    Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
-                    onPhoto = true,
-                )
-            }
-            Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(24.dp)) {
-                Text("Top up coins", style = MaterialTheme.typography.displaySmall)
-                Text(
-                    if (forTemplate != null) {
-                        "${forTemplate.name} uses ${creditsLabel(forTemplate.credits)} per image. You have ${creditsLabel(vm.credits)}."
+        Box(Modifier.weight(1f)) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.fillMaxWidth().height(180.dp)) {
+                    CoverStrip(forTemplate)
+                    RoundButton(
+                        RIcons.Close, "Close", onClose,
+                        Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
+                        onPhoto = true,
+                    )
+                }
+                Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(24.dp)) {
+                    Text("Top up coins", style = MaterialTheme.typography.displaySmall)
+                    Text(
+                        if (forTemplate != null) {
+                            "${forTemplate.name} uses ${creditsLabel(forTemplate.credits)} per image. You have ${creditsLabel(vm.credits)}."
+                        } else {
+                            "You have ${creditsLabel(vm.credits)}."
+                        },
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = RColors.Muted,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    if (offer == null) {
+                        val text = if (!vm.hasPlan) "Subscribe to a plan to get more coins." else "Coins aren't on sale right now."
+                        Text(text, fontSize = 14.sp, color = RColors.Muted, modifier = Modifier.padding(top = 20.dp))
                     } else {
-                        "You have ${creditsLabel(vm.credits)}."
-                    },
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = RColors.Muted,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-                if (offer == null) {
-                    Text("Coins aren't on sale right now.", fontSize = 14.sp, color = RColors.Muted, modifier = Modifier.padding(top = 20.dp))
-                } else {
-                    Column(Modifier.padding(top = 20.dp).selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        offer.amounts.chunked(2).forEach { pair ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                pair.forEach { n ->
-                                    AmountTile(creditsLabel(n), offer.price(n), n == credits, Modifier.weight(1f)) { chosen = n }
+                        Column(Modifier.padding(top = 20.dp).selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            offer.amounts.chunked(2).forEach { pair ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    pair.forEach { n ->
+                                        AmountTile(creditsLabel(n), offer.price(n), n == credits, Modifier.weight(1f)) { chosen = n }
+                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                                 }
-                                if (pair.size == 1) Spacer(Modifier.weight(1f))
                             }
                         }
                     }
                 }
             }
+            StatusBarShade()
         }
 
         Column(Modifier.widthIn(max = 560.dp).padding(horizontal = 24.dp).padding(top = 12.dp, bottom = 16.dp)) {
@@ -150,6 +160,7 @@ fun TopUpScreen(vm: AppViewModel, forTemplate: StyleTemplate?, onClose: () -> Un
                     modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                 )
             }
+            if (offer == null && !vm.hasPlan) PrimaryButton(text = "See plans", onClick = onSubscribe)
             if (offer != null && credits != null) {
                 if (vm.needEmail || vm.needPhone) {
                     PayerFields(vm)

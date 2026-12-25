@@ -405,7 +405,7 @@ private fun OptionPicker(option: StyleOption, value: String, onChange: (String) 
 
 /** Keeps the white clock and status icons readable over a picture at the top of the screen. */
 @Composable
-private fun StatusBarShade() {
+internal fun StatusBarShade() {
     Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(RColors.Scrim, Color.Transparent))).statusBarsPadding().height(24.dp))
 }
 
