@@ -68,13 +68,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import com.appjs.restyle.AppViewModel
 import com.appjs.restyle.data.Creation
 import com.appjs.restyle.data.StyleTemplate
 import com.appjs.restyle.data.Templates
 import com.appjs.restyle.data.creditsLabel
-import com.appjs.restyle.ui.components.BeforeInset
 import com.appjs.restyle.ui.components.CreditsChip
 import com.appjs.restyle.ui.components.HillsArt
 import com.appjs.restyle.ui.components.Pill
@@ -334,24 +332,20 @@ private fun TrendingCard(t: StyleTemplate, onClick: () -> Unit) {
             if (t.coverUrl == null) HillsArt(Modifier.fillMaxSize(), sunRadiusFraction = 0.075f)
             StyleCover(t, Modifier.fillMaxSize())
             CreditCost(t.credits, Modifier.align(Alignment.TopEnd).padding(16.dp))
-            // the before photo sits over the top of the shade
-            Column(Modifier.align(Alignment.BottomStart), verticalArrangement = Arrangement.spacedBy((-60).dp)) {
-                BeforeInset(t, 88.dp, Modifier.zIndex(1f).padding(start = 18.dp))
-                Row(
-                    Modifier.fillMaxWidth().background(PhotoShade).padding(start = 18.dp, end = 18.dp, top = 72.dp, bottom = 18.dp),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Trending", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = RColors.Brand)
-                        Text(t.name, style = MaterialTheme.typography.titleLarge)
-                    }
-                    // The whole card is the button
-                    Box(
-                        Modifier.height(44.dp).background(RColors.Brand, RoundedCornerShape(50)).padding(horizontal = 20.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { Text("Try it", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = RColors.OnBrand) }
+            Row(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().background(PhotoShade).padding(start = 18.dp, end = 18.dp, top = 72.dp, bottom = 18.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Trending", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = RColors.Brand)
+                    Text(t.name, style = MaterialTheme.typography.titleLarge)
                 }
+                // The whole card is the button
+                Box(
+                    Modifier.height(44.dp).background(RColors.Brand, RoundedCornerShape(50)).padding(horizontal = 20.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text("Try it", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = RColors.OnBrand) }
             }
         }
     }
@@ -373,17 +367,13 @@ private fun TemplateTile(t: StyleTemplate, aspect: Float, onClick: () -> Unit) {
                 Pill("New", RColors.Red, RColors.OnBrand, Modifier.align(Alignment.TopStart).padding(12.dp), height = 24.dp)
             }
             CreditCost(t.credits, Modifier.align(Alignment.TopEnd).padding(12.dp))
-            // the before photo sits over the top of the name's shade
-            Column(Modifier.align(Alignment.BottomStart), verticalArrangement = Arrangement.spacedBy((-32).dp)) {
-                BeforeInset(t, 56.dp, Modifier.zIndex(1f).padding(start = 12.dp))
-                Text(
-                    t.name,
-                    fontSize = 15.sp,
-                    lineHeight = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.fillMaxWidth().background(PhotoShade).padding(start = 14.dp, end = 14.dp, top = 40.dp, bottom = 12.dp),
-                )
-            }
+            Text(
+                t.name,
+                fontSize = 15.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().background(PhotoShade).padding(start = 14.dp, end = 14.dp, top = 40.dp, bottom = 12.dp),
+            )
         }
     }
 }
