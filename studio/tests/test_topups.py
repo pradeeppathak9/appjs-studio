@@ -125,10 +125,15 @@ async def test_only_the_steps_on_offer_can_be_bought(app, state, admin, autorev)
     for credits in (1, 499, 750, 5500):
         r = await buy(c, autorev, credits)
         assert r.status_code == 422 and r.json()["error"]["field"] == "credits", credits
-    r = await c.post("/v1/app/topups", json={"credits": 500})  # a phone account without an email
-    assert r.status_code == 422 and r.json()["error"]["field"] == "email"
     assert len(autorev.calls) == calls
     assert (await buy(c, autorev, 5000)).status_code == 201
+
+
+async def test_a_phone_account_needs_no_email(app, state, admin, autorev):
+    c = await seller(app, state, admin, autorev)
+    r = await buy(c, autorev, 500, email=None)
+    assert r.status_code == 201, r.text
+    assert json.loads(autorev.calls.last.request.content)["email"] == "user-9876543210@appjs.tech"
 
 
 async def test_without_a_plan_coins_can_be_bought_and_no_plan_starts(app, state, admin, autorev):

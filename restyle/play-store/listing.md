@@ -40,6 +40,6 @@ Terms of service: https://appjs.tech/terms
 
 Rangpix is made by APPJS Technologies Private Limited.
 
-## What's new in 0.1.8
+## What's new in 0.1.9
 
-New name: Rangpix. Drag to compare before and after. Share your pictures in one tap. Top up coins any time, and pay by UPI or QR code. A smoother start and fixes.
+Faster checkout: pick your UPI app and pay from one screen. See a style's before photo when you open it. Smoother screens and fixes.

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -37,7 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.appjs.restyle.AppViewModel
 import com.appjs.restyle.data.StyleTemplate
 import com.appjs.restyle.data.TopUpOffer
@@ -71,26 +71,24 @@ fun TopUpScreen(
         val activity = context.findActivity() ?: return
         if (credits != null) vm.topUp(activity, credits, app, qrTerms, onBought)
     }
-    fun pickUpiApp() {
+    // Pay in the app shown above the button; with none on the phone, say what can be done
+    fun payByUpi() {
         vm.clearNotice()
         vm.checkUpi()
-        pickingUpiApp = true
+        val app = vm.upiApp
+        if (app == null) pickingUpiApp = true else pay(app)
     }
     val suggestNumber = rememberNumberHint { number ->
         vm.onPayerPhoneChange(number)
-        if (vm.payerDetailsReady()) pickUpiApp()
+        if (vm.payerDetailsReady()) payByUpi()
     }
     LaunchedEffect(Unit) {
         vm.clearError()
         vm.clearNotice()
     }
-    LifecycleResumeEffect(Unit) {
-        vm.checkUpi()
-        onPauseOrDispose {}
-    }
 
     Column(
-        Modifier.fillMaxSize().background(RColors.Background).navigationBarsPadding().imePadding(),
+        Modifier.fillMaxSize().background(RColors.Background).imePadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.weight(1f)) {
@@ -128,7 +126,16 @@ fun TopUpScreen(
             if (coverGone) Box(Modifier.fillMaxWidth().background(RColors.Background).statusBarsPadding())
         }
 
-        Column(Modifier.widthIn(max = 560.dp).padding(horizontal = 24.dp).padding(top = 12.dp, bottom = 16.dp)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(RColors.Surface, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .navigationBarsPadding()
+                .wrapContentWidth()
+                .widthIn(max = 560.dp)
+                .padding(horizontal = 24.dp)
+                .padding(top = 12.dp, bottom = 12.dp),
+        ) {
             vm.notice?.let {
                 Text(
                     it,
@@ -154,22 +161,24 @@ fun TopUpScreen(
                 )
             }
             if (offer != null && credits != null) {
-                if (vm.needEmail || vm.needPhone) {
+                if (vm.needPhone) {
                     PayerFields(vm)
                     Spacer(Modifier.height(12.dp))
                 }
+                PayWithRow(vm.upiApp, enabled = !vm.paying, onChange = { pickingUpiApp = true })
+                Spacer(Modifier.height(8.dp))
                 PrimaryButton(
                     text = "Pay ${offer.price(credits)}",
                     onClick = {
                         when {
-                            vm.payerDetailsReady() -> pickUpiApp()
+                            vm.payerDetailsReady() -> payByUpi()
                             vm.needPhone && vm.payerPhone.isEmpty() -> suggestNumber()
                         }
                     },
                     loading = vm.paying,
                 )
                 Text(
-                    if (vm.hasPlan) "One-time payment through Razorpay. Your plan doesn't change." else "One-time payment through Razorpay. It doesn't start a plan.",
+                    if (vm.hasPlan) "One-time payment. Your plan doesn't change." else "One-time payment. It doesn't start a plan.",
                     fontSize = 12.sp,
                     lineHeight = 18.sp,
                     color = RColors.Muted,
@@ -184,9 +193,11 @@ fun TopUpScreen(
         val terms = "${creditsLabel(credits)}, one-time payment."
         UpiPicker(
             apps = vm.upiApps,
-            amount = offer.price(credits),
-            terms = terms,
-            onPay = { pay(it) },
+            chosen = vm.upiApp,
+            onChoose = { app ->
+                pickingUpiApp = false
+                vm.chooseUpiApp(app)
+            },
             onQr = { pay(null, qrTerms = terms) },
             onDismiss = { pickingUpiApp = false },
             // Razorpay's own checkout

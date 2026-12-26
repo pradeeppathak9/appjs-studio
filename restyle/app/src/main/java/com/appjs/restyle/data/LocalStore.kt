@@ -157,12 +157,13 @@ class LocalStore(private val context: Context) {
         set(v) = prefs.edit().putString("meta.order", v).apply()
 
     /** The email / mobile typed for an earlier checkout (when the account has none), to fill in again. */
-    var payerEmail: String
-        get() = prefs.getString("payer.email", null).orEmpty()
-        set(v) = prefs.edit().putString("payer.email", v).apply()
     var payerPhone: String
         get() = prefs.getString("payer.phone", null).orEmpty()
         set(v) = prefs.edit().putString("payer.phone", v).apply()
+    /** Package of the UPI app the payer last chose to pay in. */
+    var upiApp: String
+        get() = prefs.getString("payer.upi_app", null).orEmpty()
+        set(v) = prefs.edit().putString("payer.upi_app", v).apply()
 
     /** Copies the result into the shared Pictures/Restyle folder. */
     suspend fun saveToGallery(creation: Creation): Boolean = withContext(Dispatchers.IO) {

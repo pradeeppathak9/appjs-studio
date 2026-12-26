@@ -1473,7 +1473,7 @@ export interface paths {
          *     `order_id`, `customer_id` and `recurring: "1"`; when it closes, poll
          *     `GET /subscriptions/orders/{id}` until `status` is no longer `pending`. 409 `payments_unavailable` if
          *     the app takes no payments yet, 409 `conflict` if the user already has a subscription, 422 if the
-         *     gateway needs an email or mobile number the account doesn't have (send `email` / `phone`).
+         *     gateway needs a mobile number the account doesn't have (send `phone`).
          */
         post: operations["checkout_v1_app_subscriptions_post"];
         delete?: never;
@@ -2678,7 +2678,7 @@ export interface components {
             name?: string | null;
             /**
              * Email
-             * @description Razorpay needs one; defaults to the user's email
+             * @description defaults to the user's email, else to a stand-in made from the mobile number
              */
             email?: string | null;
             /**
@@ -4404,7 +4404,7 @@ export interface components {
             name?: string | null;
             /**
              * Email
-             * @description needed when the account has none
+             * @description a stand-in is made from the mobile when the account has none
              */
             email?: string | null;
             /**

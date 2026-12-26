@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -36,14 +39,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -53,7 +63,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.appjs.restyle.AppViewModel
 import com.appjs.restyle.data.Plan
 import com.appjs.restyle.data.StyleTemplate
@@ -65,19 +74,21 @@ import com.appjs.restyle.ui.components.RoundButton
 import com.appjs.restyle.ui.components.StyleCover
 import com.appjs.restyle.ui.theme.RColors
 import com.appjs.restyle.ui.theme.RIcons
+import kotlinx.coroutines.delay
+
+/** The screen has slid into place by now (MainActivity's SLIDE_MS). */
+private const val SLIDE_IN_MS = 500L
 
 /**
  * Shown when the user taps a style they can't afford (or asks for credits).
- * [forTemplate] is the style that sent them here, if any. [payNow]: they already tapped Start trial or
- * Subscribe for [planSlug], so a UPI build opens the list of UPI apps right away (once it has the mobile
- * number Razorpay needs, which is typed above the button).
+ * [forTemplate] is the style that sent them here, if any; [planSlug] the plan to start on. A UPI build pays from
+ * here in one tap: the button opens the UPI app shown above it.
  */
 @Composable
 fun SubscribeScreen(
     vm: AppViewModel,
     forTemplate: StyleTemplate?,
     planSlug: String? = null,
-    payNow: Boolean = false,
     onClose: () -> Unit,
     onSubscribed: () -> Unit,
 ) {
@@ -87,93 +98,135 @@ fun SubscribeScreen(
         ?: vm.plans.firstOrNull { it.badge != null } ?: vm.plans.firstOrNull()
     val canBuy = vm.paymentsEnabled && !vm.hasRenewingPlan
     var pickingUpiApp by rememberSaveable { mutableStateOf(false) }
-    var payNowDone by rememberSaveable { mutableStateOf(false) }
-    // UPI build: pick the UPI app that takes the payment
-    fun showUpiApps() {
+    // UPI build: pay in the app shown above the button; with none on the phone, say what can be done
+    fun payByUpi() {
         vm.clearNotice()
         vm.checkUpi()
-        pickingUpiApp = true
+        val app = vm.upiApp
+        val activity = context.findActivity()
+        when {
+            selected == null || activity == null -> Unit
+            app == null -> pickingUpiApp = true
+            else -> vm.subscribe(activity, selected, app, onDone = onSubscribed)
+        }
     }
-    val suggestNumber = rememberNumberHint { number ->
+    // Asked for on opening, the number is only filled in; asked for by the pay button, it goes on to pay
+    var payAfterNumber by rememberSaveable { mutableStateOf(false) }
+    val numberFocus = remember { FocusRequester() }
+    val suggestNumber = rememberNumberHint(onNone = { runCatching { numberFocus.requestFocus() } }) { number ->
         vm.onPayerPhoneChange(number)
-        if (vm.payerDetailsReady()) showUpiApps()
+        if (payAfterNumber && vm.payerDetailsReady()) payByUpi()
     }
-    fun pickUpiApp() {
+    fun startUpi() {
         when {
             vm.paying -> Unit
-            vm.payerDetailsReady() -> showUpiApps()
-            vm.needPhone && vm.payerPhone.isEmpty() -> suggestNumber()
+            vm.payerDetailsReady() -> payByUpi()
+            vm.needPhone && vm.payerPhone.isEmpty() -> {
+                payAfterNumber = true
+                suggestNumber()
+            }
         }
     }
     LaunchedEffect(Unit) {
         vm.clearError()
         vm.clearNotice()
-        if (payNow && !payNowDone && vm.upiDirect && canBuy) pickUpiApp()
-        payNowDone = true
     }
-    if (vm.upiDirect) {
-        LifecycleResumeEffect(Unit) {
-            vm.checkUpi()
-            onPauseOrDispose {}
+    // The number is all that's left to fill in before paying: once the screen has slid up, offer the phone's own
+    // numbers, or the keyboard when it has none
+    val keyboard = LocalSoftwareKeyboardController.current
+    var numberAsked by rememberSaveable { mutableStateOf(false) }
+    val askNumber = canBuy && selected != null && vm.upiDirect && vm.needPhone && vm.payerPhone.isEmpty()
+    LaunchedEffect(askNumber) {
+        if (askNumber && !numberAsked) {
+            delay(SLIDE_IN_MS)
+            numberAsked = true
+            payAfterNumber = false
+            suggestNumber()
         }
+    }
+
+    // The keyboard pushes the plan's details up with it, so the prices stay in view right above the pay bar
+    val scroll = rememberScrollState()
+    val density = LocalDensity.current
+    val ime = WindowInsets.ime
+    LaunchedEffect(scroll, ime, density) {
+        snapshotFlow { if (ime.getBottom(density) > 0) scroll.maxValue else null }
+            .collect { if (it != null) scroll.scrollTo(it) }
     }
 
     val trial = selected != null && vm.paymentsEnabled && vm.startsTrial(selected)
     Column(
-        Modifier.fillMaxSize().background(RColors.Background).navigationBarsPadding().imePadding(),
+        Modifier.fillMaxSize().background(RColors.Background).imePadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.fillMaxWidth().height(220.dp)) {
-                CoverStrip(forTemplate)
-                RoundButton(
-                    RIcons.Close, "Close", onClose,
-                    Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
-                    onPhoto = true,
-                )
-            }
-            Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 20.dp)) {
-                Text(
-                    if (trial) "${selected.trialDays} days of Rangpix for ${selected.trialPrice}" else "Get coins to create",
-                    style = MaterialTheme.typography.displaySmall,
-                )
-                if (!trial || forTemplate != null) Text(
-                    if (forTemplate != null) {
-                        "${forTemplate.name} uses ${creditsLabel(forTemplate.credits)} per image. " +
-                            "You have ${creditsLabel(vm.credits)}."
-                    } else {
-                        "You have ${creditsLabel(vm.credits)}. Subscribe to get fresh coins every month."
-                    },
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = RColors.Muted,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
+        Box(Modifier.weight(1f)) {
+            Column(Modifier.fillMaxSize().verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.fillMaxWidth().height(220.dp)) { CoverStrip(forTemplate) }
+                Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 20.dp)) {
+                    Text(
+                        if (trial) "${selected.trialDays} days of Rangpix for ${selected.trialPrice}" else "Get coins to create",
+                        style = MaterialTheme.typography.displaySmall,
+                    )
+                    if (!trial || forTemplate != null) Text(
+                        if (forTemplate != null) {
+                            "${forTemplate.name} uses ${creditsLabel(forTemplate.credits)} per image. " +
+                                "You have ${creditsLabel(vm.credits)}."
+                        } else {
+                            "You have ${creditsLabel(vm.credits)}. Subscribe to get fresh coins every month."
+                        },
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = RColors.Muted,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
 
-                Column(Modifier.padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (selected != null) Benefit(creditsBenefit(selected, trial, forTemplate))
-                    Benefit("Any of the ${Templates.all.size} styles")
-                    Benefit("Cancel anytime from your profile")
-                }
+                    Column(Modifier.padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (selected != null) Benefit(creditsBenefit(selected, trial, forTemplate))
+                        Benefit("Any of the ${Templates.all.size} styles")
+                        Benefit(if (trial) "Cancel a day before the trial ends and pay nothing more" else "Cancel anytime from your profile")
+                    }
 
-                if (vm.plans.isEmpty()) {
-                    Text("No plans are on offer right now.", fontSize = 14.sp, color = RColors.Muted, modifier = Modifier.padding(top = 20.dp))
-                }
-                // With one plan there is nothing to choose
-                if (vm.plans.size > 1) Column(
-                    Modifier.padding(top = 20.dp).selectableGroup(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    vm.plans.forEach { p -> PlanCard(p, selected = p == selected, onSelect = { selectedSlug = p.slug }) }
-                }
-                if (selected != null && (trial || vm.plans.size == 1)) PriceTable(selected, trial, Modifier.padding(top = 20.dp))
+                    if (vm.plans.isEmpty()) {
+                        Text("No plans are on offer right now.", fontSize = 14.sp, color = RColors.Muted, modifier = Modifier.padding(top = 20.dp))
+                    }
+                    // With one plan there is nothing to choose
+                    if (vm.plans.size > 1) Column(
+                        Modifier.padding(top = 20.dp).selectableGroup(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        vm.plans.forEach { p -> PlanCard(p, selected = p == selected, onSelect = { selectedSlug = p.slug }) }
+                    }
+                    if (selected != null && (trial || vm.plans.size == 1)) PriceTable(selected, trial, Modifier.padding(top = 20.dp))
 
-                if (canBuy && selected != null && vm.showPayDetails) {
-                    PayDetails(vm, Modifier.padding(top = 24.dp))
+                    if (canBuy && selected != null && vm.showPayDetails) {
+                        PayDetails(vm, Modifier.padding(top = 24.dp))
+                    }
                 }
             }
+            // Once text scrolls up there, the clock needs a plain background
+            val coverGone = with(density) { scroll.value.toDp() } > 180.dp
+            if (coverGone) Box(Modifier.fillMaxWidth().background(RColors.Background).statusBarsPadding())
+            // Stays put: the keyboard opens by itself and scrolls the rest up
+            RoundButton(
+                RIcons.Close, "Close",
+                onClick = {
+                    keyboard?.hide()
+                    onClose()
+                },
+                modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
+                onPhoto = true,
+            )
         }
 
-        Column(Modifier.widthIn(max = 560.dp).padding(horizontal = 24.dp).padding(top = 12.dp, bottom = 16.dp)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(RColors.Surface, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .navigationBarsPadding()
+                .wrapContentWidth()
+                .widthIn(max = 560.dp)
+                .padding(horizontal = 24.dp)
+                .padding(top = 12.dp, bottom = 12.dp),
+        ) {
             vm.notice?.let {
                 Text(
                     it,
@@ -212,11 +265,15 @@ fun SubscribeScreen(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 )
             }
-            if (canBuy && selected != null && vm.upiDirect && (vm.needEmail || vm.needPhone)) {
-                PayerFields(vm)
+            if (canBuy && selected != null && vm.upiDirect && vm.needPhone) {
+                PayerFields(vm, numberFocus)
                 Spacer(Modifier.height(12.dp))
             }
             if (!(vm.paymentsEnabled && vm.hasRenewingPlan)) {
+                if (canBuy && selected != null && vm.upiDirect) {
+                    PayWithRow(vm.upiApp, enabled = !vm.paying, onChange = { pickingUpiApp = true })
+                    Spacer(Modifier.height(8.dp))
+                }
                 PrimaryButton(
                     text = when {
                         !vm.paymentsEnabled -> "Coming soon"
@@ -228,14 +285,14 @@ fun SubscribeScreen(
                         val activity = context.findActivity()
                         when {
                             selected == null || activity == null -> Unit
-                            vm.upiDirect -> pickUpiApp()
+                            vm.upiDirect -> startUpi()
                             else -> vm.subscribe(activity, selected, onDone = onSubscribed)
                         }
                     },
                     enabled = selected != null && vm.paymentsEnabled,
                     loading = vm.paying,
                 )
-                if (selected != null && vm.paymentsEnabled && vm.startsTrial(selected)) {
+                if (selected != null && vm.paymentsEnabled && vm.startsTrial(selected) && !vm.upiDirect) {
                     Text(
                         TrialText.note(selected),
                         fontSize = 12.sp,
@@ -250,7 +307,7 @@ fun SubscribeScreen(
                 if (vm.playEnabled) {
                     "Paid through Google Play. Renews automatically; cancel anytime from your profile."
                 } else if (vm.upiDirect) {
-                    "Paid by UPI Autopay through Razorpay. Renews automatically; cancel anytime from your profile."
+                    "UPI Autopay. Cancel anytime from your UPI app or in Rangpix."
                 } else {
                     "Paid plans are coming soon to the app."
                 },
@@ -267,11 +324,10 @@ fun SubscribeScreen(
         val terms = if (trial) TrialText.note(selected) else "Renews every ${selected.period}. Cancel anytime from your profile."
         UpiPicker(
             apps = vm.upiApps,
-            amount = if (trial) selected.trialPrice else selected.price,
-            terms = terms,
-            onPay = { app ->
+            chosen = vm.upiApp,
+            onChoose = { app ->
                 pickingUpiApp = false
-                context.findActivity()?.let { vm.subscribe(it, selected, app, onDone = onSubscribed) }
+                vm.chooseUpiApp(app)
             },
             onQr = {
                 pickingUpiApp = false
@@ -369,7 +425,7 @@ private fun Benefit(text: String) {
     }
 }
 
-/** UPI Autopay or card, plus the email / mobile Razorpay needs when the account has none. */
+/** UPI Autopay or card, plus the mobile Razorpay needs when the account has none. */
 @Composable
 private fun PayDetails(vm: AppViewModel, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -398,27 +454,25 @@ private fun PayDetails(vm: AppViewModel, modifier: Modifier = Modifier) {
     }
 }
 
-/** The email / mobile Razorpay needs when the account has none. */
+/** The mobile number Razorpay needs when the account has none. */
 @Composable
-internal fun PayerFields(vm: AppViewModel) {
+internal fun PayerFields(vm: AppViewModel, numberFocus: FocusRequester? = null) {
+    val focus = LocalFocusManager.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (vm.needEmail) {
-            PayerField(
-                value = vm.payerEmail,
-                onValueChange = vm::onPayerEmailChange,
-                placeholder = "Email for the receipt",
-                label = "Email",
-                keyboardType = KeyboardType.Email,
-            )
-        }
         if (vm.needPhone) {
             PayerField(
                 value = vm.payerPhone,
-                onValueChange = vm::onPayerPhoneChange,
+                onValueChange = {
+                    val before = vm.payerPhone.length
+                    vm.onPayerPhoneChange(it)
+                    // All ten digits are in: put the keyboard away, the pay button is next
+                    if (before < 10 && vm.payerPhone.length == 10) focus.clearFocus()
+                },
                 placeholder = "10-digit mobile number",
                 label = "Mobile number",
                 keyboardType = KeyboardType.Phone,
                 prefix = vm.countryCode,
+                focusRequester = numberFocus,
             )
         }
     }
@@ -432,6 +486,7 @@ private fun PayerField(
     label: String,
     keyboardType: KeyboardType,
     prefix: String? = null,
+    focusRequester: FocusRequester? = null,
 ) {
     Row(
         Modifier
@@ -461,6 +516,7 @@ private fun PayerField(
             modifier = Modifier
                 .weight(1f)
                 .padding(horizontal = 14.dp)
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                 .semantics { contentDescription = label },
             decorationBox = { inner ->
                 Box(contentAlignment = Alignment.CenterStart) {

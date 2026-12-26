@@ -65,8 +65,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 For a copy installed outside Play, `./gradlew assembleRelease -PupiDirect=true` (version suffix `-upi`) sells plans
 with UPI Autopay through Razorpay only: no card, no Play Billing, whatever Studio's `google_play` says. It breaks Play's
-payments policy, so the bundle tasks refuse it unless `-PupiDirectBundle=true` is added too: only when the owner asks. The payer picks an installed UPI app (`ui/screens/UpiPicker.kt`) and Razorpay's
-custom UI SDK opens it on the autopay request; if it can't, the same order opens in Razorpay Checkout. "Show QR code"
+payments policy, so the bundle tasks refuse it unless `-PupiDirectBundle=true` is added too: only when the owner asks. The Subscribe and top-up screens show one installed UPI app above the pay button ("Change" lists
+the others, `ui/screens/UpiPicker.kt`) and Razorpay's custom UI SDK opens it on the autopay request; if it can't, the same order opens in Razorpay Checkout. "Show QR code"
 (`ui/screens/QrSheet.kt`) draws the same `upi://` link for a UPI app on another phone, and the app asks Studio until it's paid.
 
 To run against a real backend, start `../studio` on :8010 first.

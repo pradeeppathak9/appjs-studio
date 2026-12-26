@@ -7,6 +7,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,6 +45,7 @@ import com.appjs.restyle.ui.screens.UploadScreen
 import com.appjs.restyle.ui.theme.RestyleTheme
 import com.razorpay.PaymentData
 import com.razorpay.PaymentResultWithDataListener
+import kotlinx.coroutines.delay
 
 /** Razorpay Checkout reports to this Activity; the results go to [RazorpayCheckout]. */
 class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
@@ -77,18 +85,23 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
         RazorpayCheckout.deliver(RazorpayCheckout.errorOutcome(code))
 }
 
+/** How long Home is seen before the plans come up over it. */
+private const val OFFER_DELAY_MS = 100L
+/** Between screens: the fade, short so Home is there as the plans come up, and the Subscribe screen's slide. */
+private const val FADE_MS = 300
+private const val SLIDE_MS = 450
+
 private object Routes {
     const val Login = "login"
     const val Otp = "otp"
     const val Home = "home"
     const val Upload = "upload"
     const val Result = "result"
-    const val Subscribe = "subscribe?for={for}&plan={plan}&pay={pay}"
+    const val Subscribe = "subscribe?for={for}&plan={plan}"
     const val TopUp = "topup?for={for}"
     fun topUp(forTemplateId: String? = null) = "topup" + (forTemplateId?.let { "?for=$it" } ?: "")
-    /** [pay]: the user already tapped Start trial / Subscribe on that plan. */
-    fun subscribe(forTemplateId: String? = null, planSlug: String? = null, pay: Boolean = false) =
-        "subscribe" + listOfNotNull(forTemplateId?.let { "for=$it" }, planSlug?.let { "plan=$it" }, if (pay) "pay=true" else null)
+    fun subscribe(forTemplateId: String? = null, planSlug: String? = null) =
+        "subscribe" + listOfNotNull(forTemplateId?.let { "for=$it" }, planSlug?.let { "plan=$it" })
             .joinToString("&").let { if (it.isEmpty()) "" else "?$it" }
 }
 
@@ -120,6 +133,8 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
     // Balance, plan and styles can change on the server (e.g. an admin gives a plan): reload on resume.
     LifecycleResumeEffect(Unit) {
         vm.refresh()
+        // Known before a screen that pays slides in, so its bar doesn't change height on the way
+        if (BuildConfig.UPI_DIRECT) vm.checkUpi()
         onPauseOrDispose { }
     }
     // The session ended (expired, blocked, signed out elsewhere): back to sign-in.
@@ -130,16 +145,38 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
         }
     }
 
-    // After sign-in, while there's no subscription: offer the paid trial or the plans (over Home).
+    // After sign-in, while there's no subscription: offer the paid trial or the plans (over Home). A UPI build
+    // slides up the Subscribe screen, which takes the payment itself, once Home has been seen for a moment.
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
-    if (route == Routes.Home && vm.showSubscriptionPrompt && !splash) {
+    val offerPlans = route == Routes.Home && vm.showSubscriptionPrompt && !splash
+    if (vm.upiDirect) {
+        LaunchedEffect(offerPlans) {
+            if (offerPlans) {
+                delay(OFFER_DELAY_MS)
+                vm.dismissSubscriptionPrompt()
+                nav.navigate(Routes.subscribe())
+            }
+        }
+    } else if (offerPlans) {
         SubscriptionPrompt(vm, onSubscribe = { p ->
             vm.dismissSubscriptionPrompt()
-            nav.navigate(Routes.subscribe(planSlug = p.slug, pay = true))
+            nav.navigate(Routes.subscribe(planSlug = p.slug))
         })
     }
 
-    NavHost(nav, startDestination = if (vm.isLoggedIn) Routes.Home else Routes.Login) {
+    // Screens fade into each other, except Subscribe: it slides up over the one below and back down
+    NavHost(
+        nav,
+        startDestination = if (vm.isLoggedIn) Routes.Home else Routes.Login,
+        enterTransition = { fadeIn(tween(FADE_MS)) },
+        exitTransition = {
+            if (targetState.destination.route == Routes.Subscribe) ExitTransition.KeepUntilTransitionsFinished else fadeOut(tween(FADE_MS))
+        },
+        popEnterTransition = {
+            if (initialState.destination.route == Routes.Subscribe) EnterTransition.None else fadeIn(tween(FADE_MS))
+        },
+        popExitTransition = { fadeOut(tween(FADE_MS)) },
+    ) {
         composable(Routes.Login) {
             LoginScreen(
                 vm,
@@ -188,15 +225,15 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
             arguments = listOf(
                 navArgument("for") { type = NavType.StringType; nullable = true; defaultValue = null },
                 navArgument("plan") { type = NavType.StringType; nullable = true; defaultValue = null },
-                navArgument("pay") { type = NavType.BoolType; defaultValue = false },
             ),
+            enterTransition = { slideInVertically(tween(SLIDE_MS)) { it } },
+            popExitTransition = { slideOutVertically(tween(SLIDE_MS)) { it } },
         ) { entry ->
             val forTemplate = Templates.byId(entry.arguments?.getString("for"))
             SubscribeScreen(
                 vm,
                 forTemplate = forTemplate,
                 planSlug = entry.arguments?.getString("plan"),
-                payNow = entry.arguments?.getBoolean("pay") == true,
                 onClose = { nav.popBackStack() },
                 onSubscribed = { afterBuying(forTemplate) },
             )

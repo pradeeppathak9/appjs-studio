@@ -107,16 +107,14 @@ class ApiClient(
 
     // ---- buying a plan (APPS_API.md, "Buying a plan") ----------------------------------------------
 
-    /** Start a checkout for [planId]. Send [email] / [phone] only when the account lacks them. */
+    /** Start a checkout for [planId]. Send [phone] only when the account lacks one. */
     suspend fun checkout(
         planId: String,
         method: String,
-        email: String?,
         phone: String?,
         playExternalTransactionToken: String? = null,
     ): PaymentOrder {
         val body = JSONObject().put("plan_id", planId).put("method", method)
-        email?.let { body.put("email", it) }
         phone?.let { body.put("phone", it) }
         playExternalTransactionToken?.let { body.put("play_external_transaction_token", it) }
         return PaymentOrder.fromApi(JSONObject(postJson("/v1/app/subscriptions", body)))
@@ -141,10 +139,9 @@ class ApiClient(
 
     // ---- buying coins (APPS_API.md, "Buying coins") ------------------------------------------------
 
-    /** Start a one-time purchase of [credits]. Send [email] / [phone] only when the account lacks them. */
-    suspend fun buyCredits(credits: Int, email: String?, phone: String?): TopUp {
+    /** Start a one-time purchase of [credits]. Send [phone] only when the account lacks one. */
+    suspend fun buyCredits(credits: Int, phone: String?): TopUp {
         val body = JSONObject().put("credits", credits)
-        email?.let { body.put("email", it) }
         phone?.let { body.put("phone", it) }
         return TopUp.fromApi(JSONObject(postJson("/v1/app/topups", body)))
     }

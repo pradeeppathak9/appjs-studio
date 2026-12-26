@@ -203,7 +203,8 @@ or a card) and charges every cycle. The app only opens the gateway's checkout. A
    reports the payment, and each renewal, to Google with it.
 
    Razorpay needs the payer's email and 10-digit mobile number. They default to the account's; send
-   `"email"` / `"phone"` (and optionally `"name"`) when the account lacks them. Errors: 422
+   `"phone"` (and optionally `"name"`) when the account lacks one. An account without an email (phone sign-in)
+   pays as `user-<mobile>@appjs.tech`, so don't ask for one; `"email"` is still accepted. Errors: 422
    `validation_error` with `field` `email` or `phone` (ask for it and retry), 409 `conflict` (already
    subscribed), 409 `payments_unavailable` (the app takes no payments yet), 502
    `payment_gateway_error` (try again later).
