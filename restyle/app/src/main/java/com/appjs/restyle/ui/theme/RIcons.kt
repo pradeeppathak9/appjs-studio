@@ -69,7 +69,6 @@ object RIcons {
     val Coin = icon("coin", 2f, circle(9f, 9f, 6.5f), "M18.2 9.3A6.5 6.5 0 1 1 9.3 18.2")
     val Compare = icon("compare", 2f, "M9 7l-5 5 5 5", "M15 7l5 5-5 5")
     val Flag = icon("flag", 2f, "M5 21V4h12l-2 4 2 4H5")
-    val ChevronDown = icon("chevronDown", 2f, "M6 9l6 6 6-6")
     val ChevronRight = icon("chevronRight", 2f, "M9 6l6 6-6 6")
     val Plus = icon("plus", 2f, "M12 5v14", "M5 12h14")
     val Minus = icon("minus", 2f, "M5 12h14")
