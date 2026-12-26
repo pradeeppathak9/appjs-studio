@@ -13,3 +13,13 @@ Every primary text ends with: Rangpix has more than 30 styles to try. ₹49 for 
 | delhi-snow | Winter, snow in Delhi | Add one photo and see yourself in a snow-covered Delhi. | What if it snowed in Delhi? |
 
 The New Year ads stop after 5 January. The Sankranti kites ad (`restyle-kites-*`) is for the days before 14 January.
+
+# New styles every day (Rangpix)
+
+Its own ad set in the same campaign, not tied to a season. Only true while at least one style is added every day.
+Every primary text ends with: ₹49 for 7 days, then ₹499 a month. Cancel anytime.
+
+| Name | Ad name | Primary text starts with | Headline |
+|---|---|---|---|
+| one-photo | New styles, one photo | Add one photo and see yourself as a comic, a clay figure, an 80s studio portrait and more. New styles every day. | New styles every day |
+| new-look | New styles, new look | One photo, a new look every day: film poster, boxed toy, kite day and more. | A new look for you, every day |
