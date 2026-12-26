@@ -160,6 +160,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun checkUpi() {
         upiApps = UpiApps.find(getApplication())
     }
+
+    private var upiChoice by mutableStateOf(store.upiApp)
+    /** The app the pay button opens: the one last chosen, else the best known. Null when the phone has none. */
+    val upiApp: UpiApp? get() = upiApps.firstOrNull { it.packageName == upiChoice } ?: upiApps.firstOrNull()
+
+    fun chooseUpiApp(app: UpiApp) {
+        upiChoice = app.packageName
+        store.upiApp = app.packageName
+    }
     /** What the gateway needs that the account lacks: an email (phone sign-in), a mobile (Google). */
     val needEmail get() = user?.email.isNullOrBlank()
     val needPhone get() = user?.phone.isNullOrBlank()

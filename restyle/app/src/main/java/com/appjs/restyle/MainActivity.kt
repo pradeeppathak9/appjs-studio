@@ -83,12 +83,11 @@ private object Routes {
     const val Home = "home"
     const val Upload = "upload"
     const val Result = "result"
-    const val Subscribe = "subscribe?for={for}&plan={plan}&pay={pay}"
+    const val Subscribe = "subscribe?for={for}&plan={plan}"
     const val TopUp = "topup?for={for}"
     fun topUp(forTemplateId: String? = null) = "topup" + (forTemplateId?.let { "?for=$it" } ?: "")
-    /** [pay]: the user already tapped Start trial / Subscribe on that plan. */
-    fun subscribe(forTemplateId: String? = null, planSlug: String? = null, pay: Boolean = false) =
-        "subscribe" + listOfNotNull(forTemplateId?.let { "for=$it" }, planSlug?.let { "plan=$it" }, if (pay) "pay=true" else null)
+    fun subscribe(forTemplateId: String? = null, planSlug: String? = null) =
+        "subscribe" + listOfNotNull(forTemplateId?.let { "for=$it" }, planSlug?.let { "plan=$it" })
             .joinToString("&").let { if (it.isEmpty()) "" else "?$it" }
 }
 
@@ -130,12 +129,21 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
         }
     }
 
-    // After sign-in, while there's no subscription: offer the paid trial or the plans (over Home).
+    // After sign-in, while there's no subscription: offer the paid trial or the plans (over Home). A UPI build
+    // goes straight to the Subscribe screen, which takes the payment itself, so there is one screen, not two.
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
-    if (route == Routes.Home && vm.showSubscriptionPrompt && !splash) {
+    val offerPlans = route == Routes.Home && vm.showSubscriptionPrompt && !splash
+    if (vm.upiDirect) {
+        LaunchedEffect(offerPlans) {
+            if (offerPlans) {
+                vm.dismissSubscriptionPrompt()
+                nav.navigate(Routes.subscribe())
+            }
+        }
+    } else if (offerPlans) {
         SubscriptionPrompt(vm, onSubscribe = { p ->
             vm.dismissSubscriptionPrompt()
-            nav.navigate(Routes.subscribe(planSlug = p.slug, pay = true))
+            nav.navigate(Routes.subscribe(planSlug = p.slug))
         })
     }
 
@@ -188,7 +196,6 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
             arguments = listOf(
                 navArgument("for") { type = NavType.StringType; nullable = true; defaultValue = null },
                 navArgument("plan") { type = NavType.StringType; nullable = true; defaultValue = null },
-                navArgument("pay") { type = NavType.BoolType; defaultValue = false },
             ),
         ) { entry ->
             val forTemplate = Templates.byId(entry.arguments?.getString("for"))
@@ -196,7 +203,6 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
                 vm,
                 forTemplate = forTemplate,
                 planSlug = entry.arguments?.getString("plan"),
-                payNow = entry.arguments?.getBoolean("pay") == true,
                 onClose = { nav.popBackStack() },
                 onSubscribed = { afterBuying(forTemplate) },
             )

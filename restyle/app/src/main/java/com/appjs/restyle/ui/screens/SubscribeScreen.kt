@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -68,16 +69,14 @@ import com.appjs.restyle.ui.theme.RIcons
 
 /**
  * Shown when the user taps a style they can't afford (or asks for credits).
- * [forTemplate] is the style that sent them here, if any. [payNow]: they already tapped Start trial or
- * Subscribe for [planSlug], so a UPI build opens the list of UPI apps right away (once it has the mobile
- * number Razorpay needs, which is typed above the button).
+ * [forTemplate] is the style that sent them here, if any; [planSlug] the plan to start on. A UPI build pays from
+ * here in one tap: the button opens the UPI app shown above it.
  */
 @Composable
 fun SubscribeScreen(
     vm: AppViewModel,
     forTemplate: StyleTemplate?,
     planSlug: String? = null,
-    payNow: Boolean = false,
     onClose: () -> Unit,
     onSubscribed: () -> Unit,
 ) {
@@ -87,29 +86,32 @@ fun SubscribeScreen(
         ?: vm.plans.firstOrNull { it.badge != null } ?: vm.plans.firstOrNull()
     val canBuy = vm.paymentsEnabled && !vm.hasRenewingPlan
     var pickingUpiApp by rememberSaveable { mutableStateOf(false) }
-    var payNowDone by rememberSaveable { mutableStateOf(false) }
-    // UPI build: pick the UPI app that takes the payment
-    fun showUpiApps() {
+    // UPI build: pay in the app shown above the button; with none on the phone, say what can be done
+    fun payByUpi() {
         vm.clearNotice()
         vm.checkUpi()
-        pickingUpiApp = true
+        val app = vm.upiApp
+        val activity = context.findActivity()
+        when {
+            selected == null || activity == null -> Unit
+            app == null -> pickingUpiApp = true
+            else -> vm.subscribe(activity, selected, app, onDone = onSubscribed)
+        }
     }
     val suggestNumber = rememberNumberHint { number ->
         vm.onPayerPhoneChange(number)
-        if (vm.payerDetailsReady()) showUpiApps()
+        if (vm.payerDetailsReady()) payByUpi()
     }
-    fun pickUpiApp() {
+    fun startUpi() {
         when {
             vm.paying -> Unit
-            vm.payerDetailsReady() -> showUpiApps()
+            vm.payerDetailsReady() -> payByUpi()
             vm.needPhone && vm.payerPhone.isEmpty() -> suggestNumber()
         }
     }
     LaunchedEffect(Unit) {
         vm.clearError()
         vm.clearNotice()
-        if (payNow && !payNowDone && vm.upiDirect && canBuy) pickUpiApp()
-        payNowDone = true
     }
     if (vm.upiDirect) {
         LifecycleResumeEffect(Unit) {
@@ -120,7 +122,7 @@ fun SubscribeScreen(
 
     val trial = selected != null && vm.paymentsEnabled && vm.startsTrial(selected)
     Column(
-        Modifier.fillMaxSize().background(RColors.Background).navigationBarsPadding().imePadding(),
+        Modifier.fillMaxSize().background(RColors.Background).imePadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -173,7 +175,16 @@ fun SubscribeScreen(
             }
         }
 
-        Column(Modifier.widthIn(max = 560.dp).padding(horizontal = 24.dp).padding(top = 12.dp, bottom = 16.dp)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(RColors.Surface, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .navigationBarsPadding()
+                .wrapContentWidth()
+                .widthIn(max = 560.dp)
+                .padding(horizontal = 24.dp)
+                .padding(top = 12.dp, bottom = 12.dp),
+        ) {
             vm.notice?.let {
                 Text(
                     it,
@@ -217,6 +228,10 @@ fun SubscribeScreen(
                 Spacer(Modifier.height(12.dp))
             }
             if (!(vm.paymentsEnabled && vm.hasRenewingPlan)) {
+                if (canBuy && selected != null && vm.upiDirect) {
+                    PayWithRow(vm.upiApp, enabled = !vm.paying, onChange = { pickingUpiApp = true })
+                    Spacer(Modifier.height(8.dp))
+                }
                 PrimaryButton(
                     text = when {
                         !vm.paymentsEnabled -> "Coming soon"
@@ -228,7 +243,7 @@ fun SubscribeScreen(
                         val activity = context.findActivity()
                         when {
                             selected == null || activity == null -> Unit
-                            vm.upiDirect -> pickUpiApp()
+                            vm.upiDirect -> startUpi()
                             else -> vm.subscribe(activity, selected, onDone = onSubscribed)
                         }
                     },
@@ -267,11 +282,10 @@ fun SubscribeScreen(
         val terms = if (trial) TrialText.note(selected) else "Renews every ${selected.period}. Cancel anytime from your profile."
         UpiPicker(
             apps = vm.upiApps,
-            amount = if (trial) selected.trialPrice else selected.price,
-            terms = terms,
-            onPay = { app ->
+            chosen = vm.upiApp,
+            onChoose = { app ->
                 pickingUpiApp = false
-                context.findActivity()?.let { vm.subscribe(it, selected, app, onDone = onSubscribed) }
+                vm.chooseUpiApp(app)
             },
             onQr = {
                 pickingUpiApp = false
