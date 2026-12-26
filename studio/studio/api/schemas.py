@@ -327,6 +327,15 @@ class TemplateStatusIn(BaseModel):
     status: Literal["draft", "active"]
 
 
+class TemplateUsage(BaseModel):
+    """How much the app's clients used one template (console tests don't count)."""
+
+    template_id: UUID
+    runs: int
+    failed: int = Field(description="of `runs`, how many failed")
+    people: int = Field(description="signed-in users, plus devices for runs without a sign-in")
+
+
 class TemplateOrderIn(BaseModel):
     template_ids: list[UUID] = Field(max_length=500)
 

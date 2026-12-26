@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import UploadFile
-from sqlalchemy import String, func, select, update
+from sqlalchemy import String, cast, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from studio.config import Settings
@@ -48,6 +49,14 @@ VERSION_FIELDS = (
     "tags",
     "note",
 )
+
+
+@dataclass
+class UsageCount:
+    template_id: UUID
+    runs: int
+    failed: int
+    people: int
 
 
 @dataclass
@@ -254,6 +263,29 @@ class TemplateService:
             elif status:
                 q = q.where(Template.status == status)
             return [TemplateView(t, v, u) for t, v, u in await s.execute(q)]
+
+    async def usage(self, app_id: UUID, days: int | None = None) -> list[UsageCount]:
+        """Runs of each live template by the app's clients (not console tests), most used first."""
+        # a signed-in user counts once whatever the device; without a sign-in, the device stands in
+        person = func.coalesce(cast(Job.app_user_id, String), Job.device_id)
+        ran = (Job.template_id == Template.id) & (Job.app_id == app_id) & Job.created_by.is_(None)
+        if days is not None:
+            ran &= Job.created_at > datetime.now(UTC) - timedelta(days=days)
+        runs = func.count(Job.id)
+        async with self.db() as s:
+            rows = await s.execute(
+                select(
+                    Template.id,
+                    runs,
+                    runs.filter(Job.status == "failed"),
+                    func.count(func.distinct(person)),
+                )
+                .outerjoin(Job, ran)
+                .where(Template.app_id == app_id, Template.deleted_at.is_(None))
+                .group_by(Template.id)
+                .order_by(runs.desc(), Template.position, Template.created_at)
+            )
+            return [UsageCount(*row) for row in rows]
 
     async def versions(self, template_id: UUID) -> list[tuple[TemplateVersion, User]]:
         async with self.db() as s:

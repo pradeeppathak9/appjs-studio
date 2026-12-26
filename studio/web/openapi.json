@@ -1307,6 +1307,74 @@
     }
    }
   },
+  "/v1/apps/{app_id}/manage/templates/usage": {
+   "get": {
+    "tags": [
+     "app dashboard"
+    ],
+    "summary": "Manage Usage",
+    "description": "How often the app's users ran each template, most used first. Unused templates are listed with 0.",
+    "operationId": "manage_usage_v1_apps__app_id__manage_templates_usage_get",
+    "parameters": [
+     {
+      "name": "app_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "App Id"
+      }
+     },
+     {
+      "name": "days",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer",
+         "maximum": 3650,
+         "minimum": 1
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "only the last N days; default all time",
+       "title": "Days"
+      },
+      "description": "only the last N days; default all time"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/TemplateUsage"
+         },
+         "title": "Response Manage Usage V1 Apps  App Id  Manage Templates Usage Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/v1/apps/{app_id}/manage/templates/order": {
    "put": {
     "tags": [
@@ -10878,6 +10946,38 @@
      "base_version"
     ],
     "title": "TemplateUpdate"
+   },
+   "TemplateUsage": {
+    "properties": {
+     "template_id": {
+      "type": "string",
+      "format": "uuid",
+      "title": "Template Id"
+     },
+     "runs": {
+      "type": "integer",
+      "title": "Runs"
+     },
+     "failed": {
+      "type": "integer",
+      "title": "Failed",
+      "description": "of `runs`, how many failed"
+     },
+     "people": {
+      "type": "integer",
+      "title": "People",
+      "description": "signed-in users, plus devices for runs without a sign-in"
+     }
+    },
+    "type": "object",
+    "required": [
+     "template_id",
+     "runs",
+     "failed",
+     "people"
+    ],
+    "title": "TemplateUsage",
+    "description": "How much the app's clients used one template (console tests don't count)."
    },
    "TemplateVersionOut": {
     "properties": {

@@ -31,6 +31,7 @@ export type MyApp = S["MyApp"];
 export type MemberOut = S["MemberOut"];
 export type Membership = S["Membership"];
 export type AppDetail = S["AppDetail"];
+export type TemplateUsage = S["TemplateUsage"];
 export type AppCatalog = S["AppCatalog"];
 export type AppKeyOut = S["AppKeyOut"];
 export type AppKeyCreated = S["AppKeyCreated"];

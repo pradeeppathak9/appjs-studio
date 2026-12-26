@@ -22,6 +22,7 @@ from studio.api.schemas import (
     TemplatePublic,
     TemplateSaved,
     TemplateStatusIn,
+    TemplateUsage,
     TemplateVersionOut,
     UploadOut,
     UserRef,
@@ -373,6 +374,16 @@ async def manage_create(
 ):
     view, warnings = await state.templates.create(ctx.principal.user, ctx.app.id, body)
     return TemplateSaved(template=await full_of(state, view, True), warnings=warnings)
+
+
+@manage.get("/usage", response_model=list[TemplateUsage])
+async def manage_usage(
+    days: int | None = Query(None, ge=1, le=3650, description="only the last N days; default all time"),
+    ctx: AppContext = Depends(editor),
+    state: AppState = Depends(get_state),
+):
+    """How often the app's users ran each template, most used first. Unused templates are listed with 0."""
+    return await state.templates.usage(ctx.app.id, days)
 
 
 @manage.put("/order", status_code=204)
