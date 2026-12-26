@@ -743,6 +743,51 @@
     }
    }
   },
+  "/v1/apps/{app_id}/templates/{ref}/cover-gif": {
+   "get": {
+    "tags": [
+     "app dashboard"
+    ],
+    "summary": "Template Cover Gif",
+    "operationId": "template_cover_gif_v1_apps__app_id__templates__ref__cover_gif_get",
+    "parameters": [
+     {
+      "name": "ref",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Ref"
+      }
+     },
+     {
+      "name": "app_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "App Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/v1/apps/{app_id}/templates/{ref}/before": {
    "get": {
     "tags": [
@@ -4110,6 +4155,42 @@
     ],
     "summary": "App Template Cover",
     "operationId": "app_template_cover_v1_app_templates__ref__cover_get",
+    "parameters": [
+     {
+      "name": "ref",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Ref"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/app/templates/{ref}/cover-gif": {
+   "get": {
+    "tags": [
+     "app clients"
+    ],
+    "summary": "App Template Cover Gif",
+    "description": "The cover as a short looping GIF, for templates with a moving cover.",
+    "operationId": "app_template_cover_gif_v1_app_templates__ref__cover_gif_get",
     "parameters": [
      {
       "name": "ref",
@@ -10449,6 +10530,11 @@
       "title": "Gif Effect",
       "default": ""
      },
+     "gif_cover": {
+      "type": "boolean",
+      "title": "Gif Cover",
+      "default": false
+     },
      "note": {
       "anyOf": [
        {
@@ -10746,6 +10832,18 @@
       "title": "Before Url",
       "description": "the photo the cover was made from, for a before/after view"
      },
+     "cover_gif_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cover Gif Url",
+      "description": "the cover as a moving GIF, to show in its place"
+     },
      "category": {
       "type": "string",
       "title": "Category",
@@ -10962,6 +11060,11 @@
       "title": "Gif Effect",
       "default": ""
      },
+     "gif_cover": {
+      "type": "boolean",
+      "title": "Gif Cover",
+      "default": false
+     },
      "note": {
       "anyOf": [
        {
@@ -11147,6 +11250,11 @@
       "title": "Gif Effect",
       "description": "fireworks, confetti, snow or sparkle; empty = no GIF"
      },
+     "gif_cover": {
+      "type": "boolean",
+      "title": "Gif Cover",
+      "description": "apps show the cover as a GIF"
+     },
      "note": {
       "anyOf": [
        {
@@ -11185,6 +11293,7 @@
      "category",
      "tags",
      "gif_effect",
+     "gif_cover",
      "note",
      "created_by",
      "created_at"

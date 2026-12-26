@@ -284,7 +284,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 Templates.all = it
                 catalogError = null
                 if (Templates.byId(templateId) == null) templateId = Templates.first.id
-                val pictures = it.mapNotNull { t -> t.coverUrl } + it.mapNotNull { t -> t.beforeUrl }
+                val pictures = it.mapNotNull { t -> t.coverUrl } + it.mapNotNull { t -> t.coverGifUrl } + it.mapNotNull { t -> t.beforeUrl }
                 viewModelScope.launch { Covers.prefetch(pictures) }
             }
             .onFailure {

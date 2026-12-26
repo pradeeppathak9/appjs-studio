@@ -24,6 +24,8 @@ data class StyleTemplate(
     val subtitle: String = "",
     /** The style's cover picture (a path under the API base url), or null if it has none. */
     val coverUrl: String? = null,
+    /** The cover as a GIF, when Studio wants it moving on Home. */
+    val coverGifUrl: String? = null,
     /** The photo the cover was made from, for a before/after split; null if the style has none. */
     val beforeUrl: String? = null,
     /** Tagged [SPLIT_TAG] in Studio: its two pictures line up, so they show as one with a line to drag. */
@@ -152,6 +154,7 @@ object Templates {
             trending = TRENDING_TAG in tags,
             subtitle = description,
             coverUrl = o.str("cover_url"),
+            coverGifUrl = o.str("cover_gif_url"),
             beforeUrl = o.str("before_url"),
             samePose = SPLIT_TAG in tags,
             gif = o.optBoolean("gif"),

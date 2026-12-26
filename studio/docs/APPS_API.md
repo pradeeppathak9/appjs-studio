@@ -309,6 +309,7 @@ deleted templates are never returned.
       "has_reference_images": false,
       "cover_url": "/v1/app/templates/ghibli-gemini/cover?v=3",
       "before_url": "/v1/app/templates/ghibli-gemini/before?v=3",
+      "cover_gif_url": null,
       "category": "Anime",
       "tags": ["before-after-split"],
       "gif": false,
@@ -325,6 +326,8 @@ How to build the screen from it:
 - `before_url`: the photo the cover was made from, for a before/after split. The style may have changed the
   pose or the scene, so the two line up only when `tags` has `before-after-split`. It can be
   `null`: show the cover alone then. Load it the same way as `cover_url`.
+- `cover_gif_url`: the cover as a moving GIF (under 1 MB, 2.4 s loop), or `null`. When set, show it in place of the still
+  cover on the main list, so people see that the style makes GIFs; keep the still under it while it loads. Cache it by URL.
 - `category`: the group to list it under (`""` when none is set).
 - `tags`: how to show the template (see "Tags" below).
 - `inputs`: one image picker per entry; `label` is the text to show; `name` is the form field name.
@@ -378,6 +381,8 @@ read it from the list, not from the picture. When it is true, offer "Make it a G
 to it. It costs no credits. The first request draws it, which takes a few seconds; later ones are quick. 404 `not_found`:
 the job isn't finished, isn't this user's, isn't an image, or the template has GIFs off. The effect is drawn over the
 picture, which itself doesn't change, so words in the picture stay as they are.
+
+With **Moving cover** on as well, the template also has a `cover_gif_url`: its cover drawn with the same effect.
 
 ### Run a template — `POST /v1/app/templates/{slug}/generations`
 

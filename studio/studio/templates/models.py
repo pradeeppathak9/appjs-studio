@@ -65,6 +65,7 @@ class TemplateFields(BaseModel):
     tags: list[str] = Field(default_factory=list, max_length=10)  # how apps show it (see tags.py)
     # the effect an app user's finished picture can be turned into a GIF with (media/gifs.py); "" = no GIF
     gif_effect: str = Field("", pattern=f"^({'|'.join(EFFECTS)})?$")
+    gif_cover: bool = False  # apps show the cover moving, with the same effect
     note: str | None = Field(None, max_length=500)
 
     @field_validator("tags")

@@ -120,3 +120,31 @@ async def test_gif_effect_is_checked(creator):
     video = {**GIFTED, "media_type": "video", "model": "fake-video-1"}
     r = await creator.post(url, json=video)
     assert r.status_code == 422 and "gif_effect" in r.text
+
+
+async def test_a_moving_cover_is_a_choice_per_template(app, admin, creator, ws):
+    async def upload():
+        files = {"file": ("c.png", night((400, 500)), "image/png")}
+        return (await creator.post(creator.ws + "/uploads", files=files)).json()["id"]
+
+    r = await creator.post(creator.ws + "/manage/templates", json={**GIFTED, "gif_cover": True})
+    assert r.status_code == 422 and "gif_cover" in r.text  # no cover to move
+    cover = await upload()
+    r = await creator.post(
+        creator.ws + "/manage/templates",
+        json={**GIFTED, "gif_effect": "", "cover_upload": cover, "gif_cover": True},
+    )
+    assert r.status_code == 422 and "gif_cover" in r.text  # no effect to move it with
+
+    await create_template(creator, {**GIFTED, "cover_upload": cover, "gif_cover": True})
+    await create_template(creator, {**GIFTED, "slug": "still-cover", "cover_upload": cover})
+    android = await key_client(app, admin, ws.id)
+    listed = {t["slug"]: t for t in (await android.get("/v1/app/templates")).json()["templates"]}
+    assert listed["still-cover"]["gif"] and listed["still-cover"]["cover_gif_url"] is None
+    assert (await android.get("/v1/app/templates/still-cover/cover-gif")).status_code == 404
+    # installed apps still get the still
+    assert (await android.get(listed["gifted"]["cover_url"])).headers["content-type"] == "image/png"
+    r = await android.get(listed["gifted"]["cover_gif_url"])
+    assert r.status_code == 200 and r.headers["content-type"] == "image/gif"
+    assert Image.open(io.BytesIO(r.content)).n_frames == FRAMES
+    assert (await creator.get(creator.ws + "/templates/gifted/cover-gif")).content == r.content

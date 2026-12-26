@@ -16,6 +16,7 @@ import {
   Select,
   Skeleton,
   Stack,
+  Switch,
   Table,
   Tabs,
   TagsInput,
@@ -686,6 +687,13 @@ function EditorForm({
                     allowDeselect={false}
                     w={260}
                     {...form.getInputProps("gif_effect")}
+                  />
+                )}
+                {v.media_type === "image" && v.gif_effect !== "" && (
+                  <Switch
+                    label="Moving cover"
+                    description="Apps show the cover as a GIF with this effect on their main page. Keep it to a few templates: moving pictures use more of a phone's data and battery."
+                    {...form.getInputProps("gif_cover", { type: "checkbox" })}
                   />
                 )}
                 <ReferenceImages form={form} />

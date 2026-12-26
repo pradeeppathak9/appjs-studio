@@ -48,6 +48,7 @@ VERSION_FIELDS = (
     "category",
     "tags",
     "gif_effect",
+    "gif_cover",
     "note",
 )
 
@@ -88,6 +89,7 @@ def _version_row(template_id: UUID, version: int, f: TemplateFields, actor: User
         category=f.category.strip(),
         tags=f.tags,
         gif_effect=f.gif_effect,
+        gif_cover=f.gif_cover,
         note=f.note,
         created_by=actor.id,
     )
@@ -144,6 +146,8 @@ class TemplateService:
             err("params.n", "must be 1 for video")
         if f.media_type == "video" and f.gif_effect:
             err("gif_effect", "only for image templates")
+        if f.gif_cover and not (f.gif_effect and f.cover_upload):
+            err("gif_cover", "needs a cover image and a GIF effect")
         for v in f.variables:
             if v.choices and v.default and v.default not in v.choices:
                 err(f"variables.{v.name}.default", "must be one of the choices")

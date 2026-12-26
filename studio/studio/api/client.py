@@ -25,6 +25,7 @@ from studio.api.templates import (
     public_of,
     serve_before,
     serve_cover,
+    serve_cover_gif,
 )
 from studio.apps.service import AppPrincipal
 from studio.deps import AppState, app_key, app_user_if_required, get_state
@@ -60,6 +61,14 @@ async def app_template_cover(
     ref: str, a: AppPrincipal = Depends(app_key), state: AppState = Depends(get_state)
 ):
     return await serve_cover(state, await state.templates.get(a.app.id, ref, active_only=True))
+
+
+@router.get("/templates/{ref}/cover-gif", response_class=FileResponse)
+async def app_template_cover_gif(
+    ref: str, a: AppPrincipal = Depends(app_key), state: AppState = Depends(get_state)
+):
+    """The cover as a short looping GIF, for templates with a moving cover."""
+    return await serve_cover_gif(state, await state.templates.get(a.app.id, ref, active_only=True))
 
 
 @router.get("/templates/{ref}/before", response_class=FileResponse)

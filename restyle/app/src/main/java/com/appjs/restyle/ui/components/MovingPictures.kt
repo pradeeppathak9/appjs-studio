@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -30,9 +31,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** The GIF at [path], playing for as long as it's on screen. */
+/** The GIF at [path], playing for as long as it's on screen. Without a [description] screen readers skip it. */
 @Composable
-fun GifPicture(path: String, description: String, modifier: Modifier = Modifier) {
+fun GifPicture(path: String, description: String?, modifier: Modifier = Modifier) {
     var gif by remember(path) { mutableStateOf<Drawable?>(null) }
     LaunchedEffect(path) {
         gif = withContext(Dispatchers.IO) { runCatching { ImageDecoder.decodeDrawable(ImageDecoder.createSource(File(path))) }.getOrNull() }
@@ -46,7 +47,7 @@ fun GifPicture(path: String, description: String, modifier: Modifier = Modifier)
     AndroidView(
         factory = { ImageView(it).apply { scaleType = ImageView.ScaleType.CENTER_CROP } },
         update = { it.setImageDrawable(gif) },
-        modifier = modifier.semantics { contentDescription = description },
+        modifier = if (description == null) modifier.clearAndSetSemantics {} else modifier.semantics { contentDescription = description },
     )
 }
 

@@ -44,6 +44,13 @@ object Covers {
 
     suspend fun loadSmall(url: String): ImageBitmap? = load(url, smallKey(url), SMALL_WIDTH)
 
+    /** The path of the file at [url], for a GIF, which plays from disk; null if it can't be loaded now. */
+    suspend fun onDiskPath(url: String): String? {
+        val file = file(url) ?: return null
+        if (!onDisk(url)) bytes(url)
+        return file.path.takeIf { onDisk(url) }
+    }
+
     private suspend fun load(url: String, key: String, maxWidth: Int): ImageBitmap? {
         cache.get(key)?.let { return it }
         val image = bytes(url)?.let { withContext(Dispatchers.Default) { decode(it, maxWidth) } } ?: return null

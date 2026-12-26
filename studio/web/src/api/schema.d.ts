@@ -326,6 +326,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/apps/{app_id}/templates/{ref}/cover-gif": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Template Cover Gif */
+        get: operations["template_cover_gif_v1_apps__app_id__templates__ref__cover_gif_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/apps/{app_id}/templates/{ref}/before": {
         parameters: {
             query?: never;
@@ -1315,6 +1332,26 @@ export interface paths {
         };
         /** App Template Cover */
         get: operations["app_template_cover_v1_app_templates__ref__cover_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/app/templates/{ref}/cover-gif": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * App Template Cover Gif
+         * @description The cover as a short looping GIF, for templates with a moving cover.
+         */
+        get: operations["app_template_cover_gif_v1_app_templates__ref__cover_gif_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4096,6 +4133,11 @@ export interface components {
              * @default
              */
             gif_effect: string;
+            /**
+             * Gif Cover
+             * @default false
+             */
+            gif_cover: boolean;
             /** Note */
             note?: string | null;
             /** Slug */
@@ -4212,6 +4254,11 @@ export interface components {
              */
             before_url?: string | null;
             /**
+             * Cover Gif Url
+             * @description the cover as a moving GIF, to show in its place
+             */
+            cover_gif_url?: string | null;
+            /**
              * Category
              * @description the group to list it under; empty when none is set
              */
@@ -4298,6 +4345,11 @@ export interface components {
              * @default
              */
             gif_effect: string;
+            /**
+             * Gif Cover
+             * @default false
+             */
+            gif_cover: boolean;
             /** Note */
             note?: string | null;
             /** Base Version */
@@ -4368,6 +4420,11 @@ export interface components {
              * @description fireworks, confetti, snow or sparkle; empty = no GIF
              */
             gif_effect: string;
+            /**
+             * Gif Cover
+             * @description apps show the cover as a GIF
+             */
+            gif_cover: boolean;
             /** Note */
             note: string | null;
             created_by: components["schemas"]["UserRef"];
@@ -5214,6 +5271,36 @@ export interface operations {
         };
     };
     template_cover_v1_apps__app_id__templates__ref__cover_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+                app_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    template_cover_gif_v1_apps__app_id__templates__ref__cover_gif_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -7363,6 +7450,35 @@ export interface operations {
         };
     };
     app_template_cover_v1_app_templates__ref__cover_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    app_template_cover_gif_v1_app_templates__ref__cover_gif_get: {
         parameters: {
             query?: never;
             header?: never;
