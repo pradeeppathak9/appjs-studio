@@ -156,7 +156,7 @@ class ApiClient(
 
     suspend fun templates(): List<StyleTemplate> {
         val arr = JSONObject(get("/v1/app/templates")).getJSONArray("templates")
-        return (0 until arr.length()).map { i -> Templates.fromApi(arr.getJSONObject(i), first = i == 0) }
+        return (0 until arr.length()).map { i -> Templates.fromApi(arr.getJSONObject(i)) }
             .filter { it.slots.isNotEmpty() } // a style here always starts from a photo
     }
 

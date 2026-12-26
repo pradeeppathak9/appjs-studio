@@ -220,7 +220,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // --- New-creation draft --------------------------------------------
     var templateId by mutableStateOf("")
         private set
-    val template: StyleTemplate get() = Templates.byId(templateId) ?: Templates.trending
+    val template: StyleTemplate get() = Templates.byId(templateId) ?: Templates.first
     var ratio by mutableStateOf(OutputRatio.Portrait)
     /** The photos picked, by slot position (see [selectTemplate] for what a change of style keeps). */
     private val photos = mutableStateMapOf<Int, Bitmap>()
@@ -279,7 +279,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .onSuccess {
                 Templates.all = it
                 catalogError = null
-                if (Templates.byId(templateId) == null) templateId = Templates.trending.id
+                if (Templates.byId(templateId) == null) templateId = Templates.first.id
                 val pictures = it.mapNotNull { t -> t.coverUrl } + it.mapNotNull { t -> t.beforeUrl }
                 viewModelScope.launch { Covers.prefetch(pictures) }
             }

@@ -19,6 +19,7 @@ data class StyleTemplate(
     val color: Color,
     val credits: Int,
     val isNew: Boolean = false,
+    /** Tagged `trending` in Studio: one of the big cards at the top of Home. */
     val trending: Boolean = false,
     val subtitle: String = "",
     /** The style's cover picture (a path under the API base url), or null if it has none. */
@@ -78,7 +79,10 @@ object Templates {
     fun byId(id: String?): StyleTemplate? = all.firstOrNull { it.id == id }
 
     /** The first style (the dashboard order puts it first), or a placeholder while nothing is loaded. */
-    val trending: StyleTemplate get() = all.firstOrNull { it.trending } ?: all.firstOrNull() ?: PLACEHOLDER
+    val first: StyleTemplate get() = all.firstOrNull() ?: PLACEHOLDER
+
+    /** The big cards at the top of Home: the styles tagged for it in Studio, else the first style. */
+    val trending: List<StyleTemplate> get() = all.filter { it.trending }.take(MAX_TRENDING).ifEmpty { all.take(1) }
 
     private val PLACEHOLDER = StyleTemplate("", "Style", "", "All", Color(0xFF2F4B3A), 0)
 
@@ -113,13 +117,15 @@ object Templates {
     // The tags this app acts on; it ignores any other (Studio's docs/APPS_API.md, "Tags").
     private const val SPLIT_TAG = "before-after-split"
     private const val NEW_TAG = "new"
+    private const val TRENDING_TAG = "trending"
+    private const val MAX_TRENDING = 5
 
     private val palette = listOf(
         Color(0xFF2F4B3A), Color(0xFF3B1F5C), Color(0xFF7A3B1D), Color(0xFF1E3A5F),
         Color(0xFF8A4B2E), Color(0xFF24364F), Color(0xFF5A4632), Color(0xFF2B1640),
     )
 
-    fun fromApi(o: JSONObject, first: Boolean): StyleTemplate {
+    fun fromApi(o: JSONObject): StyleTemplate {
         val slug = o.getString("slug")
         val description = o.str("description").orEmpty()
         val hint = hints[slug]
@@ -132,7 +138,7 @@ object Templates {
             color = hint?.color ?: palette[abs(slug.hashCode()) % palette.size],
             credits = o.optInt("credit_cost", 1),
             isNew = NEW_TAG in tags || hint?.isNew ?: false,
-            trending = first,
+            trending = TRENDING_TAG in tags,
             subtitle = description,
             coverUrl = o.str("cover_url"),
             beforeUrl = o.str("before_url"),

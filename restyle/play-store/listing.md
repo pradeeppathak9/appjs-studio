@@ -40,6 +40,6 @@ Terms of service: https://appjs.tech/terms
 
 Rangpix is made by APPJS Technologies Private Limited.
 
-## What's new in 0.1.9
+## What's new in 0.1.10
 
-Faster checkout: pick your UPI app and pay from one screen. See a style's before photo when you open it. Smoother screens and fixes.
+See a style's before photo when you open it. Smoother screens and smooth checkout and minor fixes

@@ -361,6 +361,7 @@ rest**, so a template always works without them:
 |---|---|---|
 | `before-after-split` | shows `before_url` and `cover_url` as one picture with a line to drag between them (they have the same pose and framing) | shows `before_url` small over a corner of `cover_url`, or the cover alone |
 | `new` | puts a "New" badge on its tile | nothing |
+| `trending` | shows it in the swiping cards at the top of Home, in the order of the list; the first 5 only, so tag 3 to 5. With none tagged, the first template is the one card | shows the first template as the one card |
 
 A tag never says what a template needs in order to run, such as a second photo or a video player: that is
 worked out from its inputs and output and listed in `requires` (above), so the two can't disagree. For two
