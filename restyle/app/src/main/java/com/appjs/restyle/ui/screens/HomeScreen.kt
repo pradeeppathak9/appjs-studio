@@ -373,7 +373,7 @@ private fun TrendingCard(t: StyleTemplate, onClick: () -> Unit) {
     ) {
         Box {
             if (t.coverUrl == null) HillsArt(Modifier.fillMaxSize(), sunRadiusFraction = 0.075f)
-            StyleCover(t, Modifier.fillMaxSize())
+            StyleCover(t, Modifier.fillMaxSize(), moving = true)
             CreditCost(t.credits, Modifier.align(Alignment.TopEnd).padding(16.dp))
             Row(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth().background(PhotoShade).padding(start = 18.dp, end = 18.dp, top = 72.dp, bottom = 18.dp),
@@ -405,7 +405,7 @@ private fun TemplateTile(t: StyleTemplate, aspect: Float, onClick: () -> Unit) {
     ) {
         Box {
             Icon(RIcons.ImageThin, null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.align(Alignment.Center).size(48.dp))
-            StyleCover(t, Modifier.fillMaxSize())
+            StyleCover(t, Modifier.fillMaxSize(), moving = true)
             if (t.isNew) {
                 Pill("New", RColors.Red, RColors.OnBrand, Modifier.align(Alignment.TopStart).padding(12.dp), height = 24.dp)
             }
@@ -484,7 +484,7 @@ private fun CreationTile(c: Creation, onClick: () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(bottom = 4.dp)) {
             Text(t?.name ?: "Creation", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Text(
-                "${c.ratio.label} · " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(c.createdAt)),
+                (if (c.videoPath != null) "Video" else c.ratio.label) + " · " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(c.createdAt)),
                 fontSize = 12.sp,
                 color = RColors.Muted,
             )

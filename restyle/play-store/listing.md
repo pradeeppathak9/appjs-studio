@@ -40,6 +40,6 @@ Terms of service: https://appjs.tech/terms
 
 Rangpix is made by APPJS Technologies Private Limited.
 
-## What's new in 0.1.10
+## What's new in 0.1.11
 
-See a style's before photo when you open it. Smoother screens and smooth checkout and minor fixes
+Turn New Year pictures into a GIF with fireworks or confetti and share it. New styles every day, and minor fixes

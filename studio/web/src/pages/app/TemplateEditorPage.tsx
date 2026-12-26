@@ -16,6 +16,7 @@ import {
   Select,
   Skeleton,
   Stack,
+  Switch,
   Table,
   Tabs,
   TagsInput,
@@ -476,6 +477,7 @@ function EditorForm({
     before_url: v.cover_upload && v.before_upload ? `/v1/apps/${app.id}/uploads/${v.before_upload}` : null,
     category: v.category,
     tags: v.tags,
+    gif: v.media_type === "image" && v.gif_effect !== "",
     credit_cost: Number(v.credit_cost) || 0,
     requires: [], // the server works it out on save
   };
@@ -671,6 +673,29 @@ function EditorForm({
                   data={["before-after-split", "new", "trending"]}
                   {...form.getInputProps("tags")}
                 />
+                {v.media_type === "image" && (
+                  <Select
+                    label="GIF effect"
+                    description="Lets app users turn their finished picture into a short GIF, free of coins. Fireworks need a dark sky near the top; a picture without one gets confetti."
+                    data={[
+                      { value: "", label: "No GIF" },
+                      { value: "fireworks", label: "Fireworks" },
+                      { value: "confetti", label: "Confetti" },
+                      { value: "snow", label: "Snow" },
+                      { value: "sparkle", label: "Sparkle" },
+                    ]}
+                    allowDeselect={false}
+                    w={260}
+                    {...form.getInputProps("gif_effect")}
+                  />
+                )}
+                {v.media_type === "image" && v.gif_effect !== "" && (
+                  <Switch
+                    label="Moving cover"
+                    description="Apps show the cover as a GIF with this effect on their main page. Keep it to a few templates: moving pictures use more of a phone's data and battery."
+                    {...form.getInputProps("gif_cover", { type: "checkbox" })}
+                  />
+                )}
                 <ReferenceImages form={form} />
               </Stack>
             </Section>

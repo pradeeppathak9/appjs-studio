@@ -27,6 +27,10 @@ export type EditorValues = {
   category: string;
   /** how apps show it, such as `before-after-split` */
   tags: string[];
+  /** the effect finished pictures can become a GIF with; "" = no GIF */
+  gif_effect: string;
+  /** apps show the cover moving, with that effect */
+  gif_cover: boolean;
   note: string;
   /** credits a signed-in app user pays per run (template pricing, not versioned) */
   credit_cost: number | string;
@@ -53,6 +57,8 @@ export const EMPTY_TEMPLATE: EditorValues = {
   before_upload: null,
   category: "",
   tags: [],
+  gif_effect: "",
+  gif_cover: false,
   note: "",
   credit_cost: 1,
 };
@@ -89,6 +95,8 @@ export function fromVersion(v: TemplateVersion, slug: string, creditCost: number
     before_upload: v.before_upload ?? null,
     category: v.category,
     tags: v.tags,
+    gif_effect: v.gif_effect,
+    gif_cover: v.gif_cover,
     note: "",
     credit_cost: creditCost,
   };
@@ -123,6 +131,9 @@ export function toBody(v: EditorValues): Omit<TemplateCreate, "slug"> {
     before_upload: v.before_upload,
     category: v.category,
     tags: v.tags,
+    // a video template has none, and the field is hidden then
+    gif_effect: v.media_type === "image" ? v.gif_effect : "",
+    gif_cover: v.media_type === "image" && v.gif_effect !== "" && v.gif_cover,
     note: v.note || null,
     credit_cost: v.credit_cost === "" ? null : Number(v.credit_cost),
   };

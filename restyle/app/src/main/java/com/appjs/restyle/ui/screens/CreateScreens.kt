@@ -93,6 +93,8 @@ import com.appjs.restyle.data.StyleTemplate
 import com.appjs.restyle.data.Templates
 import com.appjs.restyle.data.creditsLabel
 import com.appjs.restyle.ui.components.BeforeInset
+import com.appjs.restyle.ui.components.GifPicture
+import com.appjs.restyle.ui.components.LoopingVideo
 import com.appjs.restyle.ui.components.PhotoShade
 import com.appjs.restyle.ui.components.PrimaryButton
 import com.appjs.restyle.ui.components.RoundButton
@@ -228,7 +230,7 @@ fun UploadScreen(
                 }
                 StyleStrip(selectedId = t.id, onPick = vm::selectTemplate)
                 t.options.forEach { o -> OptionPicker(o, vm.option(o)) { vm.setOption(o, it) } }
-                RatioPicker(vm.ratio, { vm.ratio = it }, Modifier.padding(horizontal = 20.dp))
+                if (!t.video) RatioPicker(vm.ratio, { vm.ratio = it }, Modifier.padding(horizontal = 20.dp))
             }
 
             // ---- the button
@@ -237,7 +239,7 @@ fun UploadScreen(
                     vm.error?.let { Text(it, fontSize = 13.sp, lineHeight = 18.sp, color = RColors.Error) }
                     if (vm.canAfford) {
                         PrimaryButton(
-                            text = "Create · ${creditsLabel(t.credits)}",
+                            text = "${if (t.video) "Create video" else "Create"} · ${creditsLabel(t.credits)}",
                             onClick = { vm.generate(onGenerated) },
                             enabled = vm.photosReady,
                         )
@@ -272,7 +274,7 @@ fun UploadScreen(
                 onDismiss = { choosing = null },
             )
         }
-        if (vm.generating) GeneratingOverlay(t.name)
+        if (vm.generating) GeneratingOverlay(t.name, t.video)
     }
 }
 
@@ -517,7 +519,7 @@ private fun RatioPicker(ratio: OutputRatio, onPick: (OutputRatio) -> Unit, modif
 }
 
 @Composable
-private fun GeneratingOverlay(styleName: String) {
+private fun GeneratingOverlay(styleName: String, video: Boolean) {
     Box(
         Modifier
             .fillMaxSize()
@@ -528,7 +530,7 @@ private fun GeneratingOverlay(styleName: String) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             CircularProgressIndicator(color = RColors.Brand, strokeWidth = 3.dp, modifier = Modifier.size(48.dp))
             Text("Applying $styleName…", style = MaterialTheme.typography.titleLarge)
-            Text("This usually takes a few seconds.", fontSize = 14.sp, color = RColors.Muted)
+            Text(if (video) "A video takes a few minutes. Keep the app open." else "This usually takes a few seconds.", fontSize = 14.sp, color = RColors.Muted)
         }
     }
 }
@@ -558,6 +560,9 @@ fun ResultScreen(
     val t = Templates.byId(c.templateId) ?: Templates.first
     var saving by remember { mutableStateOf(false) }
     var reporting by remember { mutableStateOf(false) }
+    val after = vm.currentResult
+    // a video keeps the shape it was made in; a picture has the one that was asked for
+    val shape = if (c.videoPath != null && after != null) after.width.toFloat() / after.height else c.ratio.w.toFloat() / c.ratio.h
     val others = Templates.all.filter { it.id != t.id }
     // looked up again on coming back, in case one was installed or removed
     var shareApps by remember { mutableStateOf(emptyList<ShareApp>()) }
@@ -574,17 +579,32 @@ fun ResultScreen(
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
-                    .aspectRatio(c.ratio.w.toFloat() / c.ratio.h, matchHeightConstraintsFirst = c.ratio == OutputRatio.Story)
+                    .aspectRatio(shape, matchHeightConstraintsFirst = shape < 0.7f)
                     .clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))
                     .background(t.color),
                 contentAlignment = Alignment.Center,
             ) {
-                val after = vm.currentResult
-                if (after != null) {
+                val gif = c.gifPath
+                if (after != null && c.videoPath != null) {
+                    Image(remember(after) { after.asImageBitmap() }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    LoopingVideo(c.videoPath, "Your video in ${t.name}", Modifier.fillMaxSize())
+                } else if (gif != null && vm.showGif) {
+                    GifPicture(gif, "Your GIF in ${t.name}", Modifier.fillMaxSize())
+                } else if (after != null) {
                     // made from several photos: one of them is no "before"
                     CompareSlider(vm.currentOriginal.takeIf { t.slots.size == 1 }, after, "Your photo in ${t.name}", Modifier.fillMaxSize())
                 } else {
                     CircularProgressIndicator(color = RColors.Brand, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+                }
+                if (vm.canMakeGif || gif != null) {
+                    GifSwitch(
+                        made = gif != null,
+                        making = vm.makingGif,
+                        on = vm.showGif,
+                        onMake = { vm.makeGif { Toast.makeText(context, "Couldn't make the GIF. Try again.", Toast.LENGTH_SHORT).show() } },
+                        onSwitch = { vm.showGif = it },
+                        Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
+                    )
                 }
             }
             StatusBarShade()
@@ -621,7 +641,7 @@ fun ResultScreen(
                             saving = false
                             Toast.makeText(
                                 context,
-                                if (ok) "Saved to Pictures/Rangpix" else "Couldn't save the image",
+                                if (!ok) "Couldn't save it" else if (c.videoPath != null) "Saved to Movies/Rangpix" else "Saved to Pictures/Rangpix",
                                 Toast.LENGTH_SHORT,
                             ).show()
                         }
@@ -667,6 +687,44 @@ fun ResultScreen(
                     }
                 },
             )
+        }
+    }
+}
+
+/** Over the picture: "Make it a GIF", then once there is one, a choice of which of the two to see, save and share. */
+@Composable
+private fun GifSwitch(
+    made: Boolean,
+    making: Boolean,
+    on: Boolean,
+    onMake: () -> Unit,
+    onSwitch: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (!made) {
+        Surface(onClick = onMake, enabled = !making, shape = RoundedCornerShape(50), color = RColors.Scrim, contentColor = RColors.Ink, modifier = modifier.height(44.dp)) {
+            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (making) {
+                    CircularProgressIndicator(color = RColors.Brand, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                } else {
+                    Icon(RIcons.Sparkles, null, tint = RColors.Brand, modifier = Modifier.size(18.dp))
+                }
+                Text(if (making) "Making your GIF…" else "Make it a GIF", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        return
+    }
+    Row(modifier.height(44.dp).background(RColors.Scrim, RoundedCornerShape(50)).padding(4.dp).selectableGroup()) {
+        listOf("Photo" to false, "GIF" to true).forEach { (label, gif) ->
+            Box(
+                Modifier
+                    .height(36.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (on == gif) RColors.Brand else Color.Transparent)
+                    .selectable(selected = on == gif, role = Role.RadioButton, onClick = { onSwitch(gif) })
+                    .padding(horizontal = 18.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (on == gif) RColors.OnBrand else RColors.Ink) }
         }
     }
 }

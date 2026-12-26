@@ -24,12 +24,18 @@ data class StyleTemplate(
     val subtitle: String = "",
     /** The style's cover picture (a path under the API base url), or null if it has none. */
     val coverUrl: String? = null,
+    /** The cover as a GIF, when Studio wants it moving on Home. */
+    val coverGifUrl: String? = null,
     /** The photo the cover was made from, for a before/after split; null if the style has none. */
     val beforeUrl: String? = null,
     /** Tagged [SPLIT_TAG] in Studio: its two pictures line up, so they show as one with a line to drag. */
     val samePose: Boolean = false,
     /** The photos it takes, one picker each, in the order the server gives them. */
     val slots: List<PhotoSlot> = listOf(PhotoSlot("photo", "Your photo")),
+    /** Its finished pictures can be turned into a GIF, as set in Studio. */
+    val gif: Boolean = false,
+    /** It makes a short video instead of a picture. */
+    val video: Boolean = false,
     /** What else the person can set, such as a mood or a name. */
     val options: List<StyleOption> = emptyList(),
 ) {
@@ -49,7 +55,7 @@ enum class OutputRatio(val label: String, val hint: String, val w: Int, val h: I
     Story("9:16", "Story", 9, 16),
 }
 
-/** One generated image the user has made. */
+/** One picture or video the user has made. */
 data class Creation(
     val id: String,
     val templateId: String,
@@ -61,10 +67,17 @@ data class Creation(
     val jobId: String? = null,
     /** The account it was made with: each account sees only its own creations on a shared phone. */
     val userId: String? = null,
+    /** The video, for a style that makes one; [resultPath] is then its first frame. */
+    val videoPath: String? = null,
+    /** The picture as a GIF, once it has been made. */
+    val gifPath: String? = null,
 )
 
-/** A styled image and the server job that made it. */
-class Generated(val image: android.graphics.Bitmap, val jobId: String)
+/** What a run made and the server job that made it: [image], or the first frame of [media] when that's a video or GIF. */
+class Generated(val image: android.graphics.Bitmap, val jobId: String, val media: Media? = null)
+
+/** A downloaded result that moves. */
+class Media(val file: java.io.File, val isVideo: Boolean)
 
 /**
  * The app's styles, as last loaded from the server (observable by Compose). The server decides which
@@ -141,8 +154,11 @@ object Templates {
             trending = TRENDING_TAG in tags,
             subtitle = description,
             coverUrl = o.str("cover_url"),
+            coverGifUrl = o.str("cover_gif_url"),
             beforeUrl = o.str("before_url"),
             samePose = SPLIT_TAG in tags,
+            gif = o.optBoolean("gif"),
+            video = o.str("media_type") == "video",
             slots = o.getJSONArray("inputs").objects().map {
                 val name = it.getString("name")
                 PhotoSlot(name, it.str("label")?.ifBlank { null } ?: name, it.optBoolean("required", true))

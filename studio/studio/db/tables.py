@@ -245,6 +245,8 @@ class TemplateVersion(Base):
     before_upload: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True), ForeignKey("uploads.id"))
     category: Mapped[str] = mapped_column(String(40), server_default="")
     tags: Mapped[list[str]] = mapped_column(ARRAY(String(40)), server_default="{}")
+    gif_effect: Mapped[str] = mapped_column(String(16), server_default="")  # "" = no GIF
+    gif_cover: Mapped[bool] = mapped_column(Boolean, server_default="false")
     note: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), ForeignKey("users.id"))
     created_at: Mapped[datetime] = _ts(default_now=True)

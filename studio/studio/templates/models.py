@@ -2,6 +2,7 @@ import re
 
 from pydantic import BaseModel, Field, field_validator
 
+from studio.media.gifs import EFFECTS
 from studio.templates.tags import clean_tags
 
 SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{1,62}[a-z0-9])$")
@@ -62,6 +63,9 @@ class TemplateFields(BaseModel):
     before_upload: str | None = None  # an upload shown next to the cover as the photo it was made from
     category: str = Field("", max_length=40)  # the group apps list it under, such as "Retro"
     tags: list[str] = Field(default_factory=list, max_length=10)  # how apps show it (see tags.py)
+    # the effect an app user's finished picture can be turned into a GIF with (media/gifs.py); "" = no GIF
+    gif_effect: str = Field("", pattern=f"^({'|'.join(EFFECTS)})?$")
+    gif_cover: bool = False  # apps show the cover moving, with the same effect
     note: str | None = Field(None, max_length=500)
 
     @field_validator("tags")

@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFi
 from fastapi.responses import FileResponse
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
-from studio.api.assets import serve_file
+from studio.api.assets import drawn_gif, serve_file
 from studio.api.schemas import (
     AppCatalog,
     AppInfo,
@@ -119,6 +119,12 @@ def before_url(view: TemplateView, url_base: str) -> str | None:
     return f"{url_base}/templates/{t.slug}/before?v={v.version}" if has_pair else None
 
 
+def cover_gif_url(view: TemplateView, url_base: str) -> str | None:
+    t, v = view.template, view.version
+    moving = v.gif_cover and v.gif_effect and v.cover_upload
+    return f"{url_base}/templates/{t.slug}/cover-gif?v={v.version}" if moving else None
+
+
 def public_of(view: TemplateView, url_base: str) -> TemplatePublic:
     t, v = view.template, view.version
     return TemplatePublic(
@@ -135,8 +141,10 @@ def public_of(view: TemplateView, url_base: str) -> TemplatePublic:
         has_reference_images=bool(v.reference_uploads),
         cover_url=cover_url(view, url_base),
         before_url=before_url(view, url_base),
+        cover_gif_url=cover_gif_url(view, url_base),
         category=v.category,
         tags=v.tags,
+        gif=bool(v.gif_effect),
         credit_cost=t.credit_cost,
         requires=required_features(v.media_type, v.inputs),
     )
@@ -161,6 +169,8 @@ def version_of(v, user) -> TemplateVersionOut:
         before_upload=v.before_upload,
         category=v.category,
         tags=v.tags,
+        gif_effect=v.gif_effect,
+        gif_cover=v.gif_cover,
         note=v.note,
         created_by=UserRef(id=user.id, name=user.name),
         created_at=v.created_at,
@@ -209,6 +219,24 @@ async def serve_before(state: AppState, view: TemplateView):
     return await _serve_picture(state, view.version.before_upload, "before", f"{view.template.slug}-before")
 
 
+async def serve_cover_gif(state: AppState, view: TemplateView):
+    """The cover drawn with the template's GIF effect; kept per cover image and effect."""
+    v = view.version
+    if not (v.gif_cover and v.gif_effect):
+        raise NotFoundError("this template has no moving cover")
+    row = await state.templates.get_upload(v.cover_upload) if v.cover_upload else None
+    if row is None:
+        raise NotFoundError("cover image is gone")
+    name = f"{row.id}-gif-{v.gif_effect}"
+
+    async def keep(data: bytes) -> None:
+        await state.store.put_upload(name, data, "gif")
+
+    path = f"uploads/{name}.gif"
+    await drawn_gif(state, row.path, v.gif_effect, path, keep)
+    return serve_file(state, path, "image/gif", f"{view.template.slug}.gif")
+
+
 # ---- my apps -----------------------------------------------------------------------------------
 
 
@@ -249,6 +277,14 @@ async def get_template(ref: str, ctx: AppContext = Depends(tester), state: AppSt
 @router.get("/templates/{ref}/cover", response_class=FileResponse)
 async def template_cover(ref: str, ctx: AppContext = Depends(tester), state: AppState = Depends(get_state)):
     return await serve_cover(state, await state.templates.get(ctx.app.id, ref, active_only=not ctx.can_edit))
+
+
+@router.get("/templates/{ref}/cover-gif", response_class=FileResponse)
+async def template_cover_gif(
+    ref: str, ctx: AppContext = Depends(tester), state: AppState = Depends(get_state)
+):
+    view = await state.templates.get(ctx.app.id, ref, active_only=not ctx.can_edit)
+    return await serve_cover_gif(state, view)
 
 
 @router.get("/templates/{ref}/before", response_class=FileResponse)

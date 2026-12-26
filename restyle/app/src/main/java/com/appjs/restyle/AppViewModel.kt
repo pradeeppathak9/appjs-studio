@@ -238,6 +238,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var currentResult by mutableStateOf<Bitmap?>(null)
         private set
+    /** The result screen shows, saves and shares the GIF rather than the picture. */
+    var showGif by mutableStateOf(false)
+    var makingGif by mutableStateOf(false)
+        private set
 
     init {
         Covers.fetch = api::cover
@@ -280,7 +284,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 Templates.all = it
                 catalogError = null
                 if (Templates.byId(templateId) == null) templateId = Templates.first.id
-                val pictures = it.mapNotNull { t -> t.coverUrl } + it.mapNotNull { t -> t.beforeUrl }
+                val pictures = it.mapNotNull { t -> t.coverUrl } + it.mapNotNull { t -> t.coverGifUrl } + it.mapNotNull { t -> t.beforeUrl }
                 viewModelScope.launch { Covers.prefetch(pictures) }
             }
             .onFailure {
@@ -585,7 +589,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val sent = t.slots.mapIndexedNotNull { i, slot -> photos[i]?.let { slot.name to it } }
         val main = photos[t.mainSlot] ?: sent.first().second
         val options = t.options.associate { it.name to option(it) }
-        val r = ratio
+        val r = if (t.video) OutputRatio.Story else ratio // a video follows the photo's own shape
         viewModelScope.launch {
             generating = true
             error = null
@@ -593,10 +597,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // the server charged the run: show its new balance now, not after the image is ready
                 val generated = generator.generate(sent, t, r, options) { left -> credits = left }
                 val result = generated.image
-                val original = ImageUtils.cropToRatio(main, r)
-                val c = store.addCreation(original, result, generated.jobId, t, r, user?.id)
+                val original = if (t.video) main else ImageUtils.cropToRatio(main, r)
+                val c = store.addCreation(original, result, generated.jobId, t, r, user?.id, generated.media)
                 creations.add(0, c)
                 current = c
+                showGif = c.gifPath != null
                 photosFor = c.id
                 currentOriginal = original
                 currentResult = result
@@ -624,11 +629,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openCreation(c: Creation) {
         current = c
+        showGif = c.gifPath != null
         currentOriginal = null
         currentResult = null
         viewModelScope.launch {
             currentResult = store.loadBitmap(c.resultPath)
             currentOriginal = store.loadBitmap(c.originalPath)
+        }
+    }
+
+    /** Whether the open creation can be turned into a GIF: Studio decides, style by style. */
+    val canMakeGif: Boolean
+        get() = current?.let { it.gifPath == null && it.videoPath == null && it.jobId != null && Templates.byId(it.templateId)?.gif == true } ?: false
+
+    /** Gets the open creation's GIF from Studio, free of coins, and shows it. */
+    fun makeGif(onFailed: () -> Unit) {
+        val c = current ?: return
+        val jobId = c.jobId ?: return
+        if (makingGif) return
+        makingGif = true
+        viewModelScope.launch {
+            runCatching { store.addGif(c, api.gif(jobId)) }
+                .onSuccess { made ->
+                    val i = creations.indexOfFirst { it.id == made.id }
+                    if (i >= 0) creations[i] = made
+                    if (current?.id == made.id) {
+                        current = made
+                        showGif = true
+                    }
+                }
+                .onFailure { handleBackground(it); onFailed() }
+            makingGif = false
         }
     }
 
@@ -643,10 +674,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun saveCurrent(onResult: (Boolean) -> Unit) {
         val c = current ?: return
-        viewModelScope.launch { onResult(store.saveToGallery(c)) }
+        viewModelScope.launch { onResult(store.saveToGallery(c, showGif)) }
     }
 
-    fun shareIntent(app: ShareApp? = null): Intent? = current?.let { store.shareIntent(it, app) }
+    fun shareIntent(app: ShareApp? = null): Intent? = current?.let { store.shareIntent(it, showGif, app) }
 
     // ---- plans ---------------------------------------------------------------------------------
 

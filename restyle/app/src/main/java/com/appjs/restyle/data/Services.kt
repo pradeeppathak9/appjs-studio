@@ -25,7 +25,8 @@ interface ImageGenerator {
 }
 
 /** Runs the style's template on AppJs Studio: the first photo is cropped to the chosen ratio, and
- *  the template (aspect ratio "auto") returns an image of the same shape. The other photos go whole. */
+ *  the template (aspect ratio "auto") returns an image of the same shape. The other photos go whole,
+ *  and so does a video's: it has only two shapes, upright and wide, and takes the nearer one. */
 class ApiImageGenerator(private val api: ApiClient) : ImageGenerator {
     override suspend fun generate(
         photos: List<Pair<String, Bitmap>>,
@@ -35,9 +36,9 @@ class ApiImageGenerator(private val api: ApiClient) : ImageGenerator {
         onCharged: (credits: Int) -> Unit,
     ): Generated {
         val sent = withContext(Dispatchers.Default) {
-            photos.mapIndexed { i, (slot, photo) -> slot to if (i == 0) ImageUtils.cropToRatio(photo, ratio) else photo }
+            photos.mapIndexed { i, (slot, photo) -> slot to if (i == 0 && !template.video) ImageUtils.cropToRatio(photo, ratio) else photo }
         }
-        return api.generate(template.id, sent, options, onCharged)
+        return api.generate(template.id, sent, options, template.video, onCharged)
     }
 }
 

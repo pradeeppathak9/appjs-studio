@@ -309,8 +309,10 @@ deleted templates are never returned.
       "has_reference_images": false,
       "cover_url": "/v1/app/templates/ghibli-gemini/cover?v=3",
       "before_url": "/v1/app/templates/ghibli-gemini/before?v=3",
+      "cover_gif_url": null,
       "category": "Anime",
       "tags": ["before-after-split"],
+      "gif": false,
       "credit_cost": 2,
       "requires": []
     }
@@ -324,6 +326,8 @@ How to build the screen from it:
 - `before_url`: the photo the cover was made from, for a before/after split. The style may have changed the
   pose or the scene, so the two line up only when `tags` has `before-after-split`. It can be
   `null`: show the cover alone then. Load it the same way as `cover_url`.
+- `cover_gif_url`: the cover as a moving GIF (under 1 MB, 2.4 s loop), or `null`. When set, show it in place of the still
+  cover on the main list, so people see that the style makes GIFs; keep the still under it while it loads. Cache it by URL.
 - `category`: the group to list it under (`""` when none is set).
 - `tags`: how to show the template (see "Tags" below).
 - `inputs`: one image picker per entry; `label` is the text to show; `name` is the form field name.
@@ -349,7 +353,7 @@ result**. Each other thing a template needs has a feature name, listed in its `r
 - Templates that need a feature the app didn't send are left out of the list. Fetching or running one
   anyway is 409 `app_update_required` with `details: [{"requires": ["video_output"]}]`; nothing is charged.
 - An optional extra slot needs no feature: an app that ignores it still works.
-- Rangpix for Android sends `inputs` since 0.1.7. No Rangpix app plays video yet, so none sends `video_output` and video templates stay hidden in all of them.
+- Rangpix for Android sends `inputs` since 0.1.7. It sends `video_output` too since 0.1.11; older ones never see video templates.
 - Send a feature only once the app really supports it. Unknown names are ignored.
 
 ### Tags
@@ -366,6 +370,19 @@ rest**, so a template always works without them:
 A tag never says what a template needs in order to run, such as a second photo or a video player: that is
 worked out from its inputs and output and listed in `requires` (above), so the two can't disagree. For two
 photos, name the slots with their labels ("Him", "Her"): the app draws one picker per entry of `inputs`.
+
+### GIFs
+
+`gif` (true or false) on a template says whether its finished pictures can also be had as a short looping GIF. It is
+set in the console (the template's **GIF effect**: fireworks, confetti, snow or sparkle) and can change at any time, so
+read it from the list, not from the picture. When it is true, offer "Make it a GIF" on a finished picture:
+
+`GET /v1/app/generations/{id}/gif` → the GIF (`image/gif`, about 490 × 612 at 4:5, around 1 MB, 2.4 s loop), or a `307`
+to it. It costs no credits. The first request draws it, which takes a few seconds; later ones are quick. 404 `not_found`:
+the job isn't finished, isn't this user's, isn't an image, or the template has GIFs off. The effect is drawn over the
+picture, which itself doesn't change, so words in the picture stay as they are.
+
+With **Moving cover** on as well, the template also has a `cover_gif_url`: its cover drawn with the same effect.
 
 ### Run a template — `POST /v1/app/templates/{slug}/generations`
 

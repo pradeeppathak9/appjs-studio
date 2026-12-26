@@ -1,5 +1,6 @@
 package com.appjs.restyle.ui.components
 
+import android.animation.ValueAnimator
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -336,14 +337,20 @@ fun HillsArt(modifier: Modifier = Modifier, sunRadiusFraction: Float = 0.12f) {
 
 /**
  * The style's cover picture, cropped to fill [modifier]. Draws nothing until it has loaded (or if the
- * style has no cover), so put it over the card's colour, which then stays as the placeholder.
+ * style has no cover), so put it over the card's colour, which then stays as the placeholder. [moving]: play
+ * its GIF over the still, for a style that has one, unless the phone's animations are turned off.
  */
 @Composable
-fun StyleCover(t: StyleTemplate, modifier: Modifier = Modifier) {
+fun StyleCover(t: StyleTemplate, modifier: Modifier = Modifier, moving: Boolean = false) {
     val url = t.coverUrl ?: return
     var image by remember(url) { mutableStateOf(Covers.cached(url)) }
     LaunchedEffect(url) { if (image == null) image = Covers.load(url) }
     image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier) }
+
+    val gifUrl = t.coverGifUrl?.takeIf { moving && ValueAnimator.areAnimatorsEnabled() } ?: return
+    var gif by remember(gifUrl) { mutableStateOf<String?>(null) }
+    LaunchedEffect(gifUrl) { gif = Covers.onDiskPath(gifUrl) }
+    gif?.let { GifPicture(it, null, modifier) }
 }
 
 /** A style's before photo (null unless it shows as a split) and cover. */
