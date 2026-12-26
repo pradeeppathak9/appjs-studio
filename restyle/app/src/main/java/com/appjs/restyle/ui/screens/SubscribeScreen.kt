@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -58,7 +59,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.appjs.restyle.AppViewModel
 import com.appjs.restyle.data.Plan
 import com.appjs.restyle.data.StyleTemplate
@@ -122,6 +122,7 @@ fun SubscribeScreen(
         vm.clearNotice()
     }
     // The number is all that's left to fill in before paying: ready to type once the screen has slid up
+    val keyboard = LocalSoftwareKeyboardController.current
     val numberFocus = remember { FocusRequester() }
     var numberAsked by rememberSaveable { mutableStateOf(false) }
     val askNumber = canBuy && selected != null && vm.upiDirect && vm.needPhone && vm.payerPhone.isEmpty()
@@ -130,12 +131,6 @@ fun SubscribeScreen(
             delay(SLIDE_IN_MS)
             numberAsked = true
             runCatching { numberFocus.requestFocus() }
-        }
-    }
-    if (vm.upiDirect) {
-        LifecycleResumeEffect(Unit) {
-            vm.checkUpi()
-            onPauseOrDispose {}
         }
     }
 
@@ -148,8 +143,12 @@ fun SubscribeScreen(
             Box(Modifier.fillMaxWidth().height(220.dp)) {
                 CoverStrip(forTemplate)
                 RoundButton(
-                    RIcons.Close, "Close", onClose,
-                    Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
+                    RIcons.Close, "Close",
+                    onClick = {
+                        keyboard?.hide()
+                        onClose()
+                    },
+                    modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
                     onPhoto = true,
                 )
             }

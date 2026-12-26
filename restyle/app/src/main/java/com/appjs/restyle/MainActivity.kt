@@ -133,6 +133,8 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
     // Balance, plan and styles can change on the server (e.g. an admin gives a plan): reload on resume.
     LifecycleResumeEffect(Unit) {
         vm.refresh()
+        // Known before a screen that pays slides in, so its bar doesn't change height on the way
+        if (BuildConfig.UPI_DIRECT) vm.checkUpi()
         onPauseOrDispose { }
     }
     // The session ended (expired, blocked, signed out elsewhere): back to sign-in.
