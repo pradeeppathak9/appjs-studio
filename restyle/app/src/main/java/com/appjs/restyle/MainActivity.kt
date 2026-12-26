@@ -86,8 +86,8 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
 }
 
 /** How long Home is seen before the plans come up over it. */
-private const val OFFER_DELAY_MS = 500L
-/** Between screens: the fade, short enough that Home is fully there before [OFFER_DELAY_MS] is up, and the Subscribe screen's slide. */
+private const val OFFER_DELAY_MS = 100L
+/** Between screens: the fade, short so Home is there as the plans come up, and the Subscribe screen's slide. */
 private const val FADE_MS = 300
 private const val SLIDE_MS = 450
 
