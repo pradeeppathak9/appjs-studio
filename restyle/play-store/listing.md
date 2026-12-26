@@ -5,7 +5,7 @@ description and the feature graphic "mimic an existing brand"), so don't bring t
 
 ## App name (30 characters at most)
 
-Rangpix: AI Photo Styles
+Rangpix: AI Styles
 
 ## Short description (80 characters at most)
 
