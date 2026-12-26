@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -40,6 +42,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +51,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
@@ -134,63 +138,76 @@ fun SubscribeScreen(
         }
     }
 
+    // The keyboard pushes the plan's details up with it, so the prices stay in view right above the pay bar
+    val scroll = rememberScrollState()
+    val density = LocalDensity.current
+    val ime = WindowInsets.ime
+    LaunchedEffect(scroll, ime, density) {
+        snapshotFlow { if (ime.getBottom(density) > 0) scroll.maxValue else null }
+            .collect { if (it != null) scroll.scrollTo(it) }
+    }
+
     val trial = selected != null && vm.paymentsEnabled && vm.startsTrial(selected)
     Column(
         Modifier.fillMaxSize().background(RColors.Background).imePadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.fillMaxWidth().height(220.dp)) {
-                CoverStrip(forTemplate)
-                RoundButton(
-                    RIcons.Close, "Close",
-                    onClick = {
-                        keyboard?.hide()
-                        onClose()
-                    },
-                    modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
-                    onPhoto = true,
-                )
-            }
-            Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 20.dp)) {
-                Text(
-                    if (trial) "${selected.trialDays} days of Rangpix for ${selected.trialPrice}" else "Get coins to create",
-                    style = MaterialTheme.typography.displaySmall,
-                )
-                if (!trial || forTemplate != null) Text(
-                    if (forTemplate != null) {
-                        "${forTemplate.name} uses ${creditsLabel(forTemplate.credits)} per image. " +
-                            "You have ${creditsLabel(vm.credits)}."
-                    } else {
-                        "You have ${creditsLabel(vm.credits)}. Subscribe to get fresh coins every month."
-                    },
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = RColors.Muted,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
+        Box(Modifier.weight(1f)) {
+            Column(Modifier.fillMaxSize().verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.fillMaxWidth().height(220.dp)) { CoverStrip(forTemplate) }
+                Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 20.dp)) {
+                    Text(
+                        if (trial) "${selected.trialDays} days of Rangpix for ${selected.trialPrice}" else "Get coins to create",
+                        style = MaterialTheme.typography.displaySmall,
+                    )
+                    if (!trial || forTemplate != null) Text(
+                        if (forTemplate != null) {
+                            "${forTemplate.name} uses ${creditsLabel(forTemplate.credits)} per image. " +
+                                "You have ${creditsLabel(vm.credits)}."
+                        } else {
+                            "You have ${creditsLabel(vm.credits)}. Subscribe to get fresh coins every month."
+                        },
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = RColors.Muted,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
 
-                Column(Modifier.padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (selected != null) Benefit(creditsBenefit(selected, trial, forTemplate))
-                    Benefit("Any of the ${Templates.all.size} styles")
-                    Benefit("Cancel anytime from your profile")
-                }
+                    Column(Modifier.padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (selected != null) Benefit(creditsBenefit(selected, trial, forTemplate))
+                        Benefit("Any of the ${Templates.all.size} styles")
+                        Benefit(if (trial) "Cancel a day before the trial ends and pay nothing more" else "Cancel anytime from your profile")
+                    }
 
-                if (vm.plans.isEmpty()) {
-                    Text("No plans are on offer right now.", fontSize = 14.sp, color = RColors.Muted, modifier = Modifier.padding(top = 20.dp))
-                }
-                // With one plan there is nothing to choose
-                if (vm.plans.size > 1) Column(
-                    Modifier.padding(top = 20.dp).selectableGroup(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    vm.plans.forEach { p -> PlanCard(p, selected = p == selected, onSelect = { selectedSlug = p.slug }) }
-                }
-                if (selected != null && (trial || vm.plans.size == 1)) PriceTable(selected, trial, Modifier.padding(top = 20.dp))
+                    if (vm.plans.isEmpty()) {
+                        Text("No plans are on offer right now.", fontSize = 14.sp, color = RColors.Muted, modifier = Modifier.padding(top = 20.dp))
+                    }
+                    // With one plan there is nothing to choose
+                    if (vm.plans.size > 1) Column(
+                        Modifier.padding(top = 20.dp).selectableGroup(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        vm.plans.forEach { p -> PlanCard(p, selected = p == selected, onSelect = { selectedSlug = p.slug }) }
+                    }
+                    if (selected != null && (trial || vm.plans.size == 1)) PriceTable(selected, trial, Modifier.padding(top = 20.dp))
 
-                if (canBuy && selected != null && vm.showPayDetails) {
-                    PayDetails(vm, Modifier.padding(top = 24.dp))
+                    if (canBuy && selected != null && vm.showPayDetails) {
+                        PayDetails(vm, Modifier.padding(top = 24.dp))
+                    }
                 }
             }
+            // Once text scrolls up there, the clock needs a plain background
+            val coverGone = with(density) { scroll.value.toDp() } > 180.dp
+            if (coverGone) Box(Modifier.fillMaxWidth().background(RColors.Background).statusBarsPadding())
+            // Stays put: the keyboard opens by itself and scrolls the rest up
+            RoundButton(
+                RIcons.Close, "Close",
+                onClick = {
+                    keyboard?.hide()
+                    onClose()
+                },
+                modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
+                onPhoto = true,
+            )
         }
 
         Column(
@@ -268,7 +285,7 @@ fun SubscribeScreen(
                     enabled = selected != null && vm.paymentsEnabled,
                     loading = vm.paying,
                 )
-                if (selected != null && vm.paymentsEnabled && vm.startsTrial(selected)) {
+                if (selected != null && vm.paymentsEnabled && vm.startsTrial(selected) && !vm.upiDirect) {
                     Text(
                         TrialText.note(selected),
                         fontSize = 12.sp,
@@ -283,7 +300,7 @@ fun SubscribeScreen(
                 if (vm.playEnabled) {
                     "Paid through Google Play. Renews automatically; cancel anytime from your profile."
                 } else if (vm.upiDirect) {
-                    "Paid by UPI Autopay through Razorpay. Renews automatically; cancel anytime from your profile."
+                    "UPI Autopay. Cancel anytime from your UPI app or in Rangpix."
                 } else {
                     "Paid plans are coming soon to the app."
                 },

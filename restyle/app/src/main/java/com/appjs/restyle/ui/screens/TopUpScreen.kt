@@ -178,7 +178,7 @@ fun TopUpScreen(
                     loading = vm.paying,
                 )
                 Text(
-                    if (vm.hasPlan) "One-time payment through Razorpay. Your plan doesn't change." else "One-time payment through Razorpay. It doesn't start a plan.",
+                    if (vm.hasPlan) "One-time payment. Your plan doesn't change." else "One-time payment. It doesn't start a plan.",
                     fontSize = 12.sp,
                     lineHeight = 18.sp,
                     color = RColors.Muted,
