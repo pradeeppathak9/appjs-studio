@@ -7,6 +7,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,6 +45,7 @@ import com.appjs.restyle.ui.screens.UploadScreen
 import com.appjs.restyle.ui.theme.RestyleTheme
 import com.razorpay.PaymentData
 import com.razorpay.PaymentResultWithDataListener
+import kotlinx.coroutines.delay
 
 /** Razorpay Checkout reports to this Activity; the results go to [RazorpayCheckout]. */
 class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
@@ -76,6 +84,12 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
     override fun onPaymentError(code: Int, response: String?, data: PaymentData?) =
         RazorpayCheckout.deliver(RazorpayCheckout.errorOutcome(code))
 }
+
+/** How long Home is seen before the plans come up over it. */
+private const val OFFER_DELAY_MS = 1200L
+/** Between screens: the navigation library's own fade time, and the Subscribe screen's slide. */
+private const val FADE_MS = 700
+private const val SLIDE_MS = 450
 
 private object Routes {
     const val Login = "login"
@@ -130,12 +144,13 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
     }
 
     // After sign-in, while there's no subscription: offer the paid trial or the plans (over Home). A UPI build
-    // goes straight to the Subscribe screen, which takes the payment itself, so there is one screen, not two.
+    // slides up the Subscribe screen, which takes the payment itself, once Home has been seen for a moment.
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
     val offerPlans = route == Routes.Home && vm.showSubscriptionPrompt && !splash
     if (vm.upiDirect) {
         LaunchedEffect(offerPlans) {
             if (offerPlans) {
+                delay(OFFER_DELAY_MS)
                 vm.dismissSubscriptionPrompt()
                 nav.navigate(Routes.subscribe())
             }
@@ -147,7 +162,19 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
         })
     }
 
-    NavHost(nav, startDestination = if (vm.isLoggedIn) Routes.Home else Routes.Login) {
+    // Screens fade into each other, except Subscribe: it slides up over the one below and back down
+    NavHost(
+        nav,
+        startDestination = if (vm.isLoggedIn) Routes.Home else Routes.Login,
+        enterTransition = { fadeIn(tween(FADE_MS)) },
+        exitTransition = {
+            if (targetState.destination.route == Routes.Subscribe) ExitTransition.KeepUntilTransitionsFinished else fadeOut(tween(FADE_MS))
+        },
+        popEnterTransition = {
+            if (initialState.destination.route == Routes.Subscribe) EnterTransition.None else fadeIn(tween(FADE_MS))
+        },
+        popExitTransition = { fadeOut(tween(FADE_MS)) },
+    ) {
         composable(Routes.Login) {
             LoginScreen(
                 vm,
@@ -197,6 +224,8 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
                 navArgument("for") { type = NavType.StringType; nullable = true; defaultValue = null },
                 navArgument("plan") { type = NavType.StringType; nullable = true; defaultValue = null },
             ),
+            enterTransition = { slideInVertically(tween(SLIDE_MS)) { it } },
+            popExitTransition = { slideOutVertically(tween(SLIDE_MS)) { it } },
         ) { entry ->
             val forTemplate = Templates.byId(entry.arguments?.getString("for"))
             SubscribeScreen(
