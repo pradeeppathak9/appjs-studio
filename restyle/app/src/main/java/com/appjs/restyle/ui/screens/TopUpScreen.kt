@@ -161,7 +161,7 @@ fun TopUpScreen(
                 )
             }
             if (offer != null && credits != null) {
-                if (vm.needEmail || vm.needPhone) {
+                if (vm.needPhone) {
                     PayerFields(vm)
                     Spacer(Modifier.height(12.dp))
                 }

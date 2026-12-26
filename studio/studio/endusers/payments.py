@@ -62,6 +62,9 @@ log = logging.getLogger(__name__)
 
 IST = timezone(timedelta(hours=5, minutes=30))
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+# People who signed up by phone have no email, and Razorpay won't collect a renewal without one: theirs is
+# made from the mobile number on our own domain, so nobody else ever gets their receipts.
+PHONE_PAYER_EMAIL = "user-{mobile}@appjs.tech"
 WEBHOOK_MAX_AGE_S = 60 * 60  # autorev retries for hours, but each attempt is signed afresh
 REF_PREFIX = "studio:"
 RECONCILE_LOCK = 0x5A7D_0001  # pg advisory lock: one reconciliation at a time across workers
@@ -169,14 +172,15 @@ def indian_mobile(raw: str | None) -> str | None:
 def payer_details(
     user: AppUser, name: str | None, email: str | None, phone: str | None
 ) -> tuple[str, str, str]:
-    """The name, email and 10-digit mobile Razorpay needs: what the client sent, else the account's."""
+    """The name, email and 10-digit mobile Razorpay needs: what the client sent, else the account's.
+    With no email at all, `PHONE_PAYER_EMAIL` stands in (it is never saved on the account)."""
     name = (name or user.name or "").strip() or "Customer"
-    email = (email or user.email or "").strip()
-    if not EMAIL_RE.match(email):
-        raise ValidationFailed("enter your email address (the payment gateway needs one)", "email")
     mobile = indian_mobile(phone or user.phone)
     if mobile is None:
         raise ValidationFailed("enter your 10-digit mobile number", "phone")
+    email = (email or user.email or "").strip() or PHONE_PAYER_EMAIL.format(mobile=mobile)
+    if not EMAIL_RE.match(email):
+        raise ValidationFailed("enter a valid email address", "email")
     return name, email, mobile
 
 

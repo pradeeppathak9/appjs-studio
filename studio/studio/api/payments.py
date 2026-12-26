@@ -53,7 +53,7 @@ async def checkout(
     `order_id`, `customer_id` and `recurring: "1"`; when it closes, poll
     `GET /subscriptions/orders/{id}` until `status` is no longer `pending`. 409 `payments_unavailable` if
     the app takes no payments yet, 409 `conflict` if the user already has a subscription, 422 if the
-    gateway needs an email or mobile number the account doesn't have (send `email` / `phone`)."""
+    gateway needs a mobile number the account doesn't have (send `phone`)."""
     c = await state.payments.checkout(
         a.app,
         a.user,

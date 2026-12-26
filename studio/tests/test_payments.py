@@ -161,11 +161,22 @@ async def test_checkout_needs_payments_set_up_and_contact_details(app, state, ad
         f"/v1/admin/apps/{c.app_row.id}",
         json={"payment_provider": "razorpay", "autorev_app_id": AUTOREV_APP, "autorev_api_key": "k" * 64},
     )
-    r = await c.post("/v1/app/subscriptions", json={"plan_id": plan["id"]})  # phone user, no email
+    r = await c.post("/v1/app/subscriptions", json={"plan_id": plan["id"], "email": "nope"})
     assert r.status_code == 422 and r.json()["error"]["field"] == "email"
     r = await c.post("/v1/app/subscriptions", json={"plan_id": plan["id"], "email": "a@b.co", "phone": "123"})
     assert r.status_code == 422 and r.json()["error"]["field"] == "phone"
     assert not autorev.calls  # nothing was sent to autorev
+
+
+async def test_a_phone_account_pays_with_a_stand_in_email(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev)
+    setup_route(autorev)
+    r = await c.post("/v1/app/subscriptions", json={"plan_id": c.plan["id"]})
+    assert r.status_code == 201, r.text
+    assert r.json()["razorpay"]["email"] == "user-9876543210@appjs.tech"
+    sent = json.loads(autorev.calls.last.request.content)
+    assert (sent["email"], sent["phone_number"]) == ("user-9876543210@appjs.tech", "9876543210")
+    assert (await me(c))["email"] is None  # not saved on the account
 
 
 async def test_autorev_errors_fail_the_order(app, state, admin, autorev):

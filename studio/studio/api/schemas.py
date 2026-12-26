@@ -728,7 +728,9 @@ class CheckoutIn(BaseModel):
     )
     name: str | None = Field(None, max_length=200, description="defaults to the user's name")
     email: str | None = Field(
-        None, max_length=320, description="Razorpay needs one; defaults to the user's email"
+        None,
+        max_length=320,
+        description="defaults to the user's email, else to a stand-in made from the mobile number",
     )
     phone: str | None = Field(
         None, max_length=20, description="Razorpay needs one (Indian mobile); defaults to the user's phone"
@@ -781,7 +783,9 @@ class PaymentOrderOut(BaseModel):
 class TopUpIn(BaseModel):
     credits: int = Field(ge=1, description="a multiple of the offer's `step`, up to its `max`")
     name: str | None = Field(None, max_length=200, description="defaults to the user's name")
-    email: str | None = Field(None, max_length=320, description="needed when the account has none")
+    email: str | None = Field(
+        None, max_length=320, description="a stand-in is made from the mobile when the account has none"
+    )
     phone: str | None = Field(None, max_length=20, description="needed when the account has none")
 
 

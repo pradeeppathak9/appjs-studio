@@ -175,21 +175,25 @@ internal fun appIcon(context: Context, packageName: String): ImageBitmap? =
 
 /**
  * Android's own list of this phone's numbers, so the mobile needn't be typed: call the result to show it,
- * [onNumber] gets the 10 digits. Nothing happens when there is no number to offer (no SIM, no Play services).
+ * [onNumber] gets the 10 digits. [onNone] runs when there is no number to offer (no SIM, no Play services) or
+ * the payer closed the list.
  */
 @Composable
-fun rememberNumberHint(onNumber: (String) -> Unit): () -> Unit {
+fun rememberNumberHint(onNone: () -> Unit = {}, onNumber: (String) -> Unit): () -> Unit {
     val context = LocalContext.current
     val hint = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        runCatching { Identity.getSignInClient(context).getPhoneNumberFromIntent(result.data) }.getOrNull()
-            ?.let { number -> onNumber(number.filter { it.isDigit() }.takeLast(10)) }
+        val number = runCatching { Identity.getSignInClient(context).getPhoneNumberFromIntent(result.data) }.getOrNull()
+        if (number != null) onNumber(number.filter { it.isDigit() }.takeLast(10)) else onNone()
     }
     return {
         Identity.getSignInClient(context)
             .getPhoneNumberHintIntent(GetPhoneNumberHintIntentRequest.builder().build())
             .addOnSuccessListener { intent ->
-                runCatching { hint.launch(IntentSenderRequest.Builder(intent.intentSender).build()) }
+                runCatching { hint.launch(IntentSenderRequest.Builder(intent.intentSender).build()) }.onFailure { onNone() }
             }
-            .addOnFailureListener { android.util.Log.i("Restyle", "no phone number to suggest", it) }
+            .addOnFailureListener {
+                android.util.Log.i("Restyle", "no phone number to suggest", it)
+                onNone()
+            }
     }
 }

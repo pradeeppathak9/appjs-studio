@@ -110,31 +110,38 @@ fun SubscribeScreen(
             else -> vm.subscribe(activity, selected, app, onDone = onSubscribed)
         }
     }
-    val suggestNumber = rememberNumberHint { number ->
+    // Asked for on opening, the number is only filled in; asked for by the pay button, it goes on to pay
+    var payAfterNumber by rememberSaveable { mutableStateOf(false) }
+    val numberFocus = remember { FocusRequester() }
+    val suggestNumber = rememberNumberHint(onNone = { runCatching { numberFocus.requestFocus() } }) { number ->
         vm.onPayerPhoneChange(number)
-        if (vm.payerDetailsReady()) payByUpi()
+        if (payAfterNumber && vm.payerDetailsReady()) payByUpi()
     }
     fun startUpi() {
         when {
             vm.paying -> Unit
             vm.payerDetailsReady() -> payByUpi()
-            vm.needPhone && vm.payerPhone.isEmpty() -> suggestNumber()
+            vm.needPhone && vm.payerPhone.isEmpty() -> {
+                payAfterNumber = true
+                suggestNumber()
+            }
         }
     }
     LaunchedEffect(Unit) {
         vm.clearError()
         vm.clearNotice()
     }
-    // The number is all that's left to fill in before paying: ready to type once the screen has slid up
+    // The number is all that's left to fill in before paying: once the screen has slid up, offer the phone's own
+    // numbers, or the keyboard when it has none
     val keyboard = LocalSoftwareKeyboardController.current
-    val numberFocus = remember { FocusRequester() }
     var numberAsked by rememberSaveable { mutableStateOf(false) }
     val askNumber = canBuy && selected != null && vm.upiDirect && vm.needPhone && vm.payerPhone.isEmpty()
     LaunchedEffect(askNumber) {
         if (askNumber && !numberAsked) {
             delay(SLIDE_IN_MS)
             numberAsked = true
-            runCatching { numberFocus.requestFocus() }
+            payAfterNumber = false
+            suggestNumber()
         }
     }
 
@@ -258,7 +265,7 @@ fun SubscribeScreen(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 )
             }
-            if (canBuy && selected != null && vm.upiDirect && (vm.needEmail || vm.needPhone)) {
+            if (canBuy && selected != null && vm.upiDirect && vm.needPhone) {
                 PayerFields(vm, numberFocus)
                 Spacer(Modifier.height(12.dp))
             }
@@ -418,7 +425,7 @@ private fun Benefit(text: String) {
     }
 }
 
-/** UPI Autopay or card, plus the email / mobile Razorpay needs when the account has none. */
+/** UPI Autopay or card, plus the mobile Razorpay needs when the account has none. */
 @Composable
 private fun PayDetails(vm: AppViewModel, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -447,20 +454,11 @@ private fun PayDetails(vm: AppViewModel, modifier: Modifier = Modifier) {
     }
 }
 
-/** The email / mobile Razorpay needs when the account has none. */
+/** The mobile number Razorpay needs when the account has none. */
 @Composable
 internal fun PayerFields(vm: AppViewModel, numberFocus: FocusRequester? = null) {
     val focus = LocalFocusManager.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (vm.needEmail) {
-            PayerField(
-                value = vm.payerEmail,
-                onValueChange = vm::onPayerEmailChange,
-                placeholder = "Email for the receipt",
-                label = "Email",
-                keyboardType = KeyboardType.Email,
-            )
-        }
         if (vm.needPhone) {
             PayerField(
                 value = vm.payerPhone,

@@ -169,11 +169,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         upiChoice = app.packageName
         store.upiApp = app.packageName
     }
-    /** What the gateway needs that the account lacks: an email (phone sign-in), a mobile (Google). */
-    val needEmail get() = user?.email.isNullOrBlank()
+    /** The gateway needs a mobile number, which a Google account lacks. (A missing email is Studio's to fill in.) */
     val needPhone get() = user?.phone.isNullOrBlank()
-    var payerEmail by mutableStateOf(store.payerEmail)
-        private set
     var payerPhone by mutableStateOf(store.payerPhone)
         private set
     /** A non-error outcome to show on the Subscribe screen ("Payment cancelled", "confirming"). */
@@ -365,7 +362,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         periodEnd = null
         subscriptionProvider = null
         cancelAtPeriodEnd = false
-        payerEmail = ""
         payerPhone = ""
         razorpayPicked = false
         notice = null
@@ -656,8 +652,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearNotice() { notice = null }
 
-    fun onPayerEmailChange(v: String) { payerEmail = v.trim(); error = null }
-
     fun onPayerPhoneChange(v: String) { payerPhone = v.filter { it.isDigit() }.take(10); error = null }
 
     /**
@@ -721,15 +715,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Whether Razorpay has the email and mobile it needs; if not, [error] says what to enter. */
+    /** Whether Razorpay has the mobile number it needs; if not, [error] says what to enter. */
     fun payerDetailsReady(): Boolean {
         val next = if (upiDirect) "then tap the button again." else "then tap Subscribe again."
-        error = when {
-            needEmail && !EMAIL.matches(payerEmail) ->
-                "Enter your email address (Razorpay sends the receipt there), $next"
-            needPhone && !MOBILE.matches(payerPhone) -> "Enter your 10-digit mobile number, $next"
-            else -> null
-        }
+        error = if (needPhone && !MOBILE.matches(payerPhone)) "Enter your 10-digit mobile number, $next" else null
         return error == null
     }
 
@@ -747,13 +736,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         qrTerms: String? = null,
     ) {
         if (!payerDetailsReady()) return
-        if (needEmail) store.payerEmail = payerEmail
         if (needPhone) store.payerPhone = payerPhone
         try {
             val order = api.checkout(
                 p.id,
                 payMethod,
-                email = payerEmail.takeIf { needEmail },
                 phone = payerPhone.takeIf { needPhone },
                 playExternalTransactionToken = playToken,
             )
@@ -848,12 +835,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         error = null
         notice = null
         if (!payerDetailsReady()) return
-        if (needEmail) store.payerEmail = payerEmail
         if (needPhone) store.payerPhone = payerPhone
         viewModelScope.launch {
             paying = true
             try {
-                val topUp = api.buyCredits(credits, payerEmail.takeIf { needEmail }, payerPhone.takeIf { needPhone })
+                val topUp = api.buyCredits(credits, payerPhone.takeIf { needPhone })
                 val rzp = topUp.razorpay ?: throw IllegalStateException("no Razorpay details on top-up ${topUp.id}")
                 var outcome = CheckoutOutcome.NotStarted
                 if (upiApp != null) {
@@ -1032,7 +1018,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         const val QR_POLL_MS = 5_000L
         /** How long Razorpay's UPI links work by default. */
         const val QR_VALID_MS = 10 * 60_000L
-        val EMAIL = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
         val MOBILE = Regex("^[6-9]\\d{9}$")
     }
 
