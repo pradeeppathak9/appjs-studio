@@ -57,8 +57,8 @@ android {
         applicationId = "com.appjs.restyle"
         minSdk = 29
         targetSdk = 37
-        versionCode = 9
-        versionName = "0.1.8"
+        versionCode = 10
+        versionName = "0.1.9"
         if (upiDirect && !upiDirectBundle) versionNameSuffix = "-upi"
         buildConfigField("boolean", "UPI_DIRECT", "$upiDirect")
         buildConfigField("String", "APPJS_BASE_URL", "\"$appjsBaseUrl\"")
