@@ -120,7 +120,14 @@ export function AppTestPage() {
             placeholder={options.length ? "Pick a template" : "No templates to test yet"}
             data={options}
             value={slug ?? null}
-            onChange={(v) => v && setParams({ t: v })}
+            onChange={(v) =>
+              v &&
+              setParams((p) => {
+                p.set("t", v);
+                p.delete("job"); // the result shown belongs to the previous template
+                return p;
+              })
+            }
             searchable
             allowDeselect={false}
             data-testid="template-select"
