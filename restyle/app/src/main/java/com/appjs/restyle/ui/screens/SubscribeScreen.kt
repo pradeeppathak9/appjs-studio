@@ -37,14 +37,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -66,6 +70,10 @@ import com.appjs.restyle.ui.components.RoundButton
 import com.appjs.restyle.ui.components.StyleCover
 import com.appjs.restyle.ui.theme.RColors
 import com.appjs.restyle.ui.theme.RIcons
+import kotlinx.coroutines.delay
+
+/** The screen has slid into place by now (MainActivity's SLIDE_MS). */
+private const val SLIDE_IN_MS = 500L
 
 /**
  * Shown when the user taps a style they can't afford (or asks for credits).
@@ -112,6 +120,17 @@ fun SubscribeScreen(
     LaunchedEffect(Unit) {
         vm.clearError()
         vm.clearNotice()
+    }
+    // The number is all that's left to fill in before paying: ready to type once the screen has slid up
+    val numberFocus = remember { FocusRequester() }
+    var numberAsked by rememberSaveable { mutableStateOf(false) }
+    val askNumber = canBuy && selected != null && vm.upiDirect && vm.needPhone && vm.payerPhone.isEmpty()
+    LaunchedEffect(askNumber) {
+        if (askNumber && !numberAsked) {
+            delay(SLIDE_IN_MS)
+            numberAsked = true
+            runCatching { numberFocus.requestFocus() }
+        }
     }
     if (vm.upiDirect) {
         LifecycleResumeEffect(Unit) {
@@ -224,7 +243,7 @@ fun SubscribeScreen(
                 )
             }
             if (canBuy && selected != null && vm.upiDirect && (vm.needEmail || vm.needPhone)) {
-                PayerFields(vm)
+                PayerFields(vm, numberFocus)
                 Spacer(Modifier.height(12.dp))
             }
             if (!(vm.paymentsEnabled && vm.hasRenewingPlan)) {
@@ -414,7 +433,8 @@ private fun PayDetails(vm: AppViewModel, modifier: Modifier = Modifier) {
 
 /** The email / mobile Razorpay needs when the account has none. */
 @Composable
-internal fun PayerFields(vm: AppViewModel) {
+internal fun PayerFields(vm: AppViewModel, numberFocus: FocusRequester? = null) {
+    val focus = LocalFocusManager.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (vm.needEmail) {
             PayerField(
@@ -428,11 +448,17 @@ internal fun PayerFields(vm: AppViewModel) {
         if (vm.needPhone) {
             PayerField(
                 value = vm.payerPhone,
-                onValueChange = vm::onPayerPhoneChange,
+                onValueChange = {
+                    val before = vm.payerPhone.length
+                    vm.onPayerPhoneChange(it)
+                    // All ten digits are in: put the keyboard away, the pay button is next
+                    if (before < 10 && vm.payerPhone.length == 10) focus.clearFocus()
+                },
                 placeholder = "10-digit mobile number",
                 label = "Mobile number",
                 keyboardType = KeyboardType.Phone,
                 prefix = vm.countryCode,
+                focusRequester = numberFocus,
             )
         }
     }
@@ -446,6 +472,7 @@ private fun PayerField(
     label: String,
     keyboardType: KeyboardType,
     prefix: String? = null,
+    focusRequester: FocusRequester? = null,
 ) {
     Row(
         Modifier
@@ -475,6 +502,7 @@ private fun PayerField(
             modifier = Modifier
                 .weight(1f)
                 .padding(horizontal = 14.dp)
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                 .semantics { contentDescription = label },
             decorationBox = { inner ->
                 Box(contentAlignment = Alignment.CenterStart) {
