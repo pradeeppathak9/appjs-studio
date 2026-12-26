@@ -25,6 +25,7 @@ export const keys = {
   appTemplates: (appId: string) => ["app", appId, "templates", "active"] as const,
   appTemplate: (appId: string, ref: string) => ["app", appId, "templates", "public", ref] as const,
   manageTemplates: (appId: string) => ["app", appId, "templates", "manage"] as const,
+  templateUsage: (appId: string, days: number | null) => ["app", appId, "templates", "usage", days] as const,
   template: (appId: string, id: string) => ["app", appId, "templates", "manage", id] as const,
   catalog: (appId: string) => ["app", appId, "catalog"] as const,
   jobs: ["jobs"] as const,
@@ -145,6 +146,20 @@ export function useManageTemplates(appId: string, enabled = true) {
     queryKey: keys.manageTemplates(appId),
     queryFn: () => unwrap(api.GET("/v1/apps/{app_id}/manage/templates", { params: { path: p(appId) } })),
     enabled,
+  });
+}
+
+/** How often the app's users ran each template, in the last `days` days or (null) ever. */
+export function useTemplateUsage(appId: string, days: number | null) {
+  return useQuery({
+    queryKey: keys.templateUsage(appId, days),
+    queryFn: () =>
+      unwrap(
+        api.GET("/v1/apps/{app_id}/manage/templates/usage", {
+          params: { path: p(appId), query: { days: days ?? undefined } },
+        }),
+      ),
+    placeholderData: (prev) => prev,
   });
 }
 

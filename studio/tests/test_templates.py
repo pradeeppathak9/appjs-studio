@@ -1,9 +1,18 @@
 import pytest
+from sqlalchemy import text
 
 from studio.errors import ValidationFailed
 from studio.templates.models import Variable
 from studio.templates.render import render, resolve_values
-from tests.conftest import GHIBLI, create_template, image_bytes, run_worker_once
+from tests.conftest import (
+    GHIBLI,
+    app_client,
+    create_template,
+    image_bytes,
+    run_worker_once,
+    sign_in_phone,
+    with_device,
+)
 
 # ---- rendering ---------------------------------------------------------------------------------
 
@@ -230,3 +239,49 @@ async def test_reference_images_reach_the_worker_but_not_testers(creator, tester
     assert (await tester.get(up.json()["url"])).status_code == 403
     await run_worker_once(state)
     assert (await creator.get(f"/v1/generations/{job['id']}")).json()["status"] == "succeeded"
+
+
+# ---- use counts ------------------------------------------------------------------------------------------
+
+
+async def test_usage_counts_runs_by_the_apps_users_not_console_tests(app, state, admin):
+    c = await app_client(app, state)
+    admin.ws = f"/v1/apps/{c.app_row.id}"
+    quiet = await create_template(admin, GHIBLI | {"slug": "quiet", "credit_cost": 0})
+    popular = await create_template(admin, GHIBLI | {"slug": "popular", "credit_cost": 0})
+    usage_url = f"{admin.ws}/manage/templates/usage"
+
+    async def run(client, base="/v1/app"):
+        r = await client.post(
+            f"{base}/templates/popular/generations", files={"photo": ("p.jpg", image_bytes(), "image/jpeg")}
+        )
+        assert r.status_code == 202, r.text
+        return r.json()["id"]
+
+    # one user on two devices is one person; a device without a sign-in is another
+    await sign_in_phone(c, state)
+    await run(c)
+    second = with_device(c, app, "device-2")
+    second.headers["Authorization"] = c.headers["Authorization"]
+    failed = await run(second)
+    old = await run(with_device(c, app, "device-3"))
+    await run(admin, admin.ws)  # a console test
+    async with state.engine.begin() as conn:
+        await conn.execute(text("UPDATE jobs SET status = 'failed' WHERE id = :id"), {"id": failed})
+        await conn.execute(
+            text("UPDATE jobs SET created_at = now() - interval '10 days' WHERE id = :id"), {"id": old}
+        )
+
+    unused = {"template_id": quiet["id"], "runs": 0, "failed": 0, "people": 0}
+    assert (await admin.get(usage_url)).json() == [
+        {"template_id": popular["id"], "runs": 3, "failed": 1, "people": 2},
+        unused,
+    ]
+    assert (await admin.get(usage_url, params={"days": 7})).json() == [
+        {"template_id": popular["id"], "runs": 2, "failed": 1, "people": 1},
+        unused,
+    ]
+
+
+async def test_usage_is_for_editors(tester):
+    assert (await tester.get(f"{tester.ws}/manage/templates/usage")).status_code == 403

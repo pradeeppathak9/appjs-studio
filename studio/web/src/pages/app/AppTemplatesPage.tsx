@@ -44,8 +44,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type DragEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { api, errorWithDetails, errorMessage, unwrap } from "../../api/client";
-import { keys, useAppTemplates, useManageTemplates, useMyApps } from "../../api/queries";
-import type { TemplateFull } from "../../api/types";
+import { keys, useAppTemplates, useManageTemplates, useMyApps, useTemplateUsage } from "../../api/queries";
+import type { TemplateFull, TemplateUsage } from "../../api/types";
 import { useCurrentApp } from "../../auth/appContext";
 import { canEdit } from "../../auth/roles";
 import { RequiresBadge, TemplateStatusBadge } from "../../components/common";
@@ -53,6 +53,7 @@ import { CoverImage, TemplateCard } from "../../components/TemplateCard";
 import { AppAvatar, EmptyState } from "../../components/ui";
 import { age } from "../../lib/format";
 import { moveItem } from "../../lib/reorder";
+import { byMostUsed, USAGE_PERIODS, usageText } from "../../lib/usage";
 
 const VIEW_KEY = "studio-templates-view";
 type View = "grid" | "table";
@@ -187,8 +188,11 @@ type Actions = {
   move: (i: number, d: -1 | 1) => void;
   copy: (t: TemplateFull) => void;
   remove: (t: TemplateFull) => void;
-  busy: boolean;
+  /** false while saving an order, or while sorted by use (the positions shown aren't the app's) */
+  canMove: boolean;
 };
+
+type Usage = Map<string, TemplateUsage>;
 
 function ActionsMenu({ t, i, count, a }: { t: TemplateFull; i: number; count: number; a: Actions }) {
   return (
@@ -208,10 +212,10 @@ function ActionsMenu({ t, i, count, a }: { t: TemplateFull; i: number; count: nu
         >
           {t.status === "active" ? "Deactivate" : "Activate"}
         </Menu.Item>
-        <Menu.Item leftSection={<IconArrowUp size={16} />} disabled={i === 0 || a.busy} onClick={() => a.move(i, -1)}>
+        <Menu.Item leftSection={<IconArrowUp size={16} />} disabled={i === 0 || !a.canMove} onClick={() => a.move(i, -1)}>
           Move up
         </Menu.Item>
-        <Menu.Item leftSection={<IconArrowDown size={16} />} disabled={i === count - 1 || a.busy} onClick={() => a.move(i, 1)}>
+        <Menu.Item leftSection={<IconArrowDown size={16} />} disabled={i === count - 1 || !a.canMove} onClick={() => a.move(i, 1)}>
           Move down
         </Menu.Item>
         <Menu.Item leftSection={<IconCopy size={16} />} onClick={() => a.copy(t)}>
@@ -227,7 +231,7 @@ function ActionsMenu({ t, i, count, a }: { t: TemplateFull; i: number; count: nu
 }
 
 /** HTML5 drag-and-drop between items; drop sends the full new order. */
-function useDragOrder(count: number, onDrop: (from: number, to: number) => void) {
+function useDragOrder(enabled: boolean, onDrop: (from: number, to: number) => void) {
   const [from, setFrom] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
   const reset = () => {
@@ -235,7 +239,7 @@ function useDragOrder(count: number, onDrop: (from: number, to: number) => void)
     setOver(null);
   };
   return (i: number) => ({
-    draggable: count > 1,
+    draggable: enabled,
     onDragStart: (e: DragEvent) => {
       setFrom(i);
       e.dataTransfer.effectAllowed = "move";
@@ -266,7 +270,16 @@ function DragHandle({ title }: { title: string }) {
   );
 }
 
-function GridView({ list, a, drag }: { list: TemplateFull[]; a: Actions; drag: ReturnType<typeof useDragOrder> }) {
+type ListProps = {
+  list: TemplateFull[];
+  /** undefined until the counts have loaded */
+  usage?: Usage;
+  sortable: boolean;
+  a: Actions;
+  drag: ReturnType<typeof useDragOrder>;
+};
+
+function GridView({ list, usage, sortable, a, drag }: ListProps) {
   return (
     <SimpleGrid cols={{ base: 1, xs: 2, md: 3, lg: 4 }} spacing="lg">
       {list.map((t, i) => {
@@ -303,9 +316,12 @@ function GridView({ list, a, drag }: { list: TemplateFull[]; a: Actions; drag: R
             <Text size="xs" c="dimmed" mt={6}>
               v{t.current_version} · {t.current.created_by.name}, {age(t.updated_at)}
             </Text>
+            <Text size="xs" fw={500} mt={6} className="tabular" data-testid="template-usage">
+              {usage?.has(t.id) ? usageText(usage.get(t.id)!) : "\u00a0"}
+            </Text>
             <Group justify="space-between" mt="md" wrap="nowrap">
               <Group gap={6} wrap="nowrap">
-                <DragHandle title={t.title} />
+                {sortable && <DragHandle title={t.title} />}
                 <Button
                   size="xs"
                   variant="light"
@@ -327,10 +343,10 @@ function GridView({ list, a, drag }: { list: TemplateFull[]; a: Actions; drag: R
   );
 }
 
-function TableView({ list, a, drag }: { list: TemplateFull[]; a: Actions; drag: ReturnType<typeof useDragOrder> }) {
+function TableView({ list, usage, sortable, a, drag }: ListProps) {
   return (
     <Paper withBorder className="table-card">
-      <Table.ScrollContainer minWidth={760}>
+      <Table.ScrollContainer minWidth={920}>
         <Table data-testid="templates-table">
           <Table.Thead>
             <Table.Tr>
@@ -339,6 +355,9 @@ function TableView({ list, a, drag }: { list: TemplateFull[]; a: Actions; drag: 
               <Table.Th w={72} />
               <Table.Th>Title</Table.Th>
               <Table.Th>Status</Table.Th>
+              <Table.Th ta="right">Uses</Table.Th>
+              <Table.Th ta="right">People</Table.Th>
+              <Table.Th ta="right">Failed</Table.Th>
               <Table.Th>Version</Table.Th>
               <Table.Th>Last edited</Table.Th>
               <Table.Th w={120} />
@@ -348,7 +367,7 @@ function TableView({ list, a, drag }: { list: TemplateFull[]; a: Actions; drag: 
             {list.map((t, i) => (
               <Table.Tr key={t.id} data-testid="template-item" data-slug={t.slug} {...drag(i)}>
                 <Table.Td>
-                  <DragHandle title={t.title} />
+                  {sortable && <DragHandle title={t.title} />}
                 </Table.Td>
                 <Table.Td c="dimmed" className="tabular">
                   {i + 1}
@@ -376,6 +395,11 @@ function TableView({ list, a, drag }: { list: TemplateFull[]; a: Actions; drag: 
                     <TemplateStatusBadge status={t.status} />
                   </Group>
                 </Table.Td>
+                {(["runs", "people", "failed"] as const).map((k) => (
+                  <Table.Td key={k} ta="right" className="tabular" data-testid={`usage-${k}`}>
+                    {usage?.get(t.id)?.[k].toLocaleString() ?? "–"}
+                  </Table.Td>
+                ))}
                 <Table.Td className="tabular">v{t.current_version}</Table.Td>
                 <Table.Td>
                   <Text size="sm">{t.current.created_by.name}</Text>
@@ -408,7 +432,13 @@ function EditorList() {
   const [view, setView] = useState<View>(readView);
   const [copying, setCopying] = useState<TemplateFull | null>(null);
   const [deleting, setDeleting] = useState<TemplateFull | null>(null);
-  const list = [...(templates.data ?? [])].sort((a, b) => a.position - b.position);
+  const [sort, setSort] = useState("app");
+  const [period, setPeriod] = useState("all");
+  const usageQuery = useTemplateUsage(app.id, period === "all" ? null : Number(period));
+  const usage = usageQuery.data && new Map(usageQuery.data.map((u) => [u.template_id, u]));
+  const inAppOrder = [...(templates.data ?? [])].sort((a, b) => a.position - b.position);
+  const sortable = sort === "app";
+  const list = sortable || !usage ? inAppOrder : byMostUsed(inAppOrder, usage);
 
   const order = useMutation({
     mutationFn: (template_ids: string[]) =>
@@ -434,7 +464,7 @@ function EditorList() {
     },
   });
   const reorder = (from: number, to: number) => order.mutate(moveItem(list.map((t) => t.id), from, to));
-  const drag = useDragOrder(list.length, reorder);
+  const drag = useDragOrder(sortable && list.length > 1, reorder);
   const actions: Actions = {
     edit: (t) => navigate(`/apps/${app.id}/templates/${t.id}`),
     test: (t) => navigate(`/apps/${app.id}/test?t=${t.slug}`),
@@ -442,8 +472,9 @@ function EditorList() {
     move: (i, d) => reorder(i, i + d),
     copy: setCopying,
     remove: setDeleting,
-    busy: order.isPending,
+    canMove: sortable && !order.isPending,
   };
+  const listProps: ListProps = { list, usage, sortable, a: actions, drag };
   const changeView = (v: string) => {
     setView(v as View);
     try {
@@ -461,10 +492,31 @@ function EditorList() {
             Templates
           </Title>
           <Text size="sm" c="dimmed">
-            The Android app shows active templates in this order. Drag to reorder.
+            {sortable
+              ? "The Android app shows active templates in this order. Drag to reorder."
+              : "Sorted by use in the app. The order the Android app shows hasn't changed."}
           </Text>
         </div>
         <Group gap="sm">
+          <Select
+            w={140}
+            aria-label="Sort by"
+            data={[
+              { value: "app", label: "App order" },
+              { value: "used", label: "Most used" },
+            ]}
+            value={sort}
+            onChange={(v) => v && setSort(v)}
+            allowDeselect={false}
+          />
+          <Select
+            w={140}
+            aria-label="Count uses from"
+            data={USAGE_PERIODS}
+            value={period}
+            onChange={(v) => v && setPeriod(v)}
+            allowDeselect={false}
+          />
           <SegmentedControl
             value={view}
             onChange={changeView}
@@ -480,6 +532,7 @@ function EditorList() {
         </Group>
       </Group>
       {templates.error && <Alert color="red">{errorMessage(templates.error)}</Alert>}
+      {usageQuery.error && <Alert color="red">Couldn't load the use counts: {errorMessage(usageQuery.error)}</Alert>}
       {templates.isPending && (
         <SimpleGrid cols={{ base: 1, xs: 2, md: 3, lg: 4 }} spacing="lg">
           {[0, 1, 2, 3].map((i) => (
@@ -502,7 +555,7 @@ function EditorList() {
         </Card>
       )}
       {list.length > 0 &&
-        (view === "grid" ? <GridView list={list} a={actions} drag={drag} /> : <TableView list={list} a={actions} drag={drag} />)}
+        (view === "grid" ? <GridView {...listProps} /> : <TableView {...listProps} />)}
       {copying && <CopyDialog template={copying} onClose={() => setCopying(null)} />}
       {deleting && <DeleteDialog template={deleting} onClose={() => setDeleting(null)} />}
     </Stack>
