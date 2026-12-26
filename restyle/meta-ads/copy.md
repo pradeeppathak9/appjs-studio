@@ -23,3 +23,4 @@ Every primary text ends with: ₹49 for 7 days, then ₹499 a month. Cancel anyt
 |---|---|---|---|
 | one-photo | New styles, one photo | Add one photo and see yourself as a comic, a clay figure, an 80s studio portrait and more. New styles every day. | New styles every day |
 | new-look | New styles, new look | One photo, a new look every day: film poster, boxed toy, kite day and more. | A new look for you, every day |
+| new-year | New styles, New Year | Put yourself in a New Year picture in Rajasthan, Udaipur, Mumbai or Goa, and add your own greeting. New styles every day. | Your New Year 2027 photo |
