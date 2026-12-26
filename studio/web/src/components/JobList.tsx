@@ -1,5 +1,6 @@
 import { Alert, Box, Center, Group, Image, Paper, SegmentedControl, Select, Stack, Table, Text, Title, Tooltip } from "@mantine/core";
 import { IconBrandAndroid, IconDeviceDesktop, IconInbox, IconPhoto } from "@tabler/icons-react";
+import { useState } from "react";
 import { errorMessage } from "../api/client";
 import { useAppJobs, useAppTemplates, useManageTemplates, type JobFilter } from "../api/queries";
 import type { Job } from "../api/types";
@@ -81,13 +82,25 @@ export function JobList({
   if (editor && scope === "mine" && source !== "app") filter.created_by = me.id;
   if (editor && source !== "any") filter.source = source;
   const jobs = useAppJobs(app.id, filter);
+  const shown = jobs.data?.items.length ?? 0;
+  // The counts don't depend on the filters: keep them while a new filter loads.
+  const [counts, setCounts] = useState(jobs.data?.counts);
+  if (jobs.data && jobs.data.counts !== counts) setCounts(jobs.data.counts);
 
   return (
     <Stack gap="sm">
       <Group justify="space-between" wrap="wrap">
-        <Title order={3} fz={18}>
-          {title}
-        </Title>
+        <Group gap="xs" align="baseline">
+          <Title order={3} fz={18}>
+            {title}
+          </Title>
+          {counts && (
+            <Text size="sm" c="dimmed" className="tabular" data-testid="job-counts">
+              {counts.total.toLocaleString("en-IN")} total · {counts.running} running
+              {counts.queued > 0 && ` · ${counts.queued} queued`}
+            </Text>
+          )}
+        </Group>
         <Group gap="xs" wrap="wrap">
           {editor && (
             <>
@@ -212,6 +225,12 @@ export function JobList({
           </Table.ScrollContainer>
         )}
       </Paper>
+      {shown > 0 && (
+        <Text size="xs" c="dimmed" className="tabular" data-testid="jobs-shown">
+          {shown < jobs.data!.total ? `Latest ${shown} of ` : ""}
+          {jobs.data!.total.toLocaleString("en-IN")} {jobs.data!.total === 1 ? "job matches" : "jobs match"} these filters
+        </Text>
+      )}
     </Stack>
   );
 }

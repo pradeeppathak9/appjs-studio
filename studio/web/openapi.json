@@ -8169,6 +8169,29 @@
     ],
     "title": "JobAppRef"
    },
+   "JobCounts": {
+    "properties": {
+     "total": {
+      "type": "integer",
+      "title": "Total"
+     },
+     "queued": {
+      "type": "integer",
+      "title": "Queued"
+     },
+     "running": {
+      "type": "integer",
+      "title": "Running"
+     }
+    },
+    "type": "object",
+    "required": [
+     "total",
+     "queued",
+     "running"
+    ],
+    "title": "JobCounts"
+   },
    "JobError": {
     "properties": {
      "code": {
@@ -8202,11 +8225,22 @@
       },
       "type": "array",
       "title": "Items"
+     },
+     "total": {
+      "type": "integer",
+      "title": "Total",
+      "description": "jobs matching the filters, beyond `limit` too"
+     },
+     "counts": {
+      "$ref": "#/components/schemas/JobCounts",
+      "description": "every job the caller can see in the app, whatever the filters"
      }
     },
     "type": "object",
     "required": [
-     "items"
+     "items",
+     "total",
+     "counts"
     ],
     "title": "JobList"
    },

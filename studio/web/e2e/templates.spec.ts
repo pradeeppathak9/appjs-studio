@@ -155,6 +155,13 @@ test("editor activates, reorders, copies to another app and deletes templates", 
   await expect(cards.nth(1)).toHaveAttribute("data-slug", slug);
   await expect(cards.nth(1).locator("img")).toBeVisible();
 
+  // Mobile shows the same templates the way the app lays them out: the first on top, the rest as tiles.
+  await page.getByText("Mobile", { exact: true }).click();
+  await expect(page).toHaveURL(/view=mobile/);
+  await expect(page.getByTestId("phone-trending")).toHaveAttribute("data-slug", second.slug);
+  await expect(page.getByTestId("phone-tile")).toHaveAttribute("data-slug", slug);
+  await expect(page.getByTestId("phone-tile").locator("img")).toBeVisible();
+
   // Copy needs the editor role in the target app. (Copies the template without a cover: copying one
   // with a cover currently fails server-side, see the report.)
   await addMember(admin, otherAppId, editor.id, "editor");

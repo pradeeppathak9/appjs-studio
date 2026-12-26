@@ -117,8 +117,16 @@ class AppRunResponse(JobResponse):
     credits: int | None = None
 
 
+class JobCounts(BaseModel):
+    total: int
+    queued: int
+    running: int
+
+
 class JobList(BaseModel):
     items: list[JobResponse]
+    total: int = Field(description="jobs matching the filters, beyond `limit` too")
+    counts: JobCounts = Field(description="every job the caller can see in the app, whatever the filters")
 
 
 # ---- meta ---------------------------------------------------------------------------------------

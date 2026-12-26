@@ -13,6 +13,7 @@ from studio.api.schemas import (
     AppCatalog,
     AppInfo,
     GenerationCreate,
+    JobCounts,
     JobList,
     JobResponse,
     MyApp,
@@ -325,16 +326,21 @@ async def list_app_jobs(
 ):
     """Testers: their own jobs. Editors: every job of the app; `source=app` for jobs from the
     app's clients (app key), `source=console` for jobs run here."""
-    jobs = await state.generations.list_in_app(
-        ctx.principal,
-        ctx.role,
-        JobFilter(status=status, template_id=template, created_by=created_by, app_id=ctx.app.id, limit=limit),
+    f = JobFilter(
+        status=status,
+        template_id=template,
+        created_by=created_by,
+        app_id=ctx.app.id,
+        source=source,
+        limit=limit,
     )
-    if source == "app":
-        jobs = [j for j in jobs if j.created_by is None]
-    elif source == "console":
-        jobs = [j for j in jobs if j.created_by is not None]
-    return JobList(items=await state.generations.to_responses(jobs, ctx.role))
+    svc = state.generations
+    jobs = await svc.list_in_app(ctx.principal, ctx.role, f)
+    matching = await svc.count_in_app(ctx.principal, ctx.role, f)
+    everything = await svc.count_in_app(ctx.principal, ctx.role, JobFilter(app_id=ctx.app.id))
+    return JobList(
+        items=await svc.to_responses(jobs, ctx.role), total=matching["total"], counts=JobCounts(**everything)
+    )
 
 
 # ---- editors: free prompt, catalog, uploads --------------------------------------------------------

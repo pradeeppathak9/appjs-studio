@@ -3031,6 +3031,15 @@ export interface components {
             /** Device Id */
             device_id?: string | null;
         };
+        /** JobCounts */
+        JobCounts: {
+            /** Total */
+            total: number;
+            /** Queued */
+            queued: number;
+            /** Running */
+            running: number;
+        };
         /** JobError */
         JobError: {
             /** Code */
@@ -3042,6 +3051,13 @@ export interface components {
         JobList: {
             /** Items */
             items: components["schemas"]["JobResponse"][];
+            /**
+             * Total
+             * @description jobs matching the filters, beyond `limit` too
+             */
+            total: number;
+            /** @description every job the caller can see in the app, whatever the filters */
+            counts: components["schemas"]["JobCounts"];
         };
         /** JobResponse */
         JobResponse: {
