@@ -463,6 +463,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/apps/{app_id}/manage/templates/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Manage Usage
+         * @description How often the app's users ran each template, most used first. Unused templates are listed with 0.
+         */
+        get: operations["manage_usage_v1_apps__app_id__manage_templates_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/apps/{app_id}/manage/templates/order": {
         parameters: {
             query?: never;
@@ -4249,6 +4269,29 @@ export interface components {
             /** Credit Cost */
             credit_cost?: number | null;
         };
+        /**
+         * TemplateUsage
+         * @description How much the app's clients used one template (console tests don't count).
+         */
+        TemplateUsage: {
+            /**
+             * Template Id
+             * Format: uuid
+             */
+            template_id: string;
+            /** Runs */
+            runs: number;
+            /**
+             * Failed
+             * @description of `runs`, how many failed
+             */
+            failed: number;
+            /**
+             * People
+             * @description signed-in users, plus devices for runs without a sign-in
+             */
+            people: number;
+        };
         /** TemplateVersionOut */
         TemplateVersionOut: {
             /** Version */
@@ -5457,6 +5500,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TemplateSaved"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    manage_usage_v1_apps__app_id__manage_templates_usage_get: {
+        parameters: {
+            query?: {
+                /** @description only the last N days; default all time */
+                days?: number | null;
+            };
+            header?: never;
+            path: {
+                app_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateUsage"][];
                 };
             };
             /** @description Validation Error */
