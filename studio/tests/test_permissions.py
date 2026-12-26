@@ -2,6 +2,7 @@
 
 import pytest
 from fastapi.routing import APIRoute
+from sqlalchemy import select
 
 from studio.api import (
     admin,
@@ -16,6 +17,7 @@ from studio.api import (
     templates,
 )
 from studio.auth.service import AppRole, Role
+from studio.db.tables import Job
 from studio.deps import AppKeyDep, AppRoleDep, AppUserDep, RoleDep
 from tests.conftest import create_template, image_bytes, join, make_app, run_worker_once, signed_in
 
@@ -212,3 +214,35 @@ async def test_webhook_payload_hides_template_prompts(state, creator, tester):
     job = (await tester.post(tester.ws + "/templates/ghibli-fake/generations", files=files)).json()
     payload = await state.generations.payload_for_webhook(uuid.UUID(job["id"]))
     assert "prompt" not in payload["request"]
+
+
+async def test_job_list_counts(app, state, creator, tester, ws):
+    """`total` follows the filters and passes the limit; `counts` covers every job the caller can see."""
+    await create_template(creator)
+    for c in (creator, creator, tester):
+        files = {"photo": ("me.jpg", image_bytes(), "image/jpeg")}
+        r = await c.post(c.ws + "/templates/ghibli-fake/generations", files=files)
+        assert r.status_code == 202, r.text
+    async with state.repo.sessions.begin() as s:
+        jobs = list(await s.scalars(select(Job).order_by(Job.created_at)))
+        jobs[0].status = "running"
+        jobs[0].created_by = None  # from the Android app, and older than the others
+        jobs[1].status = "failed"
+
+    async def listed(c, **params):
+        r = await c.get(c.ws + "/generations", params=params)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    everyone = {"total": 3, "queued": 1, "running": 1}
+    page = await listed(creator, limit=1)
+    assert (len(page["items"]), page["total"], page["counts"]) == (1, 3, everyone)
+    # The source is filtered before the limit: newer console jobs don't push the app's jobs out.
+    page = await listed(creator, source="app", limit=1)
+    assert [j["id"] for j in page["items"]] == [str(jobs[0].id)]
+    assert (page["total"], page["counts"]) == (1, everyone)
+    page = await listed(creator, status="failed")
+    assert (page["total"], page["counts"]) == (1, everyone)
+    # Testers can't learn how many jobs the others ran.
+    page = await listed(tester)
+    assert (page["total"], page["counts"]) == (1, {"total": 1, "queued": 1, "running": 0})

@@ -765,7 +765,7 @@ function UserDetail({ app, userId }: { app: AppDetail; userId: string }) {
   );
 }
 
-const USERS_PAGE = 25;
+export const USERS_PAGE = 25;
 
 /** The app's users with search and pages; a row opens the user (credits, subscription, history). */
 export function UsersTable({ app }: { app: AppDetail }) {

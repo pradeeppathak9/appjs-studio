@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import defaultdict
 from uuid import UUID
 
-from sqlalchemy import func, select, text, update
+from sqlalchemy import Select, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from studio.db.engine import NOTIFY_CHANNEL
@@ -79,7 +79,22 @@ class PgJobRepository:
             return await s.get(Job, job_id)
 
     async def list(self, f: JobFilter) -> list[Job]:
-        q = select(Job).order_by(Job.created_at.desc()).limit(min(max(f.limit, 1), 200))
+        q = self._where(select(Job), f).order_by(Job.created_at.desc()).limit(min(max(f.limit, 1), 200))
+        async with self.sessions() as s:
+            return list((await s.scalars(q)).all())
+
+    async def count(self, f: JobFilter) -> dict[str, int]:
+        """How many jobs match (any `limit` is ignored): `total`, and those `queued` and `running`."""
+        q = select(
+            func.count().label("total"),
+            func.count().filter(Job.status == "queued").label("queued"),
+            func.count().filter(Job.status == "running").label("running"),
+        ).select_from(Job)
+        async with self.sessions() as s:
+            return dict((await s.execute(self._where(q, f))).one()._mapping)
+
+    @staticmethod
+    def _where(q: Select, f: JobFilter) -> Select:
         if f.status:
             q = q.where(Job.status == f.status)
         if f.template_id:
@@ -92,8 +107,11 @@ class PgJobRepository:
             q = q.where(Job.device_id == f.device_id)
         if f.app_user_id:
             q = q.where(Job.app_user_id == f.app_user_id)
-        async with self.sessions() as s:
-            return list((await s.scalars(q)).all())
+        if f.source == "app":
+            q = q.where(Job.created_by.is_(None))
+        elif f.source == "console":
+            q = q.where(Job.created_by.is_not(None))
+        return q
 
     async def assets_for(self, job_ids: list[UUID]) -> dict[UUID, list[Asset]]:
         out: dict[UUID, list[Asset]] = defaultdict(list)

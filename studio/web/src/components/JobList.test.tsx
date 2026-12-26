@@ -32,7 +32,9 @@ const JOB = {
 
 test("the filters are still set after opening a job and going back", async () => {
   Element.prototype.scrollIntoView ??= () => {}; // jsdom lacks it; Mantine's Select calls it
-  vi.mocked(useAppJobs).mockReturnValue({ data: { items: [JOB] } } as unknown as ReturnType<typeof useAppJobs>);
+  vi.mocked(useAppJobs).mockReturnValue({
+    data: { items: [JOB], total: 60, counts: { total: 1240, running: 2, queued: 0 } },
+  } as unknown as ReturnType<typeof useAppJobs>);
   const router = createMemoryRouter(
     [
       { path: "/apps/a1/jobs", element: <AppJobsPage /> },
@@ -54,6 +56,9 @@ test("the filters are still set after opening a job and going back", async () =>
   fireEvent.click(await screen.findByRole("combobox", { name: "Source filter" }));
   fireEvent.click(await screen.findByRole("option", { name: "Android app" }));
   expect(useAppJobs).toHaveBeenLastCalledWith("a1", { status: "succeeded", template: undefined, source: "app" });
+
+  expect(screen.getByTestId("job-counts")).toHaveTextContent("1,240 total · 2 running");
+  expect(screen.getByTestId("jobs-shown")).toHaveTextContent("Latest 1 of 60 jobs match these filters");
 
   fireEvent.click(await screen.findByText("Poster"));
   await screen.findByText(`detail ${JOB.id}`);

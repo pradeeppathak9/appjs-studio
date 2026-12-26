@@ -109,6 +109,11 @@ class GenerationService:
             f.created_by = p.user.id
         return await self.repo.list(f)
 
+    async def count_in_app(self, p: Principal, role: AppRole, f: JobFilter) -> dict[str, int]:
+        if role < AppRole.editor:
+            f.created_by = p.user.id
+        return await self.repo.count(f)
+
     # ---- responses ---------------------------------------------------------------------------
     async def to_responses(
         self, jobs: list[Job], viewer_role: AppRole | None, url_base: str = "/v1"

@@ -1,7 +1,7 @@
 import { Badge, Group } from "@mantine/core";
 import { IconLock } from "@tabler/icons-react";
 import type { ReactNode } from "react";
-import { Outlet, useParams } from "react-router";
+import { Outlet, useMatch, useParams } from "react-router";
 import { ApiError, errorMessage } from "../../api/client";
 import { useMyApp } from "../../api/queries";
 import { AppContext, useCurrentApp } from "../../auth/appContext";
@@ -13,6 +13,7 @@ import { AppAvatar, EmptyState, ListSkeleton, PageHeader, PlatformIcon, RoleBadg
 export function AppLayout() {
   const { appId } = useParams();
   const app = useMyApp(appId!);
+  const onTemplates = useMatch("/apps/:appId"); // the app's first page is its template list
 
   if (app.error) {
     const missing = app.error instanceof ApiError && app.error.status === 404;
@@ -46,7 +47,8 @@ export function AppLayout() {
           <Group gap={6} component="span">
             <PlatformIcon platform={a.platform} size={14} />
             <span>
-              {a.slug} · {a.active_template_count ?? 0} of {a.template_count ?? 0} templates active
+              {a.slug}
+              {onTemplates && ` · ${a.active_template_count ?? 0} of ${a.template_count ?? 0} templates active`}
             </span>
           </Group>
         }
