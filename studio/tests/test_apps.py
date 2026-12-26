@@ -372,6 +372,8 @@ async def test_template_category_and_tags(app, admin, creator, ws):
     r = await creator.post(url, json={**GHIBLI, "slug": "odd", "tags": ["before-after-split", "glitter"]})
     assert r.status_code == 201
     assert "glitter" in r.json()["warnings"][0] and "before photo" in r.json()["warnings"][1]
+    r = await creator.post(url, json={**GHIBLI, "slug": "top", "tags": ["trending", "new"]})
+    assert r.status_code == 201 and r.json()["warnings"] == []
     r = await creator.post(url, json={**GHIBLI, "slug": "bad", "tags": ["two words"]})
     assert r.status_code == 422 and "tags" in r.text
 

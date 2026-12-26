@@ -666,9 +666,9 @@ function EditorForm({
                 <PicturePicker form={form} field="before_upload" />
                 <TagsInput
                   label="Tags"
-                  description="How apps show this template. before-after-split: the cover and before photo have the same pose and framing, so apps show one picture with a line to drag. new: a New badge. Apps ignore tags they don't know."
+                  description="How apps show this template. before-after-split: the cover and before photo have the same pose and framing, so apps show one picture with a line to drag. new: a New badge. trending: one of the 3 to 5 swiping cards at the top of Home, in the order of the template list. Apps ignore tags they don't know."
                   placeholder="Enter to add"
-                  data={["before-after-split", "new"]}
+                  data={["before-after-split", "new", "trending"]}
                   {...form.getInputProps("tags")}
                 />
                 <ReferenceImages form={form} />

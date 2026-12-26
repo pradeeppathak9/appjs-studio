@@ -10,8 +10,9 @@ import re
 
 BEFORE_AFTER_SPLIT = "before-after-split"  # the before photo and cover line up: one picture, a line to drag
 NEW = "new"  # a "New" badge on the template's tile
+TRENDING = "trending"  # in the big cards at the top of the app's Home, in the dashboard's order
 
-KNOWN_TAGS = frozenset({BEFORE_AFTER_SPLIT, NEW})
+KNOWN_TAGS = frozenset({BEFORE_AFTER_SPLIT, NEW, TRENDING})
 TAG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$")
 
 

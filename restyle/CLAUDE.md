@@ -21,7 +21,7 @@ which pieces still use fakes before assuming either way.
 
 A new photo style needs no app release: its name, price, category, photo slots, options and tags come from Studio
 (`Templates.fromApi`). Don't add per-style code or slugs. The app sends `X-App-Features: inputs` and acts on the tags
-`before-after-split` and `new`; a new kind of behaviour means a new tag or feature in `../studio/docs/APPS_API.md` first.
+`before-after-split`, `new` and `trending`; a new kind of behaviour means a new tag or feature in `../studio/docs/APPS_API.md` first.
 
 ## Config: `local.properties` (not in VCS, holds secrets)
 

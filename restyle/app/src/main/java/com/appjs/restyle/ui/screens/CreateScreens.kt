@@ -555,7 +555,7 @@ fun ResultScreen(
         androidx.compose.runtime.LaunchedEffect(Unit) { onClose() }
         return
     }
-    val t = Templates.byId(c.templateId) ?: Templates.trending
+    val t = Templates.byId(c.templateId) ?: Templates.first
     var saving by remember { mutableStateOf(false) }
     var reporting by remember { mutableStateOf(false) }
     val others = Templates.all.filter { it.id != t.id }

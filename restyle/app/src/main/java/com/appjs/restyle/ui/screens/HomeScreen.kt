@@ -1,10 +1,13 @@
 package com.appjs.restyle.ui.screens
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +31,8 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -44,6 +49,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,6 +92,7 @@ import com.appjs.restyle.ui.theme.RIcons
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 enum class HomeTab(val label: String) { Templates("Styles"), Creations("Creations"), Profile("Profile") }
@@ -173,8 +180,8 @@ private fun TemplatesTab(vm: AppViewModel, onPick: (StyleTemplate) -> Unit, onGe
     }
     val trending = Templates.trending
     val showTrending = chip == "All" && query.isBlank()
-    // The big card already shows the trending style
-    val tiles = if (showTrending) list.filter { it.id != trending.id } else list
+    // The big cards already show the trending styles
+    val tiles = if (showTrending) list - trending.toSet() else list
 
     LazyVerticalStaggeredGrid(
         columns = StaggeredGridCells.Adaptive(150.dp),
@@ -200,8 +207,8 @@ private fun TemplatesTab(vm: AppViewModel, onPick: (StyleTemplate) -> Unit, onGe
 
         if (searching) item(span = StaggeredGridItemSpan.FullLine) { SearchField(query) { query = it } }
 
-        if (Templates.all.isNotEmpty() && showTrending) {
-            item(span = StaggeredGridItemSpan.FullLine) { TrendingCard(trending, onClick = { onPick(trending) }) }
+        if (trending.isNotEmpty() && showTrending) {
+            item(span = StaggeredGridItemSpan.FullLine) { TrendingCards(trending, onPick) }
         }
 
         if (Templates.categories.size > 1) item(span = StaggeredGridItemSpan.FullLine) {
@@ -318,6 +325,42 @@ private fun CreditCost(credits: Int, modifier: Modifier = Modifier) {
         Text("$credits", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
     }
 }
+
+/** The trending styles, one card at a time: they move on by themselves, round and round, and can be swiped. */
+@Composable
+private fun TrendingCards(styles: List<StyleTemplate>, onPick: (StyleTemplate) -> Unit) {
+    if (styles.size == 1) {
+        TrendingCard(styles[0], onClick = { onPick(styles[0]) })
+        return
+    }
+    key(styles.size) {
+        // Far more pages than styles, starting in the middle, so there is always a next card either way
+        val pager = rememberPagerState(initialPage = styles.size * TRENDING_ROUNDS / 2) { styles.size * TRENDING_ROUNDS }
+        val dragged by pager.interactionSource.collectIsDraggedAsState()
+        LaunchedEffect(pager.settledPage, dragged) {
+            if (!dragged) {
+                delay(TRENDING_MS)
+                pager.animateScrollToPage(pager.settledPage + 1, animationSpec = tween(600))
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            HorizontalPager(pager, pageSpacing = 12.dp, beyondViewportPageCount = 1) { page ->
+                val t = styles[page % styles.size]
+                TrendingCard(t, onClick = { onPick(t) })
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                styles.indices.forEach { i ->
+                    val on = i == pager.currentPage % styles.size
+                    val width by animateDpAsState(if (on) 20.dp else 6.dp, label = "dot")
+                    Box(Modifier.size(width, 6.dp).background(if (on) RColors.Brand else RColors.BorderStrong, CircleShape))
+                }
+            }
+        }
+    }
+}
+
+private const val TRENDING_ROUNDS = 1000
+private const val TRENDING_MS = 4000L
 
 @Composable
 private fun TrendingCard(t: StyleTemplate, onClick: () -> Unit) {
