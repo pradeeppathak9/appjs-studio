@@ -2,6 +2,7 @@ package com.appjs.restyle.data
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -13,6 +14,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
@@ -182,6 +184,7 @@ class ApiClient(
         templateSlug: String,
         photos: List<Pair<String, Bitmap>>,
         options: Map<String, String>,
+        video: Boolean = false,
         onCharged: (credits: Int) -> Unit = {},
     ): Generated {
         val form = withContext(Dispatchers.Default) {
@@ -203,11 +206,24 @@ class ApiClient(
                 throw ApiException(200, err?.str("code") ?: "failed", err?.str("message") ?: "generation failed")
             }
             val waited = System.currentTimeMillis() - started
-            if (waited > 5 * 60_000) throw ApiException(0, "timeout", "the image is taking too long")
+            // the server gives a video up to 15 minutes
+            if (waited > (if (video) 16 else 5) * 60_000) throw ApiException(0, "timeout", "the result is taking too long")
             delay(if (waited < 30_000) 2_000 else 5_000)
             job = JSONObject(get("/v1/app/generations/$id"))
         }
-        val url = job.getJSONArray("assets").getJSONObject(0).getString("url")
+        val asset = job.getJSONArray("assets").getJSONObject(0)
+        val url = asset.getString("url")
+        val type = asset.str("mime_type").orEmpty()
+        if (type.startsWith("video/") || type == "image/gif") {
+            val file = download(url, if (type == "image/gif") ".gif" else ".mp4")
+            val media = Media(file, isVideo = type != "image/gif")
+            val still = withContext(Dispatchers.IO) { if (media.isVideo) firstFrame(file) else BitmapFactory.decodeFile(file.path) }
+            if (still == null) {
+                file.delete()
+                throw ApiException(0, "bad_image", "couldn't read the result")
+            }
+            return Generated(still, id, media)
+        }
         val image = withContext(Dispatchers.IO) {
             http.newCall(request(url).get().build()).execute().use { res ->
                 if (!res.isSuccessful) throw ApiException.from(res.code, res.body?.string().orEmpty())
@@ -216,6 +232,36 @@ class ApiClient(
             }
         }
         return Generated(image, id)
+    }
+
+    /** The picture [jobId] made, as a GIF (APPS_API.md, "GIFs"), in a temporary file. The first request draws it, which takes a few seconds. */
+    suspend fun gif(jobId: String): File = download("/v1/app/generations/$jobId/gif", ".gif")
+
+    /** Saves [path] to a temporary file, for the caller to move or delete. */
+    private suspend fun download(path: String, suffix: String): File = withContext(Dispatchers.IO) {
+        http.newCall(request(path).header("Accept", "*/*").get().build()).execute().use { res ->
+            if (!res.isSuccessful) throw ApiException.from(res.code, res.body?.string().orEmpty())
+            val file = File.createTempFile("result", suffix) // in the app's cache folder
+            try {
+                file.outputStream().use { out -> res.body!!.byteStream().copyTo(out) }
+            } catch (e: Exception) {
+                file.delete()
+                throw e
+            }
+            file
+        }
+    }
+
+    private fun firstFrame(video: File): Bitmap? {
+        val reader = MediaMetadataRetriever()
+        return try {
+            reader.setDataSource(video.path)
+            reader.getFrameAtTime(0)
+        } catch (_: RuntimeException) { // not a video it can read
+            null
+        } finally {
+            reader.release()
+        }
     }
 
     /** Report a generated image as harmful (Google Play's AI-Generated Content policy). [reason]: one of
@@ -256,8 +302,8 @@ class ApiClient(
 
     companion object {
         /** What this version can do beyond one photo in and an image out: a picker for each of a style's
-         *  photos. The server hides styles that need anything else (docs/APPS_API.md, "Kinds of template"). */
-        private const val FEATURES = "inputs"
+         *  photos, and playing a video. The server hides styles that need anything else (docs/APPS_API.md, "Kinds of template"). */
+        private const val FEATURES = "inputs,video_output"
         private val JSON = "application/json".toMediaType()
     }
 }

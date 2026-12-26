@@ -268,6 +268,9 @@ class TemplatePublic(BaseModel):
     )
     category: str = Field(description="the group to list it under; empty when none is set")
     tags: list[str] = Field(description="how to show it, such as `before-after-split`; ignore unknown ones")
+    gif: bool = Field(
+        description="its finished pictures can be fetched as a GIF from `/generations/{id}/gif`"
+    )
     credit_cost: int = Field(description="credits a signed-in user pays per run")
     requires: list[str] = Field(
         description="app features it needs beyond one photo in and an image out: `inputs`, `video_output`"
@@ -292,6 +295,7 @@ class TemplateVersionOut(BaseModel):
     before_upload: UUID | None = None
     category: str
     tags: list[str]
+    gif_effect: str = Field(description="fireworks, confetti, snow or sparkle; empty = no GIF")
     note: str | None
     created_by: UserRef
     created_at: datetime

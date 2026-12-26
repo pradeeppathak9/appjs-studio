@@ -65,6 +65,9 @@ class LocalAssetStore:
     ) -> str | None:
         return None
 
+    def exists(self, rel_path: str) -> bool:
+        return self.local_path(rel_path).is_file()
+
     async def delete_job(self, job_id: str) -> None:
         for sub in ("assets", "inputs"):
             await asyncio.to_thread(shutil.rmtree, self.root / sub / job_id, True)

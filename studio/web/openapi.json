@@ -4339,6 +4339,43 @@
     }
    }
   },
+  "/v1/app/generations/{job_id}/gif": {
+   "get": {
+    "tags": [
+     "app clients"
+    ],
+    "summary": "App Job Gif",
+    "description": "The job's picture as a short looping GIF, free of charge. Only while its template has GIFs on\n(`gif` in the template list), whatever version the picture was made with.",
+    "operationId": "app_job_gif_v1_app_generations__job_id__gif_get",
+    "parameters": [
+     {
+      "name": "job_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "Job Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/v1/app/generations/{job_id}/report": {
    "post": {
     "tags": [
@@ -10406,6 +10443,12 @@
       "maxItems": 10,
       "title": "Tags"
      },
+     "gif_effect": {
+      "type": "string",
+      "pattern": "^(fireworks|confetti|snow|sparkle)?$",
+      "title": "Gif Effect",
+      "default": ""
+     },
      "note": {
       "anyOf": [
        {
@@ -10716,6 +10759,11 @@
       "title": "Tags",
       "description": "how to show it, such as `before-after-split`; ignore unknown ones"
      },
+     "gif": {
+      "type": "boolean",
+      "title": "Gif",
+      "description": "its finished pictures can be fetched as a GIF from `/generations/{id}/gif`"
+     },
      "credit_cost": {
       "type": "integer",
       "title": "Credit Cost",
@@ -10745,6 +10793,7 @@
      "has_reference_images",
      "category",
      "tags",
+     "gif",
      "credit_cost",
      "requires"
     ],
@@ -10906,6 +10955,12 @@
       "type": "array",
       "maxItems": 10,
       "title": "Tags"
+     },
+     "gif_effect": {
+      "type": "string",
+      "pattern": "^(fireworks|confetti|snow|sparkle)?$",
+      "title": "Gif Effect",
+      "default": ""
      },
      "note": {
       "anyOf": [
@@ -11087,6 +11142,11 @@
       "type": "array",
       "title": "Tags"
      },
+     "gif_effect": {
+      "type": "string",
+      "title": "Gif Effect",
+      "description": "fireworks, confetti, snow or sparkle; empty = no GIF"
+     },
      "note": {
       "anyOf": [
        {
@@ -11124,6 +11184,7 @@
      "reference_uploads",
      "category",
      "tags",
+     "gif_effect",
      "note",
      "created_by",
      "created_at"

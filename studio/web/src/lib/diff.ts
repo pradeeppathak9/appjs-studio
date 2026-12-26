@@ -17,6 +17,7 @@ const FIELDS: (keyof TemplateVersion)[] = [
   "before_upload",
   "category",
   "tags",
+  "gif_effect",
 ];
 
 export type FieldChange = { field: string; before: string; after: string };

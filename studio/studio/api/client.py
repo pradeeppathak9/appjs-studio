@@ -9,7 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse
 
-from studio.api.assets import serve_file
+from studio.api.assets import serve_file, serve_gif
 from studio.api.schemas import (
     AppCatalog,
     AppRunResponse,
@@ -144,6 +144,21 @@ async def app_job(
 ):
     job = await _client_job(state, a, job_id)
     return (await state.generations.to_responses([job], None, "/v1/app"))[0]
+
+
+@router.get("/generations/{job_id}/gif", response_class=FileResponse)
+async def app_job_gif(
+    job_id: UUID, a: AppPrincipal = Depends(app_user_if_required), state: AppState = Depends(get_state)
+):
+    """The job's picture as a short looping GIF, free of charge. Only while its template has GIFs on
+    (`gif` in the template list), whatever version the picture was made with."""
+    job = await _client_job(state, a, job_id)
+    if job.template_id is None:
+        raise NotFoundError("this picture can't be made into a GIF")
+    view = await state.templates.get(a.app.id, str(job.template_id))
+    if not view.version.gif_effect:
+        raise NotFoundError("this picture can't be made into a GIF")
+    return await serve_gif(state, job, view.version.gif_effect)
 
 
 @router.post("/generations/{job_id}/report", response_model=ContentReportOut)

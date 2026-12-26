@@ -97,6 +97,8 @@ class LocalStore(private val context: Context) {
                     createdAt = o.getLong("createdAt"),
                     jobId = o.str("jobId"),
                     userId = o.str("userId"),
+                    videoPath = o.str("video"),
+                    gifPath = o.str("gif")?.takeIf { File(it).exists() },
                 )
             }.getOrNull()?.takeIf { File(it.resultPath).exists() }
         }
@@ -114,7 +116,9 @@ class LocalStore(private val context: Context) {
                     .put("result", it.resultPath)
                     .put("createdAt", it.createdAt)
                     .put("jobId", it.jobId ?: JSONObject.NULL)
-                    .put("userId", it.userId ?: JSONObject.NULL),
+                    .put("userId", it.userId ?: JSONObject.NULL)
+                    .put("video", it.videoPath ?: JSONObject.NULL)
+                    .put("gif", it.gifPath ?: JSONObject.NULL),
             )
         }
         prefs.edit().putString("creations", arr.toString()).apply()
@@ -127,13 +131,34 @@ class LocalStore(private val context: Context) {
         template: StyleTemplate,
         ratio: OutputRatio,
         userId: String?,
+        media: Media? = null,
     ): Creation = withContext(Dispatchers.IO) {
         val id = UUID.randomUUID().toString()
         val o = File(dir, "${id}_orig.jpg").also { f -> f.outputStream().use { original.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
         val r = File(dir, "${id}_result.jpg").also { f -> f.outputStream().use { result.compress(Bitmap.CompressFormat.JPEG, 92, it) } }
-        val c = Creation(id, template.id, ratio, o.absolutePath, r.absolutePath, System.currentTimeMillis(), jobId, userId)
+        val moving = media?.let { move(it.file, "$id${if (it.isVideo) "_video.mp4" else ".gif"}") }
+        val c = Creation(
+            id, template.id, ratio, o.absolutePath, r.absolutePath, System.currentTimeMillis(), jobId, userId,
+            videoPath = moving.takeIf { media?.isVideo == true },
+            gifPath = moving.takeIf { media?.isVideo == false },
+        )
         saveCreations(listOf(c) + readCreations())
         c
+    }
+
+    /** Keeps [gif] (a temporary file) as [creation]'s GIF and returns the creation with it. */
+    suspend fun addGif(creation: Creation, gif: File): Creation = withContext(Dispatchers.IO) {
+        val path = move(gif, "${creation.id}.gif")
+        saveCreations(readCreations().map { if (it.id == creation.id) it.copy(gifPath = path) else it })
+        creation.copy(gifPath = path)
+    }
+
+    /** Moves a temporary file in with the creations; returns its new path. */
+    private fun move(from: File, name: String): String {
+        val to = File(dir, name)
+        from.copyTo(to, overwrite = true)
+        from.delete()
+        return to.absolutePath
     }
 
     suspend fun loadBitmap(path: String): Bitmap? = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(path) }
@@ -141,7 +166,7 @@ class LocalStore(private val context: Context) {
     /** Removes [userId]'s saved creations and their files (after the account is deleted). */
     suspend fun clearCreations(userId: String) = withContext(Dispatchers.IO) {
         val (gone, kept) = readCreations().partition { (it.userId ?: userId) == userId }
-        gone.forEach { File(it.originalPath).delete(); File(it.resultPath).delete() }
+        gone.forEach { c -> listOfNotNull(c.originalPath, c.resultPath, c.videoPath, c.gifPath).forEach { File(it).delete() } }
         saveCreations(kept)
     }
 
@@ -165,29 +190,45 @@ class LocalStore(private val context: Context) {
         get() = prefs.getString("payer.upi_app", null).orEmpty()
         set(v) = prefs.edit().putString("payer.upi_app", v).apply()
 
-    /** Copies the result into the shared Pictures/Restyle folder. */
-    suspend fun saveToGallery(creation: Creation): Boolean = withContext(Dispatchers.IO) {
+    /** What saving and sharing send: the video, the GIF ([asGif], when there is one), or the picture. */
+    private class Output(val file: File, val name: String, val type: String)
+
+    private fun output(c: Creation, asGif: Boolean): Output {
+        val name = "Rangpix_${c.createdAt}"
+        return when {
+            c.videoPath != null -> Output(File(c.videoPath), "$name.mp4", "video/mp4")
+            asGif && c.gifPath != null -> Output(File(c.gifPath), "$name.gif", "image/gif")
+            else -> Output(File(c.resultPath), "$name.jpg", "image/jpeg")
+        }
+    }
+
+    /** Copies the result into the phone's gallery: Pictures/Rangpix, or Movies/Rangpix for a video. */
+    suspend fun saveToGallery(creation: Creation, asGif: Boolean): Boolean = withContext(Dispatchers.IO) {
         runCatching {
+            val out = output(creation, asGif)
+            val video = creation.videoPath != null
             val values = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, "Rangpix_${creation.createdAt}.jpg")
-                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Rangpix")
+                put(MediaStore.MediaColumns.DISPLAY_NAME, out.name)
+                put(MediaStore.MediaColumns.MIME_TYPE, out.type)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, (if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES) + "/Rangpix")
             }
             val resolver = context.contentResolver
-            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return@runCatching false
-            resolver.openOutputStream(uri)?.use { out -> File(creation.resultPath).inputStream().use { it.copyTo(out) } }
+            val album = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            val uri = resolver.insert(album, values) ?: return@runCatching false
+            resolver.openOutputStream(uri)?.use { to -> out.file.inputStream().use { it.copyTo(to) } }
             true
         }.getOrDefault(false)
     }
 
     /** Sends the result to [app], or without one shows Android's own list of apps. */
-    fun shareIntent(creation: Creation, app: ShareApp? = null): Intent {
+    fun shareIntent(creation: Creation, asGif: Boolean, app: ShareApp? = null): Intent {
+        val out = output(creation, asGif)
         val shareDir = File(context.cacheDir, "share").apply { mkdirs() }
-        val file = File(shareDir, "Rangpix_${creation.createdAt}.jpg")
-        File(creation.resultPath).copyTo(file, overwrite = true)
+        val file = File(shareDir, out.name)
+        out.file.copyTo(file, overwrite = true)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val send = Intent(Intent.ACTION_SEND).apply {
-            type = "image/jpeg"
+            type = out.type
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }

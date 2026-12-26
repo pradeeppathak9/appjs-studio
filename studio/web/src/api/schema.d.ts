@@ -1403,6 +1403,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/app/generations/{job_id}/gif": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * App Job Gif
+         * @description The job's picture as a short looping GIF, free of charge. Only while its template has GIFs on
+         *     (`gif` in the template list), whatever version the picture was made with.
+         */
+        get: operations["app_job_gif_v1_app_generations__job_id__gif_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/app/generations/{job_id}/report": {
         parameters: {
             query?: never;
@@ -4070,6 +4091,11 @@ export interface components {
             category: string;
             /** Tags */
             tags?: string[];
+            /**
+             * Gif Effect
+             * @default
+             */
+            gif_effect: string;
             /** Note */
             note?: string | null;
             /** Slug */
@@ -4196,6 +4222,11 @@ export interface components {
              */
             tags: string[];
             /**
+             * Gif
+             * @description its finished pictures can be fetched as a GIF from `/generations/{id}/gif`
+             */
+            gif: boolean;
+            /**
              * Credit Cost
              * @description credits a signed-in user pays per run
              */
@@ -4262,6 +4293,11 @@ export interface components {
             category: string;
             /** Tags */
             tags?: string[];
+            /**
+             * Gif Effect
+             * @default
+             */
+            gif_effect: string;
             /** Note */
             note?: string | null;
             /** Base Version */
@@ -4327,6 +4363,11 @@ export interface components {
             category: string;
             /** Tags */
             tags: string[];
+            /**
+             * Gif Effect
+             * @description fireworks, confetti, snow or sparkle; empty = no GIF
+             */
+            gif_effect: string;
             /** Note */
             note: string | null;
             created_by: components["schemas"]["UserRef"];
@@ -7473,6 +7514,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["JobResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    app_job_gif_v1_app_generations__job_id__gif_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

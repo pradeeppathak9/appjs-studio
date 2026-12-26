@@ -484,7 +484,7 @@ private fun CreationTile(c: Creation, onClick: () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(bottom = 4.dp)) {
             Text(t?.name ?: "Creation", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Text(
-                "${c.ratio.label} · " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(c.createdAt)),
+                (if (c.videoPath != null) "Video" else c.ratio.label) + " · " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(c.createdAt)),
                 fontSize = 12.sp,
                 color = RColors.Muted,
             )

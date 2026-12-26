@@ -20,7 +20,8 @@ which pieces still use fakes before assuming either way.
 - `ui/screens/`: `AuthScreens`, `HomeScreen`, `CreateScreens`, `SplashScreen`, `SubscribeScreen`, `TopUpScreen` (coins) · `ui/components/`, `ui/theme/`
 
 A new photo style needs no app release: its name, price, category, photo slots, options and tags come from Studio
-(`Templates.fromApi`). Don't add per-style code or slugs. The app sends `X-App-Features: inputs` and acts on the tags
+(`Templates.fromApi`). Don't add per-style code or slugs. A style with `gif` on gets "Make it a GIF" on its results (Studio draws it, free), and a video style
+plays, saves and shares as a video (`ui/components/MovingPictures.kt`; no video style is live yet). The app sends `X-App-Features: inputs,video_output` and acts on the tags
 `before-after-split`, `new` and `trending`; a new kind of behaviour means a new tag or feature in `../studio/docs/APPS_API.md` first.
 
 ## Config: `local.properties` (not in VCS, holds secrets)

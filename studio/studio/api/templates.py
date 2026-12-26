@@ -137,6 +137,7 @@ def public_of(view: TemplateView, url_base: str) -> TemplatePublic:
         before_url=before_url(view, url_base),
         category=v.category,
         tags=v.tags,
+        gif=bool(v.gif_effect),
         credit_cost=t.credit_cost,
         requires=required_features(v.media_type, v.inputs),
     )
@@ -161,6 +162,7 @@ def version_of(v, user) -> TemplateVersionOut:
         before_upload=v.before_upload,
         category=v.category,
         tags=v.tags,
+        gif_effect=v.gif_effect,
         note=v.note,
         created_by=UserRef(id=user.id, name=user.name),
         created_at=v.created_at,

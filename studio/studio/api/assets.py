@@ -1,3 +1,4 @@
+import asyncio
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
@@ -6,6 +7,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 from studio.auth.service import AppRole, Principal
 from studio.deps import AppState, get_state, signed_in
 from studio.errors import NotFoundError
+from studio.media.gifs import make_gif
 
 router = APIRouter(tags=["jobs"])
 
@@ -25,6 +27,34 @@ def serve_file(state: AppState, rel_path: str, mime_type: str, filename: str):
         content_disposition_type="inline",
         headers={"Cache-Control": "private, max-age=3600"},
     )
+
+
+# Drawing a GIF is a second or two of CPU: not too many at once, so other requests stay quick.
+_drawing = asyncio.Semaphore(2)
+
+
+async def serve_gif(state: AppState, job, effect: str):
+    """The job's first picture as a GIF with `effect`: drawn the first time, then kept with the job's
+    files (and deleted with them)."""
+    assets = (await state.repo.assets_for([job.id])).get(job.id, [])
+    if job.status != "succeeded" or not assets or not assets[0].mime_type.startswith("image/"):
+        raise NotFoundError("this job has no finished picture")
+    name = f"{job.attempt}-gif-{effect}"
+    path = f"assets/{job.id}/{name}.gif"
+    if not await asyncio.to_thread(state.store.exists, path):
+        async with _drawing:
+            if not await asyncio.to_thread(state.store.exists, path):  # another request may have drawn it
+                # its own temporary folder: the worker clears the job's
+                tmp = f"gif-{job.id}"
+                try:
+                    source = await state.store.fetch_local(assets[0].path, tmp)
+                    gif = await asyncio.to_thread(lambda: make_gif(source.read_bytes(), effect))
+                except FileNotFoundError as e:
+                    raise NotFoundError("file is gone") from e
+                finally:
+                    await state.store.release_local(tmp)
+                await state.store.put(str(job.id), name, gif.data, "gif")
+    return serve_file(state, path, "image/gif", f"{job.id}.gif")
 
 
 @router.get("/v1/assets/{asset_id}", response_class=FileResponse)
