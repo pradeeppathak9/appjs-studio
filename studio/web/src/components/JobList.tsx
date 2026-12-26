@@ -1,14 +1,14 @@
 import { Alert, Box, Center, Group, Image, Paper, SegmentedControl, Select, Stack, Table, Text, Title, Tooltip } from "@mantine/core";
 import { IconBrandAndroid, IconDeviceDesktop, IconInbox, IconPhoto } from "@tabler/icons-react";
-import { useState } from "react";
 import { errorMessage } from "../api/client";
 import { useAppJobs, useAppTemplates, useManageTemplates, type JobFilter } from "../api/queries";
-import type { Job, JobStatus } from "../api/types";
+import type { Job } from "../api/types";
 import { useCurrentApp } from "../auth/appContext";
 import { canEdit } from "../auth/roles";
 import { useSession } from "../auth/session";
 import { age, shortId } from "../lib/format";
 import { jobOrigin } from "../lib/jobs";
+import { JOB_STATUSES, useJobFilters, type JobFilters } from "../lib/useJobFilters";
 import { JobStatusBadge } from "./common";
 import { EmptyState, ListSkeleton } from "./ui";
 
@@ -75,10 +75,7 @@ export function JobList({
   const me = useSession();
   const app = useCurrentApp();
   const editor = canEdit(app.role);
-  const [status, setStatus] = useState<JobStatus | undefined>();
-  const [template, setTemplate] = useState<string | undefined>();
-  const [scope, setScope] = useState<"mine" | "everyone">("mine");
-  const [source, setSource] = useState<"any" | "console" | "app">("any");
+  const [{ status, template, scope, source }, setFilters] = useJobFilters();
 
   const filter: JobFilter = { status, template };
   if (editor && scope === "mine" && source !== "app") filter.created_by = me.id;
@@ -97,7 +94,7 @@ export function JobList({
               <SegmentedControl
                 size="xs"
                 value={scope}
-                onChange={(v) => setScope(v as "mine" | "everyone")}
+                onChange={(v) => setFilters({ scope: v as JobFilters["scope"] })}
                 data={[
                   { value: "mine", label: "Mine" },
                   { value: "everyone", label: "Everyone" },
@@ -113,7 +110,7 @@ export function JobList({
                   { value: "app", label: "Android app" },
                 ]}
                 value={source}
-                onChange={(v) => setSource((v as "any" | "console" | "app") ?? "any")}
+                onChange={(v) => setFilters({ source: (v as JobFilters["source"]) ?? "any" })}
                 allowDeselect={false}
               />
             </>
@@ -121,14 +118,14 @@ export function JobList({
           <Select
             size="xs"
             placeholder="Any status"
-            data={["queued", "running", "succeeded", "failed"]}
+            data={[...JOB_STATUSES]}
             value={status ?? null}
-            onChange={(v) => setStatus((v as JobStatus) ?? undefined)}
+            onChange={(v) => setFilters({ status: (v as JobFilters["status"]) ?? undefined })}
             clearable
             w={130}
             aria-label="Status filter"
           />
-          <TemplateFilter value={template} onChange={setTemplate} />
+          <TemplateFilter value={template} onChange={(v) => setFilters({ template: v })} />
         </Group>
       </Group>
       {jobs.error && <Alert color="red">{errorMessage(jobs.error)}</Alert>}

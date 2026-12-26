@@ -88,6 +88,11 @@ test("the app key lists the catalog in order, runs a template and downloads the 
   await row.click();
   await expect(page.getByTestId("job-detail")).toContainText(`(device e2e-device-${RUN})`);
   await expect(page.getByTestId("job-app-link")).toHaveText(appName);
+
+  // Going back keeps the filter.
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page.getByRole("combobox", { name: "Source filter" })).toHaveValue("Android app");
+  await expect(row).toBeVisible();
 });
 
 test("a disabled app gets 403 app_disabled", async ({ page }) => {
