@@ -272,9 +272,10 @@ Setup, by hand (once per app):
 Still open: Play prices must be kept equal to Studio's by hand; refunds of reported Razorpay payments
 (`externalTransactions.refund`) aren't sent yet.
 
-## 10. Paid trials (₹49 for 7 days, then the plan)
+## 10. Paid trials (₹49 for 5 days, then the plan)
 
-Built 2026-12-20. PAT's model: a user subscribes to ₹499/month by paying ₹49 for a 7-day trial; after
+Built 2026-12-20. PAT's model: a user subscribes to ₹499/month by paying ₹49 for a trial (7 days at
+first, 5 since 2026-12-27, set on the plan; trials already bought keep the days they were sold with); after
 it the ₹499 is charged monthly unless they cancelled during the trial. Free trials are withdrawn (new
 users get the app's signup credits instead); `POST /v1/app/me/trial` answers 410.
 
@@ -293,7 +294,8 @@ users get the app's signup credits instead); `POST /v1/app/me/trial` answers 410
   starts 22 hours before the trial's end (Razorpay's pre-debit notice), so cancelling on the last day may
   be too late. The money lands a few hours after the end; Studio keeps the trial active until then
   (`_hold_trial`) and grants month 1 only once autorev reports the payment.
-- **Google Play**: a single-payment introductory offer on the base plan (₹49, 1 week) in Play Console.
+- **Google Play**: a single-payment introductory offer on the base plan (₹49) in Play Console. The
+  offer made there, `trial-7d`, is 1 week and inactive: make one that matches the plan before turning Play on.
   The app picks it while `me.trial_used` is false. Studio reads the purchase's `offerPhase`:
   `introductoryPrice` (or `freeTrial`) starts the trial like above; the first renewal at `basePrice`
   converts it. Play enforces its own offer eligibility too (per Google account).

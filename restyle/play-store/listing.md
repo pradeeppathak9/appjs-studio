@@ -25,7 +25,7 @@ Why you'll like it
 • Simple: no editing skills needed.
 • Fast: most images are ready in under 30 seconds.
 • Your creations in one place: see everything you've made under My creations.
-• Coins: images use coins, which come with a subscription or a top-up. A paid 7-day trial is available.
+• Coins: images use coins, which come with a subscription or a top-up. A paid 5-day trial is available.
 
 Safe and private
 • Sign in with your phone number or Google account.
