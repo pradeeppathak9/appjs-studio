@@ -3,6 +3,9 @@
 Until 0.1.6 the app was called Restyle AI. Google rejected 0.1.7 on 2026-12-25 under its Impersonation policy (the name, the full
 description and the feature graphic "mimic an existing brand"), so don't bring that name back into the listing, and keep other companies' names out of it.
 
+Keep the text generic: no trial length, prices or coin amounts. Those are set in Studio and change without a release, while every
+listing edit goes back to Google for review.
+
 ## App name (30 characters at most)
 
 Rangpix: AI Styles
@@ -25,7 +28,7 @@ Why you'll like it
 • Simple: no editing skills needed.
 • Fast: most images are ready in under 30 seconds.
 • Your creations in one place: see everything you've made under My creations.
-• Coins: images use coins, which come with a subscription or a top-up. A paid 5-day trial is available.
+• Coins: images use coins, which come with a subscription or a top-up. A paid trial is available.
 
 Safe and private
 • Sign in with your phone number or Google account.
