@@ -1,7 +1,7 @@
 # New Year and winter ads (Rangpix)
 
 Two pictures each: `rangpix-<name>-4x5.jpg` (feeds) and `rangpix-<name>-9x16.jpg` (stories, reels). Every person shown is AI-made.
-Every primary text ends with: Rangpix has more than 30 styles to try. ₹49 for 7 days, then ₹499 a month. Cancel anytime.
+Every primary text ends with: Rangpix has more than 30 styles to try. ₹49 for 5 days, then ₹499 a month. Cancel anytime.
 
 | Name | Ad name | Primary text starts with | Headline |
 |---|---|---|---|
@@ -17,7 +17,7 @@ The New Year ads stop after 5 January. The Sankranti kites ad (`restyle-kites-*`
 # New styles every day (Rangpix)
 
 Its own ad set in the same campaign, not tied to a season. Only true while at least one style is added every day.
-Every primary text ends with: ₹49 for 7 days, then ₹499 a month. Cancel anytime.
+Every primary text ends with: ₹49 for 5 days, then ₹499 a month. Cancel anytime.
 
 | Name | Ad name | Primary text starts with | Headline |
 |---|---|---|---|
