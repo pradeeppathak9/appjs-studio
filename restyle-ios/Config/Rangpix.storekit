@@ -1,0 +1,122 @@
+{
+  "identifier" : "com.appjs.restyle.storekit",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "99",
+      "familyShareable" : false,
+      "internalID" : "coins_100",
+      "localizations" : [
+        {
+          "description" : "Add 100 coins (~10 AI images) to your Rangpix balance.",
+          "displayName" : "100 Coins",
+          "locale" : "en_IN"
+        }
+      ],
+      "productID" : "com.appjs.restyle.coins_100",
+      "referenceName" : "100 Coins",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "199",
+      "familyShareable" : false,
+      "internalID" : "coins_200",
+      "localizations" : [
+        {
+          "description" : "Add 200 coins (~20 AI images) to your Rangpix balance.",
+          "displayName" : "200 Coins",
+          "locale" : "en_IN"
+        }
+      ],
+      "productID" : "com.appjs.restyle.coins_200",
+      "referenceName" : "200 Coins",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "499",
+      "familyShareable" : false,
+      "internalID" : "coins_500",
+      "localizations" : [
+        {
+          "description" : "Add 500 coins (~50 AI images) to your Rangpix balance.",
+          "displayName" : "500 Coins",
+          "locale" : "en_IN"
+        }
+      ],
+      "productID" : "com.appjs.restyle.coins_500",
+      "referenceName" : "500 Coins",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "999",
+      "familyShareable" : false,
+      "internalID" : "coins_1000",
+      "localizations" : [
+        {
+          "description" : "Add 1,000 coins (~100 AI images) to your Rangpix balance.",
+          "displayName" : "1,000 Coins",
+          "locale" : "en_IN"
+        }
+      ],
+      "productID" : "com.appjs.restyle.coins_1000",
+      "referenceName" : "1000 Coins",
+      "type" : "Consumable"
+    }
+  ],
+  "settings" : {
+    "_billingIssuesEnabled" : false,
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_IN",
+    "_storefront" : "IND",
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "rangpix_pro",
+      "localizations" : [
+
+      ],
+      "name" : "Rangpix Plans",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "499",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "monthly_pro",
+          "introductoryOffer" : {
+            "displayPrice" : "9",
+            "internalID" : "trial_2d",
+            "paymentMode" : "payUpFront",
+            "subscriptionPeriod" : "P2D"
+          },
+          "localizations" : [
+            {
+              "description" : "500 coins every month (~50 AI photos) with introductory trial.",
+              "displayName" : "Monthly Plan",
+              "locale" : "en_IN"
+            }
+          ],
+          "productID" : "com.appjs.restyle.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Monthly Plan",
+          "subscriptionGroupID" : "rangpix_pro",
+          "type" : "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

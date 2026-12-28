@@ -1,0 +1,43 @@
+name: Rangpix
+options:
+  bundleIdPrefix: com.appjs
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "16.0"
+
+packages:
+  RangpixCore:
+    path: .
+  GoogleSignIn:
+    url: https://github.com/google/GoogleSignIn-iOS
+    from: 8.0.0
+
+targets:
+  Rangpix:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources/RangpixApp
+        excludes:
+          - "**/*.plist"
+          - "**/*.entitlements"
+    configFiles:
+      Debug: Config/Config.xcconfig.example
+      Release: Config/Config.xcconfig.example
+    info:
+      path: Sources/RangpixApp/Resources/Info.plist
+    entitlements:
+      path: Sources/RangpixApp/Resources/Rangpix.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID)
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1"
+        DEVELOPMENT_TEAM: $(DEVELOPMENT_TEAM)
+    dependencies:
+      - package: RangpixCore
+        product: RangpixCore
+      - package: GoogleSignIn
+        product: GoogleSignIn
+    scheme:
+      storeKitConfiguration: Config/Rangpix.storekit

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleDisplayName</key>
+    <string>Rangpix</string>
+    <key>CFBundleExecutable</key>
+    <string>$(EXECUTABLE_NAME)</string>
+    <key>CFBundleIdentifier</key>
+    <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>Rangpix</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>APPJS_BASE_URL</key>
+    <string>$(APPJS_BASE_URL)</string>
+    <key>APPJS_APP_KEY</key>
+    <string>$(APPJS_APP_KEY)</string>
+    <key>GIDClientID</key>
+    <string>$(GOOGLE_IOS_CLIENT_ID)</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>Rangpix saves your generated AI photos to your Photos library.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Rangpix uses the camera to take a selfie for AI photo styles.</string>
+    <key>UIAppFonts</key>
+    <array>
+        <string>bricolage_bold.ttf</string>
+        <string>inter_regular.ttf</string>
+        <string>inter_medium.ttf</string>
+        <string>inter_semibold.ttf</string>
+        <string>inter_bold.ttf</string>
+    </array>
+    <key>UILaunchScreen</key>
+    <dict>
+        <key>UIColorName</key>
+        <string>LaunchBackground</string>
+    </dict>
+    <key>UIUserInterfaceStyle</key>
+    <string>Dark</string>
+</dict>
+</plist>
