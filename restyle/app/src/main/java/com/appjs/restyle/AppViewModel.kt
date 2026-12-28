@@ -822,6 +822,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         if (!payerDetailsReady()) return
         if (needPhone) store.payerPhone = payerPhone
+        if (upiApp != null) notice = "Opening ${upiApp.label}…"
         try {
             val order = api.checkout(
                 p.id,
@@ -871,6 +872,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
+            notice = null
             handleBackground(e)
             error = if (e is IllegalStateException) "The payment couldn't be started. Try again." else messageFor(e)
         }
@@ -924,6 +926,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (needPhone) store.payerPhone = payerPhone
         viewModelScope.launch {
             paying = true
+            if (upiApp != null) notice = "Opening ${upiApp.label}…"
             try {
                 val topUp = api.buyCredits(credits, payerPhone.takeIf { needPhone })
                 val rzp = topUp.razorpay ?: throw IllegalStateException("no Razorpay details on top-up ${topUp.id}")
@@ -961,6 +964,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
+                notice = null
                 handleBackground(e)
                 error = if (e is IllegalStateException) "The payment couldn't be started. Try again." else messageFor(e)
             } finally {

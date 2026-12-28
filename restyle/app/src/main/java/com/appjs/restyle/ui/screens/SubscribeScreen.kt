@@ -135,6 +135,7 @@ fun SubscribeScreen(
     LaunchedEffect(Unit) {
         vm.clearError()
         vm.clearNotice()
+        if (vm.upiDirect) com.appjs.restyle.data.RazorpayCheckout.warmUpUpi(context)
     }
     val keyboard = LocalSoftwareKeyboardController.current
 

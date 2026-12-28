@@ -48,9 +48,21 @@ object RazorpayCheckout {
     /** Razorpay reported an error while the payer was still in the UPI app. */
     private var errorWhileAway = false
     private const val UPI_REQUEST_CODE = 99
+    private var upiWarmed = false
 
     /** Warm up Checkout's web view so it opens faster. Safe to call more than once. */
     fun preload(context: Context) = Checkout.preload(context.applicationContext)
+
+    /** Pre-initialize Android's Chromium WebView provider once per process so [openUpiApp] starts faster. */
+    fun warmUpUpi(context: Context) {
+        if (upiWarmed) return
+        upiWarmed = true
+        main.post {
+            runCatching {
+                WebView(context.applicationContext).destroy()
+            }
+        }
+    }
 
     /** Open Checkout over [activity] and wait until the payer finishes or closes it. */
     suspend fun open(activity: Activity, r: RazorpayOrder, description: String): CheckoutOutcome {

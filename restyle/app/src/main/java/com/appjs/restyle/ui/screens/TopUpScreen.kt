@@ -117,6 +117,7 @@ fun TopUpScreen(
     LaunchedEffect(Unit) {
         vm.clearError()
         vm.clearNotice()
+        if (vm.upiDirect) com.appjs.restyle.data.RazorpayCheckout.warmUpUpi(context)
     }
 
     // Keep the amount card and pay bar visible above the numeric keyboard
