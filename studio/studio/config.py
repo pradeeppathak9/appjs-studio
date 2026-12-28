@@ -93,6 +93,7 @@ class Settings(BaseSettings):
     whatsapp_language: str = "en"
     whatsapp_api_version: str = "v25.0"
     google_certs_url: str = "https://www.googleapis.com/oauth2/v1/certs"
+    apple_jwks_url: str = "https://appleid.apple.com/auth/keys"
     firebase_certs_url: str = (
         "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com"
     )
@@ -120,6 +121,8 @@ class Settings(BaseSettings):
     # tax split out: plan prices include this much tax (GST), charged in this region
     google_play_tax_percent: float = 18
     google_play_tax_region: str = "IN"
+    # Apple StoreKit 2 IAP (studio/endusers/apple_iap.py): dev-only flag accepting Xcode local .storekit JWS
+    apple_iap_allow_unverified_dev: bool = False
 
     # Webhooks
     webhook_secret: SecretStr | None = None

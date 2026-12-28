@@ -44,6 +44,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from studio.apps.service import AppService
 from studio.config import Settings
 from studio.db.tables import App, AppUser, PaymentEvent, PaymentOrder, Plan, Subscription
+from studio.endusers.apple_iap import AppleIAPService
 from studio.endusers.billing import (
     BillingService,
     convert_trial,
@@ -236,6 +237,7 @@ class PaymentService:
     ):
         self.settings, self.db, self.http, self.apps, self.billing = settings, sessions, http, apps, billing
         self.play = GooglePlayBilling(self)
+        self.apple = AppleIAPService(self)
         self.topups = CreditTopUps(self)
 
     def client(self, app: App) -> AutorevClient:
@@ -279,7 +281,7 @@ class PaymentService:
                 Subscription.cancel_at_period_end.is_(False),
             ]
             if skip_trial:
-                # upgrading early from a paid trial is allowed; the old trial mandate is revoked once this activates
+                # upgrading early from a paid trial is allowed; old mandate revokes after activation
                 active_cond.append(Subscription.trial_ends_at.is_(None))
             if await s.scalar(select(Subscription.id).where(*active_cond)):
                 raise ConflictError("you already have a subscription")

@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from studio.config import Settings
 from studio.db.tables import App, AppUser, AppUserSession, OtpChallenge
+from studio.endusers.apple import AppleVerifier
 from studio.endusers.credits import apply_entry
 from studio.endusers.firebase import FirebaseVerifier
 from studio.endusers.google import GoogleVerifier
@@ -119,6 +120,7 @@ class AppUserService:
         self.db = sessions
         self.http = http
         self.google = GoogleVerifier(http, settings.google_certs_url)
+        self.apple = AppleVerifier(http, settings.apple_jwks_url)
         self.firebase = FirebaseVerifier(http, settings.firebase_certs_url)
         self.sms = sms or sms_sender(settings, http)
         self.box = box or SecretBox(settings.secrets_key)
@@ -250,6 +252,72 @@ class AppUserService:
         }
         async with self.db.begin() as s:
             user, is_new = await self._upsert(s, app, "google_sub", claims["sub"], profile)
+            token, expires = await self._new_session(s, user, device_id)
+        return SignIn(token, expires, user, is_new)
+
+    async def sign_in_apple(
+        self, app: App, id_token: str, device_id: str | None, *, name: str | None = None
+    ) -> SignIn:
+        if not app.auth_apple_enabled or not app.apple_bundle_id:
+            raise SignInMethodDisabled("Sign in with Apple is turned off for this app")
+        claims = await self.apple.verify(id_token, [app.apple_bundle_id])
+        apple_sub = claims["sub"]
+        email = claims.get("email")
+        email_verified = claims.get("email_verified") in (True, "true")
+        clean_name = (name or "").strip()[:200] or None
+        async with self.db.begin() as s:
+            user = await s.scalar(
+                select(AppUser)
+                .where(AppUser.app_id == app.id, AppUser.apple_sub == apple_sub, AppUser.deleted_at.is_(None))
+                .with_for_update()
+            )
+            if user is None and email and email_verified:
+                user = await s.scalar(
+                    select(AppUser)
+                    .where(
+                        AppUser.app_id == app.id,
+                        func.lower(AppUser.email) == email.lower(),
+                        AppUser.apple_sub.is_(None),
+                        AppUser.deleted_at.is_(None),
+                    )
+                    .with_for_update()
+                )
+            if user is not None:
+                if user.status == "blocked":
+                    raise AccountBlocked("this account is blocked")
+                changes: dict = {"last_seen_at": func.now()}
+                if user.apple_sub is None:
+                    changes["apple_sub"] = apple_sub
+                if email and not user.email:
+                    changes["email"] = email
+                if clean_name and not user.name:
+                    changes["name"] = clean_name
+                await s.execute(update(AppUser).where(AppUser.id == user.id).values(**changes))
+                user = await s.get(AppUser, user.id, populate_existing=True)
+                is_new = False
+            else:
+                new_id = uuid.uuid4()
+                user = AppUser(
+                    id=new_id,
+                    app_id=app.id,
+                    apple_sub=apple_sub,
+                    email=email,
+                    name=clean_name,
+                    last_seen_at=func.now(),
+                )
+                s.add(user)
+                await s.flush()
+                if app.signup_credits > 0:
+                    await apply_entry(
+                        s,
+                        app_id=app.id,
+                        app_user_id=new_id,
+                        delta=app.signup_credits,
+                        reason="signup",
+                        key=f"signup:{new_id}",
+                    )
+                user = await s.get(AppUser, new_id, populate_existing=True)
+                is_new = True
             token, expires = await self._new_session(s, user, device_id)
         return SignIn(token, expires, user, is_new)
 
@@ -388,7 +456,11 @@ class AppUserService:
                     s,
                     user.app_id,
                     user_trial_hashes(
-                        user.app_id, google_sub=user.google_sub, email=user.email, phone=user.phone
+                        user.app_id,
+                        google_sub=user.google_sub,
+                        apple_sub=user.apple_sub,
+                        email=user.email,
+                        phone=user.phone,
                     ),
                 )
             await s.execute(
@@ -397,6 +469,7 @@ class AppUserService:
                 .values(
                     deleted_at=func.now(),
                     google_sub=None,
+                    apple_sub=None,
                     phone=None,
                     email=None,
                     name=None,

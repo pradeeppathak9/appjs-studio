@@ -11,6 +11,8 @@ from studio.api.auth import client_ip
 from studio.api.schemas import (
     AppClientConfig,
     AppInfo,
+    AppleSignInIn,
+    AppleTopUpPackOut,
     AppUserOut,
     CreditEntryOut,
     FirebaseSignInIn,
@@ -63,7 +65,7 @@ def user_fields(user, active: tuple | None, trial_used: bool = False) -> dict:
         "email": user.email,
         "phone": user.phone,
         "photo_url": user.photo_url,
-        "sign_in": "google" if user.google_sub else "phone",
+        "sign_in": "google" if user.google_sub else ("apple" if user.apple_sub else "phone"),
         "credits": user.credits,
         "subscription": subscription_out(*active) if active else None,
         "trial_used": trial_used,
@@ -100,6 +102,7 @@ def plan_out(p) -> PlanOut:
         trial_price_minor=p.trial_price_minor,
         google_play_product_id=p.google_play_product_id,
         google_play_base_plan_id=p.google_play_base_plan_id,
+        apple_product_id=p.apple_product_id,
     )
 
 
@@ -120,6 +123,7 @@ async def app_config(a: AppPrincipal = Depends(app_key)):
         app=AppInfo(slug=app.slug, name=app.name, description=app.description, platform=app.platform),
         sign_in=SignInMethods(
             google=app.auth_google_enabled,
+            apple=bool(app.auth_apple_enabled and app.apple_bundle_id),
             phone=app.auth_phone_enabled,
             google_client_id=(app.google_client_ids or [None])[0] if app.auth_google_enabled else None,
             phone_provider=app.phone_provider if app.auth_phone_enabled else None,
@@ -134,7 +138,13 @@ async def app_config(a: AppPrincipal = Depends(app_key)):
             google_play=bool(
                 app.google_play_enabled and app.google_play_package and app.google_play_service_account_enc
             ),
+            apple_iap=bool(app.apple_iap_enabled and app.apple_bundle_id),
             topup=TopUpOfferOut(**asdict(offer)) if (offer := topup_offer(app)) else None,
+            apple_topup_packs=[
+                AppleTopUpPackOut(**p)
+                for p in (app.apple_iap_topup_packs or [])
+                if app.apple_iap_enabled and app.apple_bundle_id and p.get("product_id") and p.get("credits")
+            ],
         ),
     )
 
@@ -146,6 +156,16 @@ async def sign_in_google(
     """Exchange a Google ID token (Credential Manager, requested for this app's Web client id) for
     a session. Creates the account on first sign-in."""
     return await sign_in_out(state, await state.endusers.sign_in_google(a.app, body.id_token, a.device_id))
+
+
+@router.post("/auth/apple", response_model=SignInOut)
+async def sign_in_apple(
+    body: AppleSignInIn, a: AppPrincipal = Depends(app_key), state: AppState = Depends(get_state)
+):
+    """Exchange a Sign in with Apple identityToken JWT for a session. Creates the account on first
+    sign-in (saving optional `name` sent by Apple on first authorization)."""
+    r = await state.endusers.sign_in_apple(a.app, body.id_token, a.device_id, name=body.name)
+    return await sign_in_out(state, r)
 
 
 @router.post("/auth/firebase", response_model=SignInOut)

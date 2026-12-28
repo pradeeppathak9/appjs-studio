@@ -380,8 +380,10 @@ class AppOut(BaseModel):
     daily_job_limit: int | None
     device_hourly_limit: int | None
     auth_google_enabled: bool
+    auth_apple_enabled: bool = False
     auth_phone_enabled: bool
     google_client_ids: list[str]
+    apple_bundle_id: str | None = None
     phone_provider: Literal["msg91", "firebase"]
     msg91_template_id: str | None
     msg91_otp_var: str | None
@@ -416,6 +418,11 @@ class AppOut(BaseModel):
     google_play_rtdn_token_set: bool = Field(
         False, description="the token Play's notification push URL carries is saved (write-only)"
     )
+    apple_iap_enabled: bool = False
+    apple_iap_topup_packs: list[dict] | None = None
+    apple_iap_issuer_id: str | None = None
+    apple_iap_key_id: str | None = None
+    apple_iap_private_key_set: bool = False
     created_at: datetime
     updated_at: datetime
     template_count: int = 0
@@ -489,6 +496,7 @@ class AppCatalog(BaseModel):
 
 class SignInMethods(BaseModel):
     google: bool
+    apple: bool = False
     phone: bool
     google_client_id: str | None = Field(
         None, description="the OAuth Web client id to request Google ID tokens for (Credential Manager)"
@@ -513,6 +521,13 @@ class TopUpOfferOut(BaseModel):
     currency: str
 
 
+class AppleTopUpPackOut(BaseModel):
+    product_id: str
+    credits: int
+    price_minor: int
+    currency: str = "INR"
+
+
 class PaymentConfig(BaseModel):
     provider: Literal["none", "razorpay", "phonepe"] = Field(
         description="the gateway purchases go through (POST /v1/app/subscriptions); none = payments "
@@ -525,8 +540,17 @@ class PaymentConfig(BaseModel):
         "Razorpay only when the user picks it on Play's "
         "billing choice screen",
     )
+    apple_iap: bool = Field(
+        False,
+        description="iOS: sell plans and coin packs through Apple StoreKit 2 "
+        "(POST /v1/app/subscriptions/apple and POST /v1/app/topups/apple)",
+    )
     topup: TopUpOfferOut | None = Field(
         None, description="one-time credit top-ups on sale (POST /v1/app/topups); null = none"
+    )
+    apple_topup_packs: list[AppleTopUpPackOut] = Field(
+        default_factory=list,
+        description="iOS: fixed StoreKit 2 consumable coin packs when apple_iap is enabled",
     )
 
 
@@ -542,6 +566,13 @@ class AppClientConfig(BaseModel):
 
 class GoogleSignInIn(BaseModel):
     id_token: str = Field(min_length=20, max_length=8000)
+
+
+class AppleSignInIn(BaseModel):
+    id_token: str = Field(min_length=20, max_length=8000, description="Sign in with Apple identityToken JWT")
+    name: str | None = Field(
+        None, max_length=200, description="optional full name sent by Apple on first sign-in"
+    )
 
 
 class FirebaseSignInIn(BaseModel):
@@ -600,7 +631,7 @@ class AppUserOut(BaseModel):
     email: str | None
     phone: str | None
     photo_url: str | None
-    sign_in: Literal["google", "phone"]
+    sign_in: Literal["google", "apple", "phone"]
     credits: int
     subscription: SubscriptionOut | None = None
     trial_used: bool = Field(
@@ -650,6 +681,9 @@ class PlanOut(BaseModel):
         None, description="the Play subscription product the Android app buys this plan as"
     )
     google_play_base_plan_id: str | None = Field(None, description="its base plan (one billing period)")
+    apple_product_id: str | None = Field(
+        None, description="the App Store subscription product id the iOS app buys this plan as"
+    )
 
 
 class PlanAdminOut(PlanOut):
@@ -774,6 +808,18 @@ class GooglePlayPurchaseIn(BaseModel):
     purchase_token: str = Field(
         min_length=1, max_length=4096, description="Purchase.purchaseToken from Play's purchase flow"
     )
+
+
+class ApplePurchaseIn(BaseModel):
+    signed_transaction: str = Field(
+        min_length=20,
+        max_length=16384,
+        description="StoreKit 2 VerificationResult.jwsRepresentation compact JWS",
+    )
+
+
+class AppleNotificationIn(BaseModel):
+    signedPayload: str = Field(min_length=20, max_length=65536)
 
 
 class RazorpayCheckout(BaseModel):

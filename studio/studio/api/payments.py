@@ -9,6 +9,8 @@ from fastapi import APIRouter, Depends, Request
 
 from studio.api.client_auth import me_out
 from studio.api.schemas import (
+    AppleNotificationIn,
+    ApplePurchaseIn,
     AppUserOut,
     CheckoutIn,
     GooglePlayPurchaseIn,
@@ -84,6 +86,17 @@ async def google_play_purchase(
     return order_out(order, plan)
 
 
+@app_router.post("/subscriptions/apple", response_model=PaymentOrderOut)
+async def apple_subscription_purchase(
+    body: ApplePurchaseIn,
+    a: AppPrincipal = Depends(signed_in_app_user),
+    state: AppState = Depends(get_state),
+):
+    """Verify a StoreKit 2 signed JWS transaction for a subscription and activate/grant coins idempotently."""
+    order, plan = await state.payments.apple.purchase_subscription(a.app, a.user, body.signed_transaction)
+    return order_out(order, plan)
+
+
 @app_router.get("/subscriptions/orders/{order_id}", response_model=PaymentOrderOut)
 async def checkout_status(
     order_id: UUID, a: AppPrincipal = Depends(signed_in_app_user), state: AppState = Depends(get_state)
@@ -139,6 +152,16 @@ async def buy_credits(
     return topup_out(topup, razorpay)
 
 
+@app_router.post("/topups/apple", response_model=TopUpOut)
+async def apple_topup_purchase(
+    body: ApplePurchaseIn,
+    a: AppPrincipal = Depends(signed_in_app_user),
+    state: AppState = Depends(get_state),
+):
+    """Verify a StoreKit 2 signed JWS transaction for a consumable coin pack and grant coins idempotently."""
+    return topup_out(await state.payments.apple.purchase_topup(a.app, a.user, body.signed_transaction))
+
+
 @app_router.get("/topups/{topup_id}", response_model=TopUpOut)
 async def topup_status(
     topup_id: UUID, a: AppPrincipal = Depends(signed_in_app_user), state: AppState = Depends(get_state)
@@ -174,6 +197,14 @@ async def google_play_notification(request: Request, token: str = "", state: App
     except ValueError:
         envelope = {}
     outcome = await state.payments.play.handle_notification(token, envelope)
+    return {"status": "ok", "outcome": outcome}
+
+
+@hooks.post("/v1/webhooks/apple", status_code=200)
+async def apple_notification(body: AppleNotificationIn, state: AppState = Depends(get_state)):
+    """App Store Server Notifications v2 (`signedPayload` JWS): renewals, cancellations, grace periods,
+    expiries and refunds."""
+    outcome = await state.payments.apple.handle_notification(body.signedPayload)
     return {"status": "ok", "outcome": outcome}
 
 
