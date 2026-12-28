@@ -36,9 +36,11 @@ import {
   IconPencil,
   IconPhoto,
   IconPlus,
+  IconSearch,
   IconTable,
   IconTemplate,
   IconTrash,
+  IconX,
 } from "@tabler/icons-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type DragEvent } from "react";
@@ -57,6 +59,98 @@ import { byMostUsed, USAGE_PERIODS, usageText } from "../../lib/usage";
 
 const VIEW_KEY = "studio-templates-view";
 type View = "grid" | "table";
+
+export const UNCATEGORIZED = "__none__";
+
+export type TemplateFilters = {
+  category: string;
+  tag: string;
+  status?: string;
+  query: string;
+};
+
+type FilterableTemplate =
+  | { title: string; slug: string; status?: string; current: { category?: string | null; tags?: string[] | null } }
+  | { title: string; slug: string; status?: string; category?: string | null; tags?: string[] | null };
+
+function templateCategory(t: FilterableTemplate): string {
+  const raw = "current" in t ? t.current.category : t.category;
+  return (raw ?? "").trim();
+}
+
+function templateTags(t: FilterableTemplate): string[] {
+  const raw = "current" in t ? t.current.tags : t.tags;
+  return (raw ?? []).map((x) => x.trim()).filter(Boolean);
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function extractFilterOptions(items: FilterableTemplate[]) {
+  const categoryCounts = new Map<string, number>();
+  const tagCounts = new Map<string, number>();
+  let uncategorized = 0;
+
+  for (const item of items) {
+    const cat = templateCategory(item);
+    if (cat) {
+      categoryCounts.set(cat, (categoryCounts.get(cat) ?? 0) + 1);
+    } else {
+      uncategorized += 1;
+    }
+    const seenTags = new Set(templateTags(item));
+    for (const tag of seenTags) {
+      tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
+    }
+  }
+
+  const categories = [
+    { value: "all", label: "All categories" },
+    ...[...categoryCounts.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([cat, count]) => ({ value: cat, label: `${cat} (${count})` })),
+    ...(uncategorized > 0 ? [{ value: UNCATEGORIZED, label: `Uncategorized (${uncategorized})` }] : []),
+  ];
+
+  const tags = [
+    { value: "all", label: "All tags" },
+    ...[...tagCounts.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([tag, count]) => ({ value: tag, label: `${tag} (${count})` })),
+  ];
+
+  return { categories, tags };
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function filterTemplates<T extends FilterableTemplate>(items: T[], filters: TemplateFilters): T[] {
+  const q = filters.query.trim().toLowerCase();
+  return items.filter((item) => {
+    if (filters.category !== "all") {
+      const cat = templateCategory(item);
+      if (filters.category === UNCATEGORIZED) {
+        if (cat !== "") return false;
+      } else if (cat !== filters.category) {
+        return false;
+      }
+    }
+    if (filters.tag !== "all") {
+      if (!templateTags(item).includes(filters.tag)) return false;
+    }
+    if (filters.status && filters.status !== "all") {
+      if (item.status !== filters.status) return false;
+    }
+    if (q) {
+      const cat = templateCategory(item).toLowerCase();
+      const tags = templateTags(item);
+      const matches =
+        item.title.toLowerCase().includes(q) ||
+        item.slug.toLowerCase().includes(q) ||
+        cat.includes(q) ||
+        tags.some((t) => t.toLowerCase().includes(q));
+      if (!matches) return false;
+    }
+    return true;
+  });
+}
 
 function readView(): View {
   try {
@@ -434,11 +528,24 @@ function EditorList() {
   const [deleting, setDeleting] = useState<TemplateFull | null>(null);
   const [sort, setSort] = useState("app");
   const [period, setPeriod] = useState("all");
+  const [category, setCategory] = useState("all");
+  const [tag, setTag] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [query, setQuery] = useState("");
   const usageQuery = useTemplateUsage(app.id, period === "all" ? null : Number(period));
   const usage = usageQuery.data && new Map(usageQuery.data.map((u) => [u.template_id, u]));
   const inAppOrder = [...(templates.data ?? [])].sort((a, b) => a.position - b.position);
-  const sortable = sort === "app";
-  const list = sortable || !usage ? inAppOrder : byMostUsed(inAppOrder, usage);
+  const filterOptions = extractFilterOptions(inAppOrder);
+  const isFiltered = category !== "all" || tag !== "all" || statusFilter !== "all" || query.trim() !== "";
+  const filtered = filterTemplates(inAppOrder, { category, tag, status: statusFilter, query });
+  const sortable = sort === "app" && !isFiltered;
+  const list = sort === "app" || !usage ? filtered : byMostUsed(filtered, usage);
+  const clearFilters = () => {
+    setCategory("all");
+    setTag("all");
+    setStatusFilter("all");
+    setQuery("");
+  };
 
   const order = useMutation({
     mutationFn: (template_ids: string[]) =>
@@ -492,9 +599,11 @@ function EditorList() {
             Templates
           </Title>
           <Text size="sm" c="dimmed">
-            {sortable
-              ? "The Android app shows active templates in this order. Drag to reorder."
-              : "Sorted by use in the app. The order the Android app shows hasn't changed."}
+            {isFiltered
+              ? `Showing ${list.length} of ${inAppOrder.length} templates. Clear filters to drag and reorder.`
+              : sortable
+                ? "The Android app shows active templates in this order. Drag to reorder."
+                : "Sorted by use in the app. The order the Android app shows hasn't changed."}
           </Text>
         </div>
         <Group gap="sm">
@@ -531,6 +640,65 @@ function EditorList() {
           </Button>
         </Group>
       </Group>
+      {inAppOrder.length > 0 && (
+        <Group gap="sm" wrap="wrap" align="center">
+          <TextInput
+            placeholder="Search title, slug, category, tag…"
+            aria-label="Search templates"
+            leftSection={<IconSearch size={15} />}
+            rightSection={
+              query ? (
+                <ActionIcon size="sm" variant="subtle" color="gray" aria-label="Clear search" onClick={() => setQuery("")}>
+                  <IconX size={14} />
+                </ActionIcon>
+              ) : null
+            }
+            value={query}
+            onChange={(e) => setQuery(e.currentTarget.value)}
+            style={{ flex: "1 1 220px", maxWidth: 320 }}
+          />
+          <Select
+            w={190}
+            aria-label="Filter by category"
+            data={filterOptions.categories}
+            value={category}
+            onChange={(v) => setCategory(v ?? "all")}
+            allowDeselect={false}
+            searchable
+          />
+          <Select
+            w={170}
+            aria-label="Filter by tag"
+            data={filterOptions.tags}
+            value={tag}
+            onChange={(v) => setTag(v ?? "all")}
+            allowDeselect={false}
+            searchable
+          />
+          <Select
+            w={135}
+            aria-label="Filter by status"
+            data={[
+              { value: "all", label: "All statuses" },
+              { value: "active", label: "Active" },
+              { value: "draft", label: "Draft" },
+            ]}
+            value={statusFilter}
+            onChange={(v) => setStatusFilter(v ?? "all")}
+            allowDeselect={false}
+          />
+          {isFiltered && (
+            <>
+              <Text size="sm" c="dimmed" className="tabular">
+                Showing {list.length} of {inAppOrder.length}
+              </Text>
+              <Button size="xs" variant="subtle" color="gray" leftSection={<IconX size={14} />} onClick={clearFilters}>
+                Clear filters
+              </Button>
+            </>
+          )}
+        </Group>
+      )}
       {templates.error && <Alert color="red">{errorMessage(templates.error)}</Alert>}
       {usageQuery.error && <Alert color="red">Couldn't load the use counts: {errorMessage(usageQuery.error)}</Alert>}
       {templates.isPending && (
@@ -540,7 +708,7 @@ function EditorList() {
           ))}
         </SimpleGrid>
       )}
-      {templates.data && list.length === 0 && (
+      {templates.data && inAppOrder.length === 0 && (
         <Card padding="xl">
           <EmptyState
             icon={<IconTemplate size={30} stroke={1.5} />}
@@ -549,6 +717,20 @@ function EditorList() {
             action={
               <Button component={Link} to={`/apps/${app.id}/templates/new`} leftSection={<IconPlus size={16} />}>
                 New template
+              </Button>
+            }
+          />
+        </Card>
+      )}
+      {templates.data && inAppOrder.length > 0 && list.length === 0 && (
+        <Card padding="xl">
+          <EmptyState
+            icon={<IconTemplate size={30} stroke={1.5} />}
+            title="No matching templates"
+            description="Try a different category, tag, status, or search term."
+            action={
+              <Button variant="default" leftSection={<IconX size={16} />} onClick={clearFilters}>
+                Clear filters
               </Button>
             }
           />
@@ -566,6 +748,18 @@ function TesterList() {
   const app = useCurrentApp();
   const navigate = useNavigate();
   const templates = useAppTemplates(app.id);
+  const [category, setCategory] = useState("all");
+  const [tag, setTag] = useState("all");
+  const [query, setQuery] = useState("");
+  const all = templates.data ?? [];
+  const filterOptions = extractFilterOptions(all);
+  const isFiltered = category !== "all" || tag !== "all" || query.trim() !== "";
+  const filtered = filterTemplates(all, { category, tag, query });
+  const clearFilters = () => {
+    setCategory("all");
+    setTag("all");
+    setQuery("");
+  };
   return (
     <Stack>
       <div>
@@ -576,6 +770,53 @@ function TesterList() {
           Active templates in {app.name}. Pick one to try it with your own photo.
         </Text>
       </div>
+      {all.length > 0 && (
+        <Group gap="sm" wrap="wrap" align="center">
+          <TextInput
+            placeholder="Search title, slug, category, tag…"
+            aria-label="Search templates"
+            leftSection={<IconSearch size={15} />}
+            rightSection={
+              query ? (
+                <ActionIcon size="sm" variant="subtle" color="gray" aria-label="Clear search" onClick={() => setQuery("")}>
+                  <IconX size={14} />
+                </ActionIcon>
+              ) : null
+            }
+            value={query}
+            onChange={(e) => setQuery(e.currentTarget.value)}
+            style={{ flex: "1 1 220px", maxWidth: 320 }}
+          />
+          <Select
+            w={190}
+            aria-label="Filter by category"
+            data={filterOptions.categories}
+            value={category}
+            onChange={(v) => setCategory(v ?? "all")}
+            allowDeselect={false}
+            searchable
+          />
+          <Select
+            w={170}
+            aria-label="Filter by tag"
+            data={filterOptions.tags}
+            value={tag}
+            onChange={(v) => setTag(v ?? "all")}
+            allowDeselect={false}
+            searchable
+          />
+          {isFiltered && (
+            <>
+              <Text size="sm" c="dimmed" className="tabular">
+                Showing {filtered.length} of {all.length}
+              </Text>
+              <Button size="xs" variant="subtle" color="gray" leftSection={<IconX size={14} />} onClick={clearFilters}>
+                Clear filters
+              </Button>
+            </>
+          )}
+        </Group>
+      )}
       {templates.error && <Alert color="red">{errorMessage(templates.error)}</Alert>}
       {templates.isPending && (
         <SimpleGrid cols={{ base: 1, xs: 2, md: 3, lg: 4 }} spacing="lg">
@@ -584,7 +825,7 @@ function TesterList() {
           ))}
         </SimpleGrid>
       )}
-      {templates.data?.length === 0 && (
+      {templates.data && all.length === 0 && (
         <Card padding="xl">
           <EmptyState
             icon={<IconTemplate size={30} stroke={1.5} />}
@@ -593,24 +834,40 @@ function TesterList() {
           />
         </Card>
       )}
-      <SimpleGrid cols={{ base: 1, xs: 2, md: 3, lg: 4 }} spacing="lg">
-        {templates.data?.map((t) => (
-          <TemplateCard
-            key={t.id}
-            template={t}
-            footer={
-              <Button
-                fullWidth
-                variant="light"
-                leftSection={<IconFlask size={16} />}
-                onClick={() => navigate(`/apps/${app.id}/test?t=${t.slug}`)}
-              >
-                Test
+      {templates.data && all.length > 0 && filtered.length === 0 && (
+        <Card padding="xl">
+          <EmptyState
+            icon={<IconTemplate size={30} stroke={1.5} />}
+            title="No matching templates"
+            description="Try a different category, tag, or search term."
+            action={
+              <Button variant="default" leftSection={<IconX size={16} />} onClick={clearFilters}>
+                Clear filters
               </Button>
             }
           />
-        ))}
-      </SimpleGrid>
+        </Card>
+      )}
+      {filtered.length > 0 && (
+        <SimpleGrid cols={{ base: 1, xs: 2, md: 3, lg: 4 }} spacing="lg">
+          {filtered.map((t) => (
+            <TemplateCard
+              key={t.id}
+              template={t}
+              footer={
+                <Button
+                  fullWidth
+                  variant="light"
+                  leftSection={<IconFlask size={16} />}
+                  onClick={() => navigate(`/apps/${app.id}/test?t=${t.slug}`)}
+                >
+                  Test
+                </Button>
+              }
+            />
+          ))}
+        </SimpleGrid>
+      )}
     </Stack>
   );
 }
