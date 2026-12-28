@@ -184,17 +184,15 @@ def user_trial_hashes(
     google_sub: str | None = None,
     email: str | None = None,
     phone: str | None = None,
-    extra_phone: str | None = None,
 ) -> list[str]:
     hashes: list[str] = []
     if google_sub and google_sub.strip():
         hashes.append(trial_identity_hash(app_id, "google", google_sub.strip()))
     if email and email.strip():
         hashes.append(trial_identity_hash(app_id, "email", email.strip().lower()))
-    for p in (phone, extra_phone):
-        cp = canon_phone(p)
-        if cp:
-            hashes.append(trial_identity_hash(app_id, "phone", cp))
+    cp = canon_phone(phone)
+    if cp:
+        hashes.append(trial_identity_hash(app_id, "phone", cp))
     return list(dict.fromkeys(hashes))
 
 
@@ -248,7 +246,6 @@ async def start_paid_trial(
     provider_ref: str | None,
     trial_end: datetime,
     now: datetime | None = None,
-    extra_hashes: list[str] | None = None,
 ) -> Subscription:
     """A paid trial was bought: add an active subscription that runs to `trial_end` and grant the
     plan's `trial_credits`, inside the caller's transaction (holding the user's row lock, no other active
@@ -275,7 +272,7 @@ async def start_paid_trial(
     await s.flush()
     claims = user_trial_hashes(
         user.app_id, google_sub=user.google_sub, email=user.email, phone=user.phone
-    ) + [h for h in (extra_hashes or []) if h]
+    )
     await record_trial_claims(s, user.app_id, claims)
     if plan.trial_credits:
         await apply_entry(

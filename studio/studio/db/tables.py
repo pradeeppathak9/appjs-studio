@@ -565,8 +565,6 @@ class PaymentOrder(Base):
     # a paid-trial checkout: amount_minor is the trial price, and the plan's price is first charged
     # this many days after the mandate is set up
     trial_days: Mapped[int | None] = mapped_column(Integer)
-    # sha256(app_id:phone:<E.164>) of the payer mobile sent at checkout, recorded in trial_claims on activation
-    payer_phone_hash: Mapped[str | None] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(16), server_default="pending")
     subscription_id: Mapped[UUID | None] = mapped_column(
         PgUUID(as_uuid=True), ForeignKey("subscriptions.id", ondelete="SET NULL")

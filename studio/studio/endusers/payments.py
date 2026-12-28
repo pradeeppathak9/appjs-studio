@@ -46,15 +46,12 @@ from studio.config import Settings
 from studio.db.tables import App, AppUser, PaymentEvent, PaymentOrder, Plan, Subscription
 from studio.endusers.billing import (
     BillingService,
-    canon_phone,
     convert_trial,
     had_trial,
-    has_trial_claim,
     next_grant_after_extension,
     paid_trial,
     start_paid_trial,
     start_subscription,
-    trial_identity_hash,
     user_trial_hashes,
 )
 from studio.endusers.google_play import GATEWAY as GOOGLE_PLAY
@@ -286,21 +283,17 @@ class PaymentService:
                 active_cond.append(Subscription.trial_ends_at.is_(None))
             if await s.scalar(select(Subscription.id).where(*active_cond)):
                 raise ConflictError("you already have a subscription")
-            # a paid trial, once per person (even after account deletion): check both this account's
-            # identity hashes and the payer mobile entered at checkout
+            # a paid trial, once per sign-in identity (even after account deletion)
             account_hashes = user_trial_hashes(
                 app.id, google_sub=user.google_sub, email=user.email, phone=user.phone
             )
-            cp = canon_phone(mobile)
-            payer_phone_hash = trial_identity_hash(app.id, "phone", cp) if cp else None
-            account_had_trial = await had_trial(s, user.id, app_id=app.id, hashes=account_hashes)
-            trial_days: int | None = None
-            if not skip_trial and paid_trial(plan) and not account_had_trial:
-                if payer_phone_hash and await has_trial_claim(s, app.id, [payer_phone_hash]):
-                    raise ConflictError(
-                        "this mobile number has already used the trial; start the full plan instead"
-                    )
-                trial_days = plan.trial_days
+            trial_days = (
+                plan.trial_days
+                if not skip_trial
+                and paid_trial(plan)
+                and not await had_trial(s, user.id, app_id=app.id, hashes=account_hashes)
+                else None
+            )
             amount = plan.trial_price_minor if trial_days else plan.price_minor
             order = PaymentOrder(
                 id=uuid.uuid4(),
@@ -313,7 +306,6 @@ class PaymentService:
                 status="pending",
                 play_external_transaction_token=play_external_transaction_token,
                 trial_days=trial_days,
-                payer_phone_hash=payer_phone_hash,
             )
             s.add(order)
 
@@ -608,7 +600,6 @@ class PaymentService:
                     provider_ref=autorev_sub_id,
                     trial_end=now + timedelta(days=order.trial_days),
                     now=now,
-                    extra_hashes=[order.payer_phone_hash] if order.payer_phone_hash else None,
                 )
             else:
                 sub = await start_subscription(

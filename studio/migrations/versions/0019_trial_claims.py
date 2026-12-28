@@ -1,8 +1,7 @@
 """trial claims
 
-trial_claims: one-way per-app hashes of identities (Google sub, email, phone) that have already used
-a trial, kept after account deletion (no PII) so deleting and re-signing up can't claim another trial.
-payment_orders.payer_phone_hash: hash of the payer mobile entered at checkout, recorded on activation.
+trial_claims: one-way per-app hashes of sign-in identities (Google sub, email, phone) that have already
+used a trial, kept after account deletion (no PII) so deleting and re-signing up can't claim another trial.
 
 Revision ID: 0019
 Revises: 0018
@@ -30,9 +29,7 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("app_id", "identity_hash", name=op.f("pk_trial_claims")),
     )
-    op.add_column("payment_orders", sa.Column("payer_phone_hash", sa.String(length=64), nullable=True))
 
 
 def downgrade() -> None:
-    op.drop_column("payment_orders", "payer_phone_hash")
     op.drop_table("trial_claims")
