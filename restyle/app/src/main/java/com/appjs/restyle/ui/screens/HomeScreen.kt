@@ -214,6 +214,7 @@ private fun TemplatesTab(
     var chip by rememberSaveable { mutableStateOf("All") }
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
+    val shuffleSeed = rememberSaveable { kotlin.random.Random.nextInt() }
     val source = if (query.isBlank()) Templates.styles else Templates.all
     val list = source.filter {
         (chip == "All" || it.category == chip) &&
@@ -221,8 +222,16 @@ private fun TemplatesTab(
     }
     val trending = Templates.trending
     val showTrending = chip == "All" && query.isBlank()
-    // The big cards already show the trending styles
-    val tiles = if (showTrending) list - trending.toSet() else list
+    // Interleave carousel styles randomly through the main grid so they're also discoverable while scrolling
+    val tiles = remember(list, trending, showTrending, shuffleSeed) {
+        if (!showTrending || trending.isEmpty()) {
+            list
+        } else {
+            val trendingIds = trending.mapTo(HashSet()) { it.id }
+            val (carouselInList, rest) = list.partition { it.id in trendingIds }
+            interleaveCarousel(rest, carouselInList, shuffleSeed)
+        }
+    }
 
     LazyVerticalStaggeredGrid(
         columns = StaggeredGridCells.Adaptive(150.dp),
@@ -309,6 +318,37 @@ private fun TemplatesTab(
             TemplateTile(t, aspect = if (i % 4 == 0 || i % 4 == 3) 0.72f else 0.92f, onClick = { onPick(t) })
         }
     }
+}
+
+/**
+ * Distributes [carousel] templates at random positions throughout [base] using [seed],
+ * keeping the first few tiles non-carousel so they don't immediately repeat the hero strip.
+ */
+private fun interleaveCarousel(
+    base: List<StyleTemplate>,
+    carousel: List<StyleTemplate>,
+    seed: Int,
+): List<StyleTemplate> {
+    if (carousel.isEmpty()) return base
+    val rng = kotlin.random.Random(seed)
+    val shuffled = carousel.shuffled(rng)
+    if (base.isEmpty()) return shuffled
+    val lead = minOf(2, base.size)
+    val result = ArrayList<StyleTemplate>(base.size + shuffled.size)
+    result.addAll(base.subList(0, lead))
+    val tailCount = base.size - lead
+    val buckets = Array(tailCount + 1) { mutableListOf<StyleTemplate>() }
+    for ((idx, item) in shuffled.withIndex()) {
+        val segStart = (idx * (tailCount + 1)) / shuffled.size
+        val segEnd = maxOf(segStart + 1, ((idx + 1) * (tailCount + 1)) / shuffled.size)
+        val slot = rng.nextInt(segStart, minOf(segEnd, tailCount + 1))
+        buckets[slot].add(item)
+    }
+    for (i in 0..tailCount) {
+        result.addAll(buckets[i])
+        if (i < tailCount) result.add(base[lead + i])
+    }
+    return result
 }
 
 @Composable
