@@ -18,6 +18,7 @@ Cross-agent navigation and rules for the **AppJs** monorepo (`appjs-studio`). Re
 
 - **System architecture & "How to Modify X" playbooks:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - **Payment workflows (live Razorpay + planned Cashfree multi-gateway):** [`docs/PAYMENT_FLOWS.md`](docs/PAYMENT_FLOWS.md)
+- **International Android launch plan (Play Billing, auth, templates, compliance):** [`docs/INTERNATIONAL_ANDROID_PLAN.md`](docs/INTERNATIONAL_ANDROID_PLAN.md)
 - **Local dev, test commands, verification & deploy runbook:** [`docs/TESTING_AND_DEPLOY.md`](docs/TESTING_AND_DEPLOY.md)
 - **Mobile client API contract (`/v1/app/*`):** [`studio/docs/APPS_API.md`](studio/docs/APPS_API.md)
 - **Payments design & go-live runbook:** [`studio/docs/PAYMENTS_PLAN.md`](studio/docs/PAYMENTS_PLAN.md) and [`autorev/backend/readme.md`](autorev/backend/readme.md)
