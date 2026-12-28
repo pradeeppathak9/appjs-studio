@@ -541,11 +541,11 @@ private fun TravelAnywhereCard(t: StyleTemplate, onClick: () -> Unit) {
         shape = RoundedCornerShape(28.dp),
         color = t.color,
         contentColor = Color.White,
-        modifier = Modifier.fillMaxWidth().height(236.dp),
+        modifier = Modifier.fillMaxWidth().height(330.dp),
     ) {
         Box {
             if (t.coverUrl == null) HillsArt(Modifier.fillMaxSize(), sunRadiusFraction = 0.075f)
-            StyleCover(t, Modifier.fillMaxSize(), moving = true, alignment = BiasAlignment(0f, -0.3f))
+            StyleCover(t, Modifier.fillMaxSize(), moving = true, alignment = BiasAlignment(0f, -0.5f))
             Pill(
                 "Anywhere",
                 RColors.Brand,
