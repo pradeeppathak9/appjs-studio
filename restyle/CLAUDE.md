@@ -17,7 +17,7 @@ which pieces still use fakes before assuming either way.
   `payments.google_play` is on, plans are bought through Play and a Razorpay pick on Play's choice screen
   runs Razorpay Checkout with Play's token; with it off the app sells nothing and shows "coming soon",
   because Play's payments policy forbids an in-app checkout of its own), `MetaEvents.kt` (Meta app events for ads: install, sign-up, checkout, StartTrial / Subscribe; needs `meta.appId`), `LocalStore.kt`, `Models.kt` (plans, placeholder prices)
-- `ui/screens/`: `AuthScreens`, `HomeScreen`, `CreateScreens`, `SplashScreen`, `SubscribeScreen`, `TopUpScreen` (coins) · `ui/components/`, `ui/theme/`
+- `ui/screens/`: `SplashScreen`, `AuthScreens`, `HomeScreen` (3 bottom tabs: **Styles**, **Travel** / "Your AI Passport" with `TravelAnywhereCard` hero + `Travel` category destinations, **My creations** synced from `GET /v1/app/generations`; top-right avatar opens **Profile**), `CreateScreens` (2-state `UploadScreen` with `StyleHeaderRow` + `StylePickerSheet` and adaptive `OptionPicker`, no ratio picker; `ResultScreen`), `SubscribeScreen` (dominant cold-traffic trial CTA + secondary Day-1 full-plan option + early upgrade from trial), `TopUpScreen` (presets + custom ₹100–₹5,000), `UpiPicker` (includes `PayingOverlay` progress UI), `QrSheet` · `ui/components/`, `ui/theme/`
 
 A new photo style needs no app release: its name, price, category, photo slots, options and tags come from Studio
 (`Templates.fromApi`). Don't add per-style code or slugs. A style with `gif` on gets "Make it a GIF" on its results (Studio draws it, free), one with a
@@ -67,9 +67,12 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 For a copy installed outside Play, `./gradlew assembleRelease -PupiDirect=true` (version suffix `-upi`) sells plans
 with UPI Autopay through Razorpay only: no card, no Play Billing, whatever Studio's `google_play` says. It breaks Play's
-payments policy, so the bundle tasks refuse it unless `-PupiDirectBundle=true` is added too: only when the owner asks. The Subscribe and top-up screens show one installed UPI app above the pay button ("Change" lists
-the others, `ui/screens/UpiPicker.kt`) and Razorpay's custom UI SDK opens it on the autopay request; if it can't, the same order opens in Razorpay Checkout. "Show QR code"
-(`ui/screens/QrSheet.kt`) draws the same `upi://` link for a UPI app on another phone, and the app asks Studio until it's paid.
+payments policy, so the bundle tasks refuse it unless `-PupiDirectBundle=true` is added too: only when the owner asks.
+The Subscribe and TopUp screens pre-warm Razorpay's WebView (`RazorpayCheckout.warmUpUpi`), show one installed UPI app
+above the pay button ("Change" lists the others, `ui/screens/UpiPicker.kt`), and display `PayingOverlay` during UPI
+handoff and confirmation. Razorpay's custom UI SDK opens the UPI app on the autopay request; if it can't, the same order
+opens in Razorpay Checkout. "Show QR code" (`ui/screens/QrSheet.kt`) draws the same `upi://` link for a UPI app on
+another phone, and the app polls Studio until it's paid.
 
 To run against a real backend, start `../studio` on :8010 first.
 
@@ -79,8 +82,13 @@ testing track, installed by a license tester. Elsewhere Subscribe says the plan 
 ## Rules
 
 - People see **coins**; the API and the code say `credits`. Anything shown on screen says coins
-  (`creditsLabel(n)` does). Every profile has "Top up coins" (`vm.topUpOffer`, a one-time Razorpay payment, UPI build
-  only). On a style they can't afford, people on a plan or trial get the top-up and everyone else the subscription.
+  (`creditsLabel(n)` does). Coin top-ups (`vm.topUpOffer`, one-time Razorpay payment, UPI build only) are
+  gated strictly to active, non-trial, non-cancelled subscribers who have run out of coins (`canTopUp`,
+  `canTopUpForTemplate`). Paid-trial users who run out of coins get the early-upgrade flow to the full
+  monthly plan (`canUpgradeFromTrial`); everyone else gets the subscription screen. Profile `BalanceCard`
+  shows `"No active plan"` when there is no subscription or it is cancelled.
+- Keep `topup_step` in Studio compatible with older live builds (e.g. `0.1.11` uses `step` as its minimum
+  amount, so keep `topup_step = 100` until older versions phase out).
 - Keep the UI behind the `data/` interfaces. Backend changes shouldn't touch screens.
 - If the API shape has to change, change appjs-studio (routes + `APPS_API.md`) first, then this client.
 - Toolchain: minSdk 29, compile/target 37, AGP 9.4.1, Gradle 9.8.2, Kotlin 2.4.21. Don't bump these

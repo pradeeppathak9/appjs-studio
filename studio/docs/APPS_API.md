@@ -117,7 +117,9 @@ A token for another client id, expired, or for an unverified email is 401 `inval
 - `POST /v1/app/auth/logout` ends it. `DELETE /v1/app/me` deletes the account (required by Play): personal data
   is removed, every session ends, remaining credits are lost. A paid subscription and any open checkout are
   revoked first, so nothing more is charged; if the payment service can't be reached it answers 502
-  `payment_gateway_error` and the account stays (try again).
+  `payment_gateway_error` and the account stays (try again). If the user had claimed a trial, one-way
+  per-app SHA-256 hashes of their `google_sub`, normalized `email`, and canonical E.164 `phone` are kept in
+  `trial_claims` (no PII stored) so re-signing up with the same account/email/phone still sees `trial_used: true`.
 
 ### The user: `GET /v1/app/me`
 
@@ -172,7 +174,10 @@ Rangpix shows credits to its users as **coins** (since 0.1.7). The API keeps the
   trial ends (Razorpay sends the payer a pre-debit notice), so say "cancel at least a day before the trial ends".
   The payment lands a few hours after the end; until then the subscription stays active, still `trial`, with
   no new credits, and `current_period_end` moves past `trial_ends_at`.
-  One trial per user per app: `me.trial_used` true means their checkout is at the full price.
+  One trial per user per app: `me.trial_used` true means their checkout is at the full price. Trial
+  eligibility persists across account deletion and re-signup for the same Google account, email, or sign-in
+  phone via one-way per-app SHA-256 hashes (`trial_claims`; no PII retained). A brand-new email/account can
+  still start a trial.
 - **After sign-in (Rangpix):** if `me.subscription` is null, show the "Set up your subscription" prompt
   with the plans. With a trial on offer (`trial_used` false and a plan with `trial_enabled`), lead with
   "Start your trial: ₹49 for 7 days" and say what follows ("then ₹499/month, cancel anytime in the
@@ -186,9 +191,12 @@ Rangpix shows credits to its users as **coins** (since 0.1.7). The API keeps the
 Payments run through autorev, which holds the gateway's keys, sets up the payer's mandate (UPI Autopay
 or a card) and charges every cycle. The app only opens the gateway's checkout. All calls are signed in.
 
-1. **Start:** `POST /v1/app/subscriptions {"plan_id": "…", "method": "upi" | "card"}` → 201. For a
-   paid trial `amount_minor` and `razorpay.amount` are the trial price and `trial_days` is set (null
-   otherwise):
+1. **Start:** `POST /v1/app/subscriptions {"plan_id": "…", "method": "upi" | "card", "skip_trial": false}` → 201.
+   For a paid trial (`skip_trial` omitted/false and `trial_used` false), `amount_minor` and `razorpay.amount`
+   are the trial price and `trial_days` is set (null otherwise). Passing `"skip_trial": true` starts the full
+   recurring plan immediately on Day 1 — and is also allowed while the user is on an active paid trial
+   (early upgrade): Studio keeps the existing trial subscription active until the new full-plan mandate
+   becomes `active`, then cancels the old trial and revokes its old mandate in `autorev`.
 
    ```json
    {"id": "…", "status": "pending", "gateway": "razorpay", "plan": {"id": "…", "slug": "monthly", "name": "Monthly"},

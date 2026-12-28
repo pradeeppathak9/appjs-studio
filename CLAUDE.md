@@ -1,15 +1,18 @@
 # appjs (monorepo)
 
-Two independent services and an Android client in one git repo. Each has its own CLAUDE.md, which Claude loads when working
-in that folder: read it before changing the service.
+Two independent services and an Android client in one git repo. See [`AGENTS.md`](AGENTS.md) for the
+fast navigation map, [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for system architecture and
+modification playbooks, and [`docs/TESTING_AND_DEPLOY.md`](docs/TESTING_AND_DEPLOY.md) for test and
+deploy commands. Each folder also has its own `CLAUDE.md`: read it before changing the service.
 
 - `infra/`: shared Postgres (database `appjs`, a schema + login role per app), Redis, Caddy.
   Start it before any app. New app: `docker compose exec postgres /scripts/add-app.sh <name> <pw>`.
 - `website/`: APPJS Technologies company site (`index.html`), served at `appjs.tech` by Caddy.
 - `studio/`: AppJs Studio. Python via `uv` (pyproject), Alembic migrations, `web/` console.
-- `restyle/`: Restyle, the Android app on Studio. Gradle (`./gradlew assembleDebug`, JDK from Android
-  Studio); `local.properties` (gitignored) holds its Studio app key and Google client id. It follows
-  `studio/docs/APPS_API.md`: change Studio's API first, then the app.
+- `restyle/`: **Rangpix**, the Android app on Studio (`com.appjs.restyle`, slug `restyle-ai`). Gradle
+  (`./gradlew assembleDebug`, JDK from Android Studio); `local.properties` (gitignored) holds its Studio
+  app key, release signing keystore, Firebase config, and Meta app events keys (Google Web client id comes
+  from Studio `GET /v1/app`). It follows `studio/docs/APPS_API.md`: change Studio's API first, then the app.
 - `restyle-web/`: the Restyle web app, not deployed since 2026-12-25 (React + Vite, `npm run dev` on :5180 proxies /v1 to Studio on
   :8010; key in `.env.local`). Same API contract as the Android app; its Docker image's nginx only
   forwards `/v1/app/*`.
