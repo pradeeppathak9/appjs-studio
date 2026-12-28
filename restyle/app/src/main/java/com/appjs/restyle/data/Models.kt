@@ -91,7 +91,10 @@ class Media(val file: java.io.File, val isVideo: Boolean)
 object Templates {
     var all by mutableStateOf<List<StyleTemplate>>(emptyList())
 
-    val categories: List<String> get() = listOf("All") + all.map { it.category }.distinct()
+    /** Non-travel styles shown in the main Styles tab (themed tabs like Travel have their own home). */
+    val styles: List<StyleTemplate> get() = all.filter { !it.travel && !it.travelAnywhere }
+
+    val categories: List<String> get() = listOf("All") + styles.map { it.category }.distinct()
 
     fun byId(id: String?): StyleTemplate? = all.firstOrNull { it.id == id }
 

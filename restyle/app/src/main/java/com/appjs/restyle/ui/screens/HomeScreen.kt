@@ -209,7 +209,8 @@ private fun TemplatesTab(
     var chip by rememberSaveable { mutableStateOf("All") }
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
-    val list = Templates.all.filter {
+    val source = if (query.isBlank()) Templates.styles else Templates.all
+    val list = source.filter {
         (chip == "All" || it.category == chip) &&
             (query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) || it.meta.contains(query.trim(), ignoreCase = true))
     }
