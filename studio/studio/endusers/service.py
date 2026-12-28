@@ -378,8 +378,19 @@ class AppUserService:
 
     async def delete_account(self, user: AppUser) -> None:
         """Remove personal data and sign out everywhere. Jobs and the ledger stay (unlinked from a
-        person) for accounting; the user's photos are removed with their jobs by retention, not here."""
+        person) for accounting; one-way trial hashes are kept if they used a trial so re-signing up
+        can't farm another trial; the user's photos are removed with their jobs by retention, not here."""
+        from studio.endusers.billing import had_trial, record_trial_claims, user_trial_hashes
+
         async with self.db.begin() as s:
+            if await had_trial(s, user.id):
+                await record_trial_claims(
+                    s,
+                    user.app_id,
+                    user_trial_hashes(
+                        user.app_id, google_sub=user.google_sub, email=user.email, phone=user.phone
+                    ),
+                )
             await s.execute(
                 update(AppUser)
                 .where(AppUser.id == user.id)

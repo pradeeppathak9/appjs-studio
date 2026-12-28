@@ -565,6 +565,8 @@ class PaymentOrder(Base):
     # a paid-trial checkout: amount_minor is the trial price, and the plan's price is first charged
     # this many days after the mandate is set up
     trial_days: Mapped[int | None] = mapped_column(Integer)
+    # sha256(app_id:phone:<E.164>) of the payer mobile sent at checkout, recorded in trial_claims on activation
+    payer_phone_hash: Mapped[str | None] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(16), server_default="pending")
     subscription_id: Mapped[UUID | None] = mapped_column(
         PgUUID(as_uuid=True), ForeignKey("subscriptions.id", ondelete="SET NULL")
@@ -572,6 +574,19 @@ class PaymentOrder(Base):
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _ts(default_now=True)
     updated_at: Mapped[datetime] = _ts(default_now=True)
+
+
+class TrialClaim(Base):
+    """One-way per-app hashes of identities (Google sub, email, phone) that have already used a trial.
+    Retained after account deletion (no PII) so deleting and re-signing up can't claim another trial."""
+
+    __tablename__ = "trial_claims"
+
+    app_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("apps.id", ondelete="CASCADE"), primary_key=True
+    )
+    identity_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    created_at: Mapped[datetime] = _ts(default_now=True)
 
 
 class CreditTopUp(Base):

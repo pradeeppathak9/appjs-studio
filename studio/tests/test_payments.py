@@ -355,6 +355,42 @@ async def test_upgrade_from_active_paid_trial_revokes_trial_and_starts_full_plan
     assert user["subscription"]["trial"] is False
 
 
+async def test_deleting_account_and_re_signing_up_does_not_grant_a_second_trial(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev, **TRIAL)
+    await trial_started(c, autorev)
+    autorev.post("/razorpay/revoke/rzsub_1").mock(
+        return_value=httpx.Response(200, json={"subscription_id": "rzsub_1", "state": "CANCELLED"})
+    )
+    assert (await c.delete("/v1/app/me")).status_code == 204
+    # sign up again with the exact same phone number -> brand-new AppUser, but trial_used is True
+    token, _ = await sign_in_phone(c, c.app_row, phone="9876543210")
+    c.headers["Authorization"] = f"Bearer {token}"
+    assert (await me(c))["trial_used"] is True
+    setup_route(autorev, "rzsub_2")
+    r = await c.post("/v1/app/subscriptions", json={"plan_id": c.plan["id"], "email": "a@b.co"})
+    assert r.status_code == 201 and (r.json()["amount_minor"], r.json()["trial_days"]) == (19900, None)
+
+
+async def test_new_account_cannot_reuse_trial_payer_phone(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev, **TRIAL)
+    await trial_started(c, autorev)
+    # a brand-new account (different phone) tries to start a trial using the first account's payer mobile
+    token2, _ = await sign_in_phone(c, c.app_row, phone="9111111111")
+    c.headers["Authorization"] = f"Bearer {token2}"
+    assert (await me(c))["trial_used"] is False
+    r = await c.post(
+        "/v1/app/subscriptions",
+        json={"plan_id": c.plan["id"], "email": "other@b.co", "phone": "9876543210"},
+    )
+    assert r.status_code == 409
+    setup_route(autorev, "rzsub_full_2")
+    r2 = await c.post(
+        "/v1/app/subscriptions",
+        json={"plan_id": c.plan["id"], "email": "other@b.co", "phone": "9876543210", "skip_trial": True},
+    )
+    assert r2.status_code == 201 and (r2.json()["amount_minor"], r2.json()["trial_days"]) == (19900, None)
+
+
 async def test_webhooks_are_verified_and_applied_once(app, state, admin, autorev):
     c = await paying_app(app, state, admin, autorev)
     await checkout(c, autorev)
