@@ -9,13 +9,13 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -78,13 +78,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.appjs.restyle.AppViewModel
-import com.appjs.restyle.data.OutputRatio
 import com.appjs.restyle.data.PhotoSlot
 import com.appjs.restyle.data.ShareApp
 import com.appjs.restyle.data.ShareApps
@@ -95,7 +92,7 @@ import com.appjs.restyle.data.creditsLabel
 import com.appjs.restyle.ui.components.BeforeInset
 import com.appjs.restyle.ui.components.GifPicture
 import com.appjs.restyle.ui.components.LoopingVideo
-import com.appjs.restyle.ui.components.PhotoShade
+import com.appjs.restyle.ui.components.Pill
 import com.appjs.restyle.ui.components.PrimaryButton
 import com.appjs.restyle.ui.components.RoundButton
 import com.appjs.restyle.ui.components.SPLIT_MIN
@@ -117,10 +114,13 @@ fun UploadScreen(
 ) {
     val t = vm.template
     val single = t.slots.size == 1
+    val photo = if (single) vm.photo(0) else null
+    val hasBackdrop = photo != null || t.coverUrl != null
     var pendingCameraUri by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingSlot by rememberSaveable { mutableIntStateOf(0) } // the slot the gallery or camera is open for
     var choosing by rememberSaveable { mutableStateOf<Int?>(null) } // the slot tapped in a style with several
-    androidx.compose.runtime.LaunchedEffect(Unit) { vm.clearError() } // not another screen's error
+    var switchingStyle by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { vm.clearError() } // not another screen's error
 
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let { vm.loadPhoto(it, pendingSlot) }
@@ -147,37 +147,9 @@ fun UploadScreen(
 
     Box(Modifier.fillMaxSize().background(RColors.Background)) {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-            // ---- the photo, or where to get one
+            // ---- top visual: clean style preview (before picking) or the user's photo (after picking)
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                val photo = if (single) vm.photo(0) else null
-                if (!single) {
-                    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)).background(t.color)) {
-                        PreviewWithPicker(t, roomFrom = 470.dp) {
-                            PhotoSlots(
-                                t.slots,
-                                vm::photo,
-                                onTap = { if (!vm.generating) choosing = it },
-                                Modifier.fillMaxWidth().background(PhotoShade).padding(top = 64.dp, bottom = 20.dp),
-                            )
-                        }
-                    }
-                } else if (photo == null && t.coverUrl != null) {
-                    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))) {
-                        PreviewWithPicker(t, roomFrom = 410.dp) {
-                            AddPhoto(
-                                openCamera,
-                                openGallery,
-                                Modifier.fillMaxWidth().background(PhotoShade).padding(top = 64.dp, start = 20.dp, end = 20.dp, bottom = 20.dp),
-                            )
-                        }
-                    }
-                } else if (photo == null) {
-                    AddPhoto(
-                        openCamera,
-                        openGallery,
-                        Modifier.fillMaxSize().statusBarsPadding().padding(top = 60.dp, start = 20.dp, end = 20.dp, bottom = 4.dp).dashedBorder().padding(20.dp),
-                    )
-                } else {
+                if (single && photo != null) {
                     Image(
                         remember(photo) { photo.asImageBitmap() },
                         contentDescription = "Your photo",
@@ -185,81 +157,208 @@ fun UploadScreen(
                         alignment = BiasAlignment(0f, -0.4f),
                         modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)),
                     )
+                } else if (t.coverUrl != null) {
+                    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)).background(t.color)) {
+                        StylePreview(t, Modifier.fillMaxSize())
+                        if (!t.samePose && t.beforeUrl != null) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(96.dp)
+                                    .align(Alignment.BottomCenter)
+                                    .background(Brush.verticalGradient(listOf(Color.Transparent, RColors.Scrim))),
+                            )
+                            BeforeInset(t, 76.dp, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 16.dp))
+                        }
+                    }
+                } else {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .padding(top = 64.dp, start = 20.dp, end = 20.dp, bottom = 12.dp)
+                            .dashedBorder(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(RIcons.ImageThin, null, tint = RColors.Muted, modifier = Modifier.size(40.dp))
+                            Text("Add a clear, well-lit photo", fontSize = 14.sp, color = RColors.Muted)
+                        }
+                    }
                 }
-                if (photo != null || t.coverUrl != null || !single) StatusBarShade()
+                if (hasBackdrop) StatusBarShade()
                 Row(
                     Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    RoundButton(RIcons.ArrowBack, "Back to styles", onBack, onPhoto = photo != null || t.coverUrl != null || !single)
-                    if (photo != null) {
+                    RoundButton(RIcons.ArrowBack, "Back to styles", onBack, onPhoto = hasBackdrop)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (single && photo != null) {
+                            Surface(
+                                onClick = { choosing = 0 },
+                                enabled = !vm.generating,
+                                shape = RoundedCornerShape(50),
+                                color = RColors.Scrim,
+                                contentColor = RColors.Ink,
+                                modifier = Modifier.height(44.dp),
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(RIcons.Camera, null, modifier = Modifier.size(16.dp))
+                                    Text("Change", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
                         Surface(
-                            onClick = { vm.clearPhoto(0) },
-                            enabled = !vm.generating,
+                            onClick = { if (!vm.canAfford) onGetCredits() },
+                            enabled = !vm.generating && !vm.canAfford,
                             shape = RoundedCornerShape(50),
                             color = RColors.Scrim,
                             contentColor = RColors.Ink,
-                            modifier = Modifier.height(44.dp),
+                            modifier = Modifier
+                                .height(44.dp)
+                                .semantics { contentDescription = creditsLabel(vm.credits) },
                         ) {
                             Row(
-                                Modifier.padding(horizontal = 16.dp),
+                                Modifier.padding(horizontal = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Icon(RIcons.Camera, null, modifier = Modifier.size(18.dp))
-                                Text("Change photo", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Icon(RIcons.Coin, null, tint = RColors.Brand, modifier = Modifier.size(16.dp))
+                                Text(creditsLabel(vm.credits), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
                 }
             }
 
-            // ---- style, its options and size: scrolls when there's a lot, so the picture and the button stay in view
-            val share = if (t.options.isEmpty()) 0.42f else 0.5f // room for about two options before it scrolls
-            Column(
-                Modifier
-                    .widthIn(max = 600.dp)
-                    .heightIn(max = (LocalConfiguration.current.screenHeightDp * share).dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(top = 20.dp, bottom = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-            ) {
-                Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(t.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).alignByBaseline())
-                    Text(t.category, fontSize = 14.sp, color = RColors.Muted, modifier = Modifier.alignByBaseline())
-                }
-                StyleStrip(selectedId = t.id, onPick = vm::selectTemplate)
-                t.options.forEach { o -> OptionPicker(o, vm.option(o)) { vm.setOption(o, it) } }
-                if (!t.video) RatioPicker(vm.ratio, { vm.ratio = it }, Modifier.padding(horizontal = 20.dp))
-            }
-
-            // ---- the button
-            Box(Modifier.widthIn(max = 600.dp).navigationBarsPadding().imePadding().padding(bottom = 16.dp)) {
-                Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    vm.error?.let { Text(it, fontSize = 13.sp, lineHeight = 18.sp, color = RColors.Error) }
-                    if (vm.canAfford) {
-                        PrimaryButton(
-                            text = "${if (t.video) "Create video" else "Create"} · ${creditsLabel(t.credits)}",
-                            onClick = { vm.generate(onGenerated) },
-                            enabled = vm.photosReady,
+            if (single && photo == null) {
+                // ---- State 1 (single photo): focused photo picker
+                Column(
+                    Modifier
+                        .widthIn(max = 600.dp)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 20.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            t.name,
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
-                    } else {
-                        PrimaryButton(
-                            text = if (vm.hasPlan && vm.topUpOffer != null) "Top up coins" else "Subscribe to create",
-                            onClick = onGetCredits,
+                        if (t.category.isNotBlank()) Pill(t.category, RColors.Raised, RColors.Muted)
+                    }
+                    if (t.subtitle.isNotBlank()) {
+                        Text(
+                            t.subtitle,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                            color = RColors.Muted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Text(
-                        if (vm.canAfford) {
-                            "You have ${creditsLabel(vm.credits)}"
-                        } else {
-                            "This style takes ${creditsLabel(t.credits)}. You have ${vm.credits}."
-                        },
-                        fontSize = 13.sp,
-                        color = RColors.Muted,
-                        textAlign = TextAlign.Center,
+                    vm.error?.let { Text(it, fontSize = 13.sp, lineHeight = 18.sp, color = RColors.Error) }
+                    PrimaryButton("Choose from Gallery", onClick = openGallery, icon = RIcons.Image)
+                    SecondaryButton(
+                        "Take a selfie",
+                        onClick = openCamera,
                         modifier = Modifier.fillMaxWidth(),
+                        icon = RIcons.Camera,
+                        height = 48.dp,
                     )
+                }
+            } else {
+                // ---- State 2 (single photo picked) or multi-photo flow: style row, slots/options, and active CTA
+                val share = if (t.options.isEmpty()) 0.38f else 0.48f
+                Column(
+                    Modifier
+                        .widthIn(max = 600.dp)
+                        .fillMaxWidth()
+                        .heightIn(max = (LocalConfiguration.current.screenHeightDp * share).dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(top = 16.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    StyleHeaderRow(
+                        t = t,
+                        onSwitch = { if (!vm.generating) switchingStyle = true },
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                    )
+                    if (!single) {
+                        PhotoSlots(
+                            slots = t.slots,
+                            photo = vm::photo,
+                            onTap = { if (!vm.generating) choosing = it },
+                        )
+                    }
+                    if (single || vm.photosReady) {
+                        t.options.forEach { o -> OptionPicker(o, vm.option(o)) { vm.setOption(o, it) } }
+                    }
+                }
+
+                Box(
+                    Modifier
+                        .widthIn(max = 600.dp)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 4.dp, bottom = 16.dp),
+                ) {
+                    val nextMissingSlot = if (!single) {
+                        t.slots.indices.firstOrNull { t.slots[it].required && vm.photo(it) == null }
+                    } else {
+                        null
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        vm.error?.let { Text(it, fontSize = 13.sp, lineHeight = 18.sp, color = RColors.Error) }
+                        if (nextMissingSlot != null) {
+                            PrimaryButton(
+                                text = "Add ${t.slots[nextMissingSlot].label.lowercase()}",
+                                onClick = { choosing = nextMissingSlot },
+                                icon = RIcons.Image,
+                            )
+                        } else if (vm.canAfford) {
+                            PrimaryButton(
+                                text = "${if (t.video) "Create video" else "Create"} · ${creditsLabel(t.credits)}",
+                                onClick = { vm.generate(onGenerated) },
+                                enabled = vm.photosReady,
+                            )
+                        } else {
+                            PrimaryButton(
+                                text = if (vm.hasPlan && vm.topUpOffer != null) "Top up coins" else "Subscribe to create",
+                                onClick = onGetCredits,
+                            )
+                            Text(
+                                "Needs ${creditsLabel(t.credits)} · you have ${vm.credits}",
+                                fontSize = 13.sp,
+                                color = RColors.Muted,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -274,48 +373,58 @@ fun UploadScreen(
                 onDismiss = { choosing = null },
             )
         }
+        if (switchingStyle) {
+            StylePickerSheet(
+                selectedId = t.id,
+                onPick = {
+                    vm.selectTemplate(it)
+                    switchingStyle = false
+                },
+                onDismiss = { switchingStyle = false },
+            )
+        }
         if (vm.generating) GeneratingOverlay(t.name, t.video)
     }
 }
 
-/**
- * The style's preview with [picker], the place to add photos, along the bottom. A style whose two pictures
- * don't line up has its before photo small over the cover: above the picker on the left, or, when the
- * preview is lower than [roomFrom] (a style with options, a short phone), at the top across from Back.
- */
+/** Compact selected-style card with a Switch button to open the style picker sheet. */
 @Composable
-private fun PreviewWithPicker(t: StyleTemplate, roomFrom: Dp, picker: @Composable () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val roomy = maxHeight >= roomFrom
-        StylePreview(t, Modifier.fillMaxSize())
-        Column(Modifier.align(Alignment.BottomCenter), verticalArrangement = Arrangement.spacedBy((-48).dp)) {
-            if (!t.samePose && roomy) BeforeInset(t, 104.dp, Modifier.zIndex(1f).padding(start = 20.dp))
-            picker()
-        }
-        if (!t.samePose && !roomy) {
-            BeforeInset(t, 72.dp, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp))
-        }
-    }
-}
-
-@Composable
-private fun AddPhoto(onCamera: () -> Unit, onGallery: () -> Unit, modifier: Modifier = Modifier) {
-    Column(
-        modifier,
-        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
+private fun StyleHeaderRow(t: StyleTemplate, onSwitch: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = RColors.Surface,
+        modifier = modifier.fillMaxWidth(),
     ) {
-        Text("Add your photo", style = MaterialTheme.typography.titleLarge)
-        Text(
-            "A clear, well-lit photo of a face or scene works best.",
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
-            color = RColors.Muted,
-            textAlign = TextAlign.Center,
-        )
-        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SecondaryButton("Camera", onCamera, icon = RIcons.Camera, height = 48.dp)
-            SecondaryButton("Gallery", onGallery, icon = RIcons.Image, height = 48.dp)
+        Row(
+            Modifier.padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(t.color)) {
+                StyleCover(t, Modifier.fillMaxSize())
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(t.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (t.category.isNotBlank()) {
+                    Text(t.category, style = MaterialTheme.typography.bodySmall, color = RColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Surface(
+                onClick = onSwitch,
+                shape = RoundedCornerShape(50),
+                color = RColors.Raised,
+                contentColor = RColors.Ink,
+                modifier = Modifier.height(34.dp),
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(RIcons.Grid, null, modifier = Modifier.size(14.dp))
+                    Text("Switch", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
     }
 }
@@ -323,46 +432,43 @@ private fun AddPhoto(onCamera: () -> Unit, onGallery: () -> Unit, modifier: Modi
 /** One tile per photo the style takes, each with its label; tapping one asks where to get it. */
 @Composable
 private fun PhotoSlots(slots: List<PhotoSlot>, photo: (Int) -> Bitmap?, onTap: (Int) -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Add your photos", style = MaterialTheme.typography.titleLarge)
-        LazyRow(
-            Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-        ) {
-            items(slots.size) { i ->
-                val picture = photo(i)
-                val label = slots[i].label
-                val shape = RoundedCornerShape(20.dp)
-                Column(
-                    Modifier
-                        .width(108.dp)
-                        .clip(shape)
-                        .clickable(role = Role.Button) { onTap(i) }
-                        .semantics(mergeDescendants = true) { contentDescription = "$label, ${if (picture == null) "add photo" else "change photo"}" },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+    LazyRow(
+        modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+    ) {
+        items(slots.size) { i ->
+            val picture = photo(i)
+            val label = slots[i].label
+            val shape = RoundedCornerShape(20.dp)
+            Column(
+                Modifier
+                    .width(108.dp)
+                    .clip(shape)
+                    .clickable(role = Role.Button) { onTap(i) }
+                    .semantics(mergeDescendants = true) { contentDescription = "$label, ${if (picture == null) "add photo" else "change photo"}" },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
+                    Modifier.size(width = 108.dp, height = 120.dp).clip(shape).background(RColors.Surface).border(1.5.dp, if (picture == null) RColors.BorderStrong else RColors.Brand, shape),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        Modifier.size(width = 108.dp, height = 120.dp).clip(shape).background(RColors.Surface).border(1.5.dp, if (picture == null) RColors.BorderStrong else RColors.Brand, shape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (picture == null) {
-                            Icon(RIcons.Plus, null, tint = RColors.Ink, modifier = Modifier.size(28.dp))
-                        } else {
-                            Image(
-                                remember(picture) { picture.asImageBitmap() },
-                                null,
-                                Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop,
-                                alignment = BiasAlignment(0f, -0.4f),
-                            )
-                        }
+                    if (picture == null) {
+                        Icon(RIcons.Plus, null, tint = RColors.Ink, modifier = Modifier.size(28.dp))
+                    } else {
+                        Image(
+                            remember(picture) { picture.asImageBitmap() },
+                            null,
+                            Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                            alignment = BiasAlignment(0f, -0.4f),
+                        )
                     }
-                    Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (slots.any { !it.required }) {
-                        Text(if (slots[i].required) "Needed" else "Optional", fontSize = 12.sp, color = RColors.Muted)
-                    }
+                }
+                Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (slots.any { !it.required }) {
+                    Text(if (slots[i].required) "Needed" else "Optional", fontSize = 12.sp, color = RColors.Muted)
                 }
             }
         }
@@ -394,12 +500,28 @@ private fun PhotoSourceSheet(
     }
 }
 
-/** One of the style's options: a row of choices, or a text field when it has none. */
+/** Bottom sheet to switch the active style without cluttering the upload screen. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StylePickerSheet(selectedId: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = RColors.Surface) {
+        Column(
+            Modifier.fillMaxWidth().padding(bottom = 20.dp).navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text("Switch style", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = 20.dp))
+            StyleStrip(selectedId = selectedId, onPick = onPick)
+        }
+    }
+}
+
+/** One of the style's options: pills for short choices, a selector + sheet for long/many choices, or a text field. */
 @Composable
 private fun OptionPicker(option: StyleOption, value: String, onChange: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(option.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp))
-        if (option.choices.isEmpty()) {
+    val shortChoices = option.choices.isNotEmpty() && option.choices.size <= 4 && option.choices.all { it.length <= 16 }
+    if (option.choices.isEmpty()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(option.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp))
             OutlinedTextField(
                 value = value,
                 onValueChange = onChange,
@@ -407,7 +529,10 @@ private fun OptionPicker(option: StyleOption, value: String, onChange: (String) 
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).semantics { contentDescription = option.label },
             )
-        } else {
+        }
+    } else if (shortChoices) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(option.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp))
             LazyRow(
                 Modifier.selectableGroup(),
                 contentPadding = PaddingValues(horizontal = 20.dp),
@@ -426,6 +551,104 @@ private fun OptionPicker(option: StyleOption, value: String, onChange: (String) 
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(choice, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (on) RColors.OnBrand else RColors.Ink)
+                    }
+                }
+            }
+        }
+    } else {
+        var open by rememberSaveable(option.name) { mutableStateOf(false) }
+        val displayValue = value.ifBlank { option.choices.firstOrNull().orEmpty() }
+        Surface(
+            onClick = { open = true },
+            shape = RoundedCornerShape(16.dp),
+            color = RColors.Surface,
+            border = BorderStroke(1.dp, RColors.Border),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .semantics { contentDescription = "${option.label}: $displayValue" },
+        ) {
+            Row(
+                Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(option.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = RColors.Muted)
+                    Text(
+                        displayValue,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = RColors.Ink,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Icon(RIcons.ChevronDown, null, tint = RColors.Muted, modifier = Modifier.size(20.dp))
+            }
+        }
+        if (open) {
+            OptionChoicesSheet(
+                title = option.label,
+                choices = option.choices,
+                selected = displayValue,
+                onPick = {
+                    open = false
+                    onChange(it)
+                },
+                onDismiss = { open = false },
+            )
+        }
+    }
+}
+
+/** Bottom sheet listing full readable option values. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OptionChoicesSheet(
+    title: String,
+    choices: List<String>,
+    selected: String,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = RColors.Surface) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 16.dp)
+                .navigationBarsPadding()
+                .selectableGroup(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 4.dp))
+            choices.forEach { choice ->
+                val on = choice == selected
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (on) RColors.Selected else RColors.Raised,
+                    border = BorderStroke(1.dp, if (on) RColors.Brand else RColors.Border),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .selectable(selected = on, role = Role.RadioButton, onClick = { onPick(choice) }),
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            choice,
+                            fontSize = 15.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                            color = RColors.Ink,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (on) Icon(RIcons.Check, null, tint = RColors.Brand, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -484,35 +707,6 @@ private fun StyleStrip(selectedId: String, onPick: (String) -> Unit) {
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun RatioPicker(ratio: OutputRatio, onPick: (OutputRatio) -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth().background(RColors.Surface, RoundedCornerShape(20.dp)).padding(4.dp).selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        OutputRatio.entries.forEach { r ->
-            val on = ratio == r
-            val c = if (on) RColors.Ink else RColors.Muted
-            Row(
-                Modifier
-                    .weight(1f)
-                    .height(50.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(if (on) RColors.Selected else Color.Transparent)
-                    .selectable(selected = on, role = Role.RadioButton, onClick = { onPick(r) })
-                    .semantics { contentDescription = "${r.hint}, ${r.label}" },
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // the shape itself, 18dp tall at most
-                val h = if (r.h > r.w) 18f else 14f
-                Box(Modifier.size((h * r.w / r.h).dp, h.dp).border(2.dp, c, RoundedCornerShape(3.dp)))
-                Text(r.hint, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c)
             }
         }
     }

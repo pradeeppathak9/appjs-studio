@@ -95,7 +95,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-enum class HomeTab(val label: String) { Templates("Styles"), Creations("Creations"), Profile("Profile") }
+enum class HomeTab(val label: String) {
+    Templates("Styles"),
+    Travel("Travel"),
+    Creations("Creations"),
+}
 
 @Composable
 fun HomeScreen(
@@ -105,16 +109,20 @@ fun HomeScreen(
     onPickTemplate: (StyleTemplate) -> Unit,
     onOpenCreation: (Creation) -> Unit,
     onGetCredits: () -> Unit,
-    onTopUp: () -> Unit,
-    onSubscribe: () -> Unit,
-    onLogout: () -> Unit,
+    onOpenProfile: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize().background(RColors.Background)) {
         Box(Modifier.fillMaxSize().statusBarsPadding()) {
             when (tab) {
-                HomeTab.Templates -> TemplatesTab(vm, onPickTemplate, onGetCredits)
-                HomeTab.Creations -> CreationsTab(vm, onOpenCreation, onBrowse = { onTabChange(HomeTab.Templates) })
-                HomeTab.Profile -> ProfileTab(vm, onTopUp, onSubscribe, onCreations = { onTabChange(HomeTab.Creations) }, onLogout)
+                HomeTab.Templates -> TemplatesTab(vm, onPickTemplate, onGetCredits, onOpenProfile)
+                HomeTab.Travel -> TravelTab(
+                    vm = vm,
+                    onPick = onPickTemplate,
+                    onGetCredits = onGetCredits,
+                    onOpenProfile = onOpenProfile,
+                    onBrowseStyles = { onTabChange(HomeTab.Templates) },
+                )
+                HomeTab.Creations -> CreationsTab(vm, onOpenCreation, onOpenProfile, onBrowse = { onTabChange(HomeTab.Templates) })
             }
         }
         // the lists fade out under the floating tabs
@@ -146,8 +154,8 @@ private fun HomeTabs(tab: HomeTab, onTabChange: (HomeTab) -> Unit, modifier: Mod
             val on = tab == t
             val icon = when (t) {
                 HomeTab.Templates -> RIcons.Grid
+                HomeTab.Travel -> RIcons.Globe
                 HomeTab.Creations -> RIcons.Image
-                HomeTab.Profile -> RIcons.Person
             }
             Row(
                 Modifier
@@ -167,10 +175,37 @@ private fun HomeTabs(tab: HomeTab, onTabChange: (HomeTab) -> Unit, modifier: Mod
     }
 }
 
+/** Top-right profile avatar button shown across Home tabs. */
+@Composable
+private fun ProfileButton(vm: AppViewModel, onClick: () -> Unit) {
+    val initials = vm.user?.initials
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = RColors.Surface,
+        contentColor = RColors.Ink,
+        border = BorderStroke(1.dp, RColors.Border),
+        modifier = Modifier.size(44.dp).semantics { contentDescription = "Profile" },
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            if (initials.isNullOrBlank()) {
+                Icon(RIcons.Person, null, modifier = Modifier.size(18.dp))
+            } else {
+                Text(initials, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------- 03 Styles
 
 @Composable
-private fun TemplatesTab(vm: AppViewModel, onPick: (StyleTemplate) -> Unit, onGetCredits: () -> Unit) {
+private fun TemplatesTab(
+    vm: AppViewModel,
+    onPick: (StyleTemplate) -> Unit,
+    onGetCredits: () -> Unit,
+    onOpenProfile: () -> Unit,
+) {
     var chip by rememberSaveable { mutableStateOf("All") }
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -202,6 +237,7 @@ private fun TemplatesTab(vm: AppViewModel, onPick: (StyleTemplate) -> Unit, onGe
                     },
                 )
                 CreditsChip(vm.credits, onClick = onGetCredits)
+                ProfileButton(vm, onOpenProfile)
             }
         }
 
@@ -421,12 +457,144 @@ private fun TemplateTile(t: StyleTemplate, aspect: Float, onClick: () -> Unit) {
     }
 }
 
+// ---------------------------------------------------------------- Travel (AI Passport)
+
+@Composable
+private fun TravelTab(
+    vm: AppViewModel,
+    onPick: (StyleTemplate) -> Unit,
+    onGetCredits: () -> Unit,
+    onOpenProfile: () -> Unit,
+    onBrowseStyles: () -> Unit,
+) {
+    val hero = Templates.travelHero
+    val destinations = Templates.travelDestinations
+    val stamps = vm.creations.map { it.templateId }.distinct().count { id ->
+        Templates.byId(id)?.let { it.travel || it.travelAnywhere } == true
+    }
+
+    LazyVerticalStaggeredGrid(
+        columns = StaggeredGridCells.Adaptive(150.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = BottomBarSpace),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalItemSpacing = 12.dp,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        item(span = StaggeredGridItemSpan.FullLine) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Travel", style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        if (stamps > 0) "Your AI Passport · $stamps ${if (stamps == 1) "stamp" else "stamps"}" else "Your AI Passport",
+                        fontSize = 13.sp,
+                        color = RColors.Muted,
+                    )
+                }
+                CreditsChip(vm.credits, onClick = onGetCredits)
+                ProfileButton(vm, onOpenProfile)
+            }
+        }
+
+        if (hero != null) {
+            item(span = StaggeredGridItemSpan.FullLine) {
+                TravelAnywhereCard(hero, onClick = { onPick(hero) })
+            }
+        }
+
+        if (destinations.isNotEmpty()) {
+            item(span = StaggeredGridItemSpan.FullLine) {
+                Text(
+                    "Popular destinations",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+            itemsIndexed(destinations, key = { _, t -> t.id }) { i, t ->
+                TemplateTile(t, aspect = if (i % 4 == 0 || i % 4 == 3) 0.72f else 0.92f, onClick = { onPick(t) })
+            }
+        } else if (hero == null) {
+            item(span = StaggeredGridItemSpan.FullLine) {
+                Column(Modifier.padding(vertical = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        if (vm.catalogLoading) "Loading destinations…" else "Travel destinations are coming soon.",
+                        fontSize = 14.sp,
+                        color = RColors.Muted,
+                    )
+                    if (!vm.catalogLoading) SecondaryButton("Browse styles", onBrowseStyles, height = 44.dp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TravelAnywhereCard(t: StyleTemplate, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(28.dp),
+        color = t.color,
+        contentColor = Color.White,
+        modifier = Modifier.fillMaxWidth().height(236.dp),
+    ) {
+        Box {
+            if (t.coverUrl == null) HillsArt(Modifier.fillMaxSize(), sunRadiusFraction = 0.075f)
+            StyleCover(t, Modifier.fillMaxSize(), moving = true)
+            Pill(
+                "Anywhere",
+                RColors.Brand,
+                RColors.OnBrand,
+                icon = RIcons.MapPin,
+                height = 28.dp,
+                modifier = Modifier.align(Alignment.TopStart).padding(16.dp),
+            )
+            CreditCost(t.credits, Modifier.align(Alignment.TopEnd).padding(16.dp))
+            Row(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .background(PhotoShade)
+                    .padding(start = 18.dp, end = 18.dp, top = 56.dp, bottom = 18.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(t.name, style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        t.subtitle.ifBlank { "Type any city, landmark, or dream spot" },
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = Color.White.copy(alpha = 0.85f),
+                        maxLines = 2,
+                    )
+                }
+                Box(
+                    Modifier.height(44.dp).background(RColors.Brand, RoundedCornerShape(50)).padding(horizontal = 20.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text("Go now", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = RColors.OnBrand) }
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------- My creations
 
 @Composable
-private fun CreationsTab(vm: AppViewModel, onOpen: (Creation) -> Unit, onBrowse: () -> Unit) {
+private fun CreationsTab(
+    vm: AppViewModel,
+    onOpen: (Creation) -> Unit,
+    onOpenProfile: () -> Unit,
+    onBrowse: () -> Unit,
+) {
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        Text("Creations", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 16.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(top = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Creations", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+            ProfileButton(vm, onOpenProfile)
+        }
         if (vm.creations.isEmpty()) {
             Column(
                 Modifier.fillMaxSize(),
@@ -495,8 +663,9 @@ private fun CreationTile(c: Creation, onClick: () -> Unit) {
 // ---------------------------------------------------------------- Profile
 
 @Composable
-private fun ProfileTab(
+fun ProfileScreen(
     vm: AppViewModel,
+    onBack: () -> Unit,
     onTopUp: () -> Unit,
     onSubscribe: () -> Unit,
     onCreations: () -> Unit,
@@ -508,9 +677,24 @@ private fun ProfileTab(
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = BottomBarSpace),
+            .background(RColors.Background)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
     ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            RoundButton(RIcons.ArrowBack, "Back", onBack)
+            Text("Profile", style = MaterialTheme.typography.headlineSmall)
+        }
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
+        ) {
         val user = vm.user
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Box(Modifier.size(56.dp).background(RColors.Raised, CircleShape), contentAlignment = Alignment.Center) {
@@ -577,6 +761,7 @@ private fun ProfileTab(
             )
         }
         vm.deleteError?.let { Text(it, fontSize = 13.sp, color = RColors.Error) }
+        }
     }
 
     if (confirmingCancel) {

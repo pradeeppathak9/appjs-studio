@@ -579,6 +579,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearPhoto(slot: Int) { photos.remove(slot) }
 
+    fun clearPhotos() { photos.clear() }
+
     fun newCameraUri(): Uri = store.newCameraUri()
 
     val canAfford get() = credits >= template.credits
@@ -692,7 +694,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * policy). An [upiDirect] build pays in [upiApp], which the payer picked, or by QR code with [qrTerms]
      * under it. [onDone] runs once the plan is active.
      */
-    fun subscribe(activity: Activity, p: Plan, upiApp: UpiApp? = null, qrTerms: String? = null, onDone: () -> Unit) {
+    fun subscribe(
+        activity: Activity,
+        p: Plan,
+        upiApp: UpiApp? = null,
+        qrTerms: String? = null,
+        skipTrial: Boolean = false,
+        onDone: () -> Unit,
+    ) {
         if (!paymentsEnabled) {
             error = "The ${p.title} plan isn't on sale in the app yet. It's coming soon."
             refresh()
@@ -705,7 +714,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch {
                 paying = true
                 try {
-                    payWithRazorpay(activity, p, onDone, playToken = null, upiApp = upiApp, qrTerms = qrTerms)
+                    payWithRazorpay(activity, p, onDone, playToken = null, upiApp = upiApp, qrTerms = qrTerms, skipTrial = skipTrial)
                 } finally {
                     paying = false
                 }
@@ -723,11 +732,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch {
                 paying = true
                 try {
-                    when (val outcome = playBilling.buy(activity, offer, accountId, trial = startsTrial(p))) {
+                    when (val outcome = playBilling.buy(activity, offer, accountId, trial = startsTrial(p) && !skipTrial)) {
                         is PlayOutcome.Purchased -> sendPlayPurchases(outcome.purchases, p, onDone)
                         is PlayOutcome.ChoseRazorpay -> {
                             razorpayPicked = true
-                            payWithRazorpay(activity, p, onDone, outcome.externalTransactionToken)
+                            payWithRazorpay(activity, p, onDone, outcome.externalTransactionToken, skipTrial = skipTrial)
                         }
                         PlayOutcome.Cancelled -> notice = "Payment cancelled. Nothing was charged."
                         is PlayOutcome.Failed -> {
@@ -765,6 +774,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         playToken: String?,
         upiApp: UpiApp? = null,
         qrTerms: String? = null,
+        skipTrial: Boolean = false,
     ) {
         if (!payerDetailsReady()) return
         if (needPhone) store.payerPhone = payerPhone
@@ -774,6 +784,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 payMethod,
                 phone = payerPhone.takeIf { needPhone },
                 playExternalTransactionToken = playToken,
+                skipTrial = skipTrial,
             )
             val rzp = order.razorpay ?: throw IllegalStateException("no Razorpay details on order ${order.id}")
             meta.checkoutStarted(order)

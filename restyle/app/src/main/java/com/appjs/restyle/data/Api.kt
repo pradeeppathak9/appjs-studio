@@ -75,8 +75,14 @@ class ApiClient(
             paymentProvider = o.optJSONObject("payments")?.str("provider") ?: "none",
             googlePlay = o.optJSONObject("payments")?.optBoolean("google_play") ?: false,
             topUp = o.optJSONObject("payments")?.optJSONObject("topup")?.let { t ->
-                TopUpOffer(t.getInt("step"), t.getInt("max"), t.getInt("credit_price_minor"), t.optString("currency", "INR"))
-                    .takeIf { it.step > 0 }
+                val step = t.getInt("step")
+                TopUpOffer(
+                    step = step,
+                    max = t.getInt("max"),
+                    creditPriceMinor = t.getInt("credit_price_minor"),
+                    currency = t.optString("currency", "INR"),
+                    min = t.optInt("min", step).coerceAtLeast(step),
+                ).takeIf { it.step > 0 && it.max >= it.step && it.creditPriceMinor > 0 }
             },
         )
     }
@@ -115,10 +121,12 @@ class ApiClient(
         method: String,
         phone: String?,
         playExternalTransactionToken: String? = null,
+        skipTrial: Boolean = false,
     ): PaymentOrder {
         val body = JSONObject().put("plan_id", planId).put("method", method)
         phone?.let { body.put("phone", it) }
         playExternalTransactionToken?.let { body.put("play_external_transaction_token", it) }
+        if (skipTrial) body.put("skip_trial", true)
         return PaymentOrder.fromApi(JSONObject(postJson("/v1/app/subscriptions", body)))
     }
 

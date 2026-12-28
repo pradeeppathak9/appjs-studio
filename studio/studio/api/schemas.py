@@ -764,6 +764,10 @@ class CheckoutIn(BaseModel):
         description="Android, Play-installed: the user picked Razorpay on Play's billing choice screen; "
         "send the externalTransactionToken Play gave the app (Studio reports the payment to Google)",
     )
+    skip_trial: bool = Field(
+        False,
+        description="start the full paid plan immediately instead of the paid trial (when eligible)",
+    )
 
 
 class GooglePlayPurchaseIn(BaseModel):

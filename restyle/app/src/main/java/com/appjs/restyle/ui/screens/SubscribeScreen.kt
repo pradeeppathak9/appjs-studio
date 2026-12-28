@@ -97,6 +97,7 @@ fun SubscribeScreen(
     val selected: Plan? = vm.plans.firstOrNull { it.slug == selectedSlug }
         ?: vm.plans.firstOrNull { it.badge != null } ?: vm.plans.firstOrNull()
     val canBuy = vm.paymentsEnabled && !vm.hasRenewingPlan
+    var skipTrial by rememberSaveable { mutableStateOf(false) }
     var pickingUpiApp by rememberSaveable { mutableStateOf(false) }
     // UPI build: pay in the app shown above the button; with none on the phone, say what can be done
     fun payByUpi() {
@@ -107,7 +108,7 @@ fun SubscribeScreen(
         when {
             selected == null || activity == null -> Unit
             app == null -> pickingUpiApp = true
-            else -> vm.subscribe(activity, selected, app, onDone = onSubscribed)
+            else -> vm.subscribe(activity, selected, app, skipTrial = skipTrial, onDone = onSubscribed)
         }
     }
     // Asked for on opening, the number is only filled in; asked for by the pay button, it goes on to pay
@@ -154,7 +155,8 @@ fun SubscribeScreen(
             .collect { if (it != null) scroll.scrollTo(it) }
     }
 
-    val trial = selected != null && vm.paymentsEnabled && vm.startsTrial(selected)
+    val canTrial = selected != null && vm.paymentsEnabled && vm.startsTrial(selected)
+    val trial = canTrial && !skipTrial
     Column(
         Modifier.fillMaxSize().background(RColors.Background).imePadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -164,7 +166,11 @@ fun SubscribeScreen(
                 Box(Modifier.fillMaxWidth().height(220.dp)) { CoverStrip(forTemplate) }
                 Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 20.dp)) {
                     Text(
-                        if (trial) "${selected.trialDays} days of Rangpix for ${selected.trialPrice}" else "Get coins to create",
+                        when {
+                            trial -> "${selected.trialDays} days of Rangpix for ${selected.trialPrice}"
+                            canTrial -> "${creditsLabel(selected.creditsPerMonth)} every ${selected.period}"
+                            else -> "Get coins to create"
+                        },
                         style = MaterialTheme.typography.displaySmall,
                     )
                     if (!trial || forTemplate != null) Text(
@@ -195,7 +201,16 @@ fun SubscribeScreen(
                     ) {
                         vm.plans.forEach { p -> PlanCard(p, selected = p == selected, onSelect = { selectedSlug = p.slug }) }
                     }
-                    if (selected != null && (trial || vm.plans.size == 1)) PriceTable(selected, trial, Modifier.padding(top = 20.dp))
+                    if (selected != null && canTrial) {
+                        StartModePicker(
+                            p = selected,
+                            skipTrial = skipTrial,
+                            onPick = { skipTrial = it },
+                            modifier = Modifier.padding(top = 20.dp),
+                        )
+                    } else if (selected != null && vm.plans.size == 1) {
+                        PriceTable(selected, trial = false, Modifier.padding(top = 20.dp))
+                    }
 
                     if (canBuy && selected != null && vm.showPayDetails) {
                         PayDetails(vm, Modifier.padding(top = 24.dp))
@@ -278,7 +293,7 @@ fun SubscribeScreen(
                     text = when {
                         !vm.paymentsEnabled -> "Coming soon"
                         selected == null -> "Subscribe"
-                        vm.startsTrial(selected) -> TrialText.label(selected)
+                        trial -> TrialText.label(selected)
                         else -> "Subscribe · ${selected.price}/${selected.period}"
                     },
                     onClick = {
@@ -286,13 +301,13 @@ fun SubscribeScreen(
                         when {
                             selected == null || activity == null -> Unit
                             vm.upiDirect -> startUpi()
-                            else -> vm.subscribe(activity, selected, onDone = onSubscribed)
+                            else -> vm.subscribe(activity, selected, skipTrial = skipTrial, onDone = onSubscribed)
                         }
                     },
                     enabled = selected != null && vm.paymentsEnabled,
                     loading = vm.paying,
                 )
-                if (selected != null && vm.paymentsEnabled && vm.startsTrial(selected) && !vm.upiDirect) {
+                if (selected != null && vm.paymentsEnabled && trial && !vm.upiDirect) {
                     Text(
                         TrialText.note(selected),
                         fontSize = 12.sp,
@@ -331,7 +346,7 @@ fun SubscribeScreen(
             },
             onQr = {
                 pickingUpiApp = false
-                context.findActivity()?.let { vm.subscribe(it, selected, qrTerms = terms, onDone = onSubscribed) }
+                context.findActivity()?.let { vm.subscribe(it, selected, qrTerms = terms, skipTrial = skipTrial, onDone = onSubscribed) }
             },
             onDismiss = { pickingUpiApp = false },
         )
@@ -370,6 +385,73 @@ private fun PlanCard(plan: Plan, selected: Boolean, onSelect: () -> Unit) {
         Column(horizontalAlignment = Alignment.End) {
             Text(plan.price, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Text("/${plan.period}", fontSize = 12.sp, color = RColors.Muted)
+        }
+    }
+}
+
+/** Let a trial-eligible user choose between the trial and starting the full plan on Day 1. */
+@Composable
+private fun StartModePicker(p: Plan, skipTrial: Boolean, onPick: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        StartModeCard(
+            title = "${p.trialDays}-day trial",
+            badge = "Try first",
+            subtitle = "${creditsLabel(p.trialCredits)} today · then ${p.price}/${p.period}",
+            price = p.trialPrice,
+            priceSub = "today",
+            selected = !skipTrial,
+            onSelect = { onPick(false) },
+        )
+        StartModeCard(
+            title = "Start full plan today",
+            badge = null,
+            subtitle = "Skip trial · get all ${creditsLabel(p.creditsPerMonth)} right away",
+            price = p.price,
+            priceSub = "/${p.period}",
+            selected = skipTrial,
+            onSelect = { onPick(true) },
+        )
+    }
+}
+
+@Composable
+private fun StartModeCard(
+    title: String,
+    badge: String?,
+    subtitle: String,
+    price: String,
+    priceSub: String,
+    selected: Boolean,
+    onSelect: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (selected) RColors.BrandTint else RColors.Surface)
+            .border(if (selected) 2.dp else 1.dp, if (selected) RColors.Brand else RColors.Border, RoundedCornerShape(20.dp))
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(
+            Modifier
+                .size(22.dp)
+                .border(2.dp, if (selected) RColors.Brand else RColors.BorderStrong, CircleShape)
+                .padding(5.dp)
+                .background(if (selected) RColors.Brand else Color.Transparent, CircleShape),
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                badge?.let { Pill(it, RColors.Brand, RColors.OnBrand, height = 22.dp, fontSize = 11) }
+            }
+            Text(subtitle, fontSize = 13.sp, color = RColors.Muted)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(price, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(priceSub, fontSize = 12.sp, color = RColors.Muted)
         }
     }
 }

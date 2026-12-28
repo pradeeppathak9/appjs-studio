@@ -255,6 +255,7 @@ class PaymentService:
         email: str | None = None,
         phone: str | None = None,
         play_external_transaction_token: str | None = None,
+        skip_trial: bool = False,
     ) -> Checkout:
         """`play_external_transaction_token`: the user picked Razorpay on Play's billing choice screen
         in the Play-installed app; the payment is reported to Google with it once it goes through."""
@@ -281,7 +282,11 @@ class PaymentService:
                 raise ConflictError("you already have a subscription")
             # a paid trial, once per user (a free trial counts): the payer authorises the plan's mandate
             # with the trial price, and autorev charges the plan's price when the trial ends
-            trial_days = plan.trial_days if paid_trial(plan) and not await had_trial(s, user.id) else None
+            trial_days = (
+                plan.trial_days
+                if not skip_trial and paid_trial(plan) and not await had_trial(s, user.id)
+                else None
+            )
             amount = plan.trial_price_minor if trial_days else plan.price_minor
             order = PaymentOrder(
                 id=uuid.uuid4(),

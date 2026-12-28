@@ -38,6 +38,7 @@ import com.appjs.restyle.ui.screens.HomeScreen
 import com.appjs.restyle.ui.screens.HomeTab
 import com.appjs.restyle.ui.screens.LoginScreen
 import com.appjs.restyle.ui.screens.OtpScreen
+import com.appjs.restyle.ui.screens.ProfileScreen
 import com.appjs.restyle.ui.screens.ResultScreen
 import com.appjs.restyle.ui.screens.SplashScreen
 import com.appjs.restyle.ui.screens.TopUpScreen
@@ -95,6 +96,7 @@ private object Routes {
     const val Login = "login"
     const val Otp = "otp"
     const val Home = "home"
+    const val Profile = "profile"
     const val Upload = "upload"
     const val Result = "result"
     const val Subscribe = "subscribe?for={for}&plan={plan}"
@@ -203,17 +205,29 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
                 tab = homeTab,
                 onTabChange = { homeTab = it },
                 onPickTemplate = {
+                    vm.clearPhotos()
                     vm.selectTemplate(it.id)
                     // The upload screen shows the balance and offers coins if it's short, so a style
                     // never opens straight onto the paywall (e.g. before the balance has loaded).
                     nav.navigate(Routes.Upload)
                 },
                 onGetCredits = { getCoins() },
-                onTopUp = { nav.navigate(Routes.topUp()) },
-                onSubscribe = { nav.navigate(Routes.subscribe()) },
+                onOpenProfile = { nav.navigate(Routes.Profile) },
                 onOpenCreation = {
                     vm.openCreation(it)
                     nav.navigate(Routes.Result)
+                },
+            )
+        }
+        composable(Routes.Profile) {
+            ProfileScreen(
+                vm,
+                onBack = { nav.popBackStack() },
+                onTopUp = { nav.navigate(Routes.topUp()) },
+                onSubscribe = { nav.navigate(Routes.subscribe()) },
+                onCreations = {
+                    homeTab = HomeTab.Creations
+                    nav.popBackStack()
                 },
                 onLogout = {
                     nav.navigate(Routes.Login) { popUpTo(0) { inclusive = true } }
