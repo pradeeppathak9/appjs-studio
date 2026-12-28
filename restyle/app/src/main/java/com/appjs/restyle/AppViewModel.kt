@@ -143,6 +143,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val topUpOffer: TopUpOffer? get() = config?.topUp?.takeIf { upiDirect }
     /** A paid plan that will renew: nothing to buy, cancel from the profile. */
     val hasRenewingPlan get() = subscriptionProvider in PAID && !cancelAtPeriodEnd
+    /** On a paid Razorpay trial (UPI Autopay) and can jump straight to the full plan today. */
+    val canUpgradeFromTrial: Boolean
+        get() = upiDirect && onTrial && !cancelAtPeriodEnd && plans.isNotEmpty()
     /**
      * Razorpay's payment details (method, email, mobile) are asked for on the Subscribe screen. An
      * [upiDirect] build has no method to choose, so it shows only the email / mobile, above the button.

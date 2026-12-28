@@ -329,6 +329,32 @@ async def test_skip_trial_starts_full_plan_immediately(app, state, admin, autore
     assert user["subscription"]["trial"] is False
 
 
+async def test_upgrade_from_active_paid_trial_revokes_trial_and_starts_full_plan(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev, **TRIAL)
+    await trial_started(c, autorev)
+    revoke_route = autorev.post("/razorpay/revoke/rzsub_1").mock(
+        return_value=httpx.Response(200, json={"subscription_id": "rzsub_1", "state": "CANCELLED"})
+    )
+    setup_route(autorev, "rzsub_upgrade")
+    r = await c.post(
+        "/v1/app/subscriptions",
+        json={"plan_id": c.plan["id"], "email": "a@b.co", "skip_trial": True},
+    )
+    assert r.status_code == 201 and (r.json()["amount_minor"], r.json()["trial_days"]) == (19900, None)
+    autorev.get("/razorpay/subscription/rzsub_upgrade").mock(
+        return_value=httpx.Response(
+            200,
+            json={"subscription_id": "rzsub_upgrade", "state": "ACTIVE", "subscription_validity_end_date": paid_until()},
+        )
+    )
+    polled = await c.get(f"/v1/app/subscriptions/orders/{r.json()['id']}")
+    assert polled.status_code == 200 and polled.json()["status"] == "active"
+    assert revoke_route.called
+    user = await me(c)
+    assert user["credits"] == 5 + c.plan["credits_per_month"]
+    assert user["subscription"]["trial"] is False
+
+
 async def test_webhooks_are_verified_and_applied_once(app, state, admin, autorev):
     c = await paying_app(app, state, admin, autorev)
     await checkout(c, autorev)

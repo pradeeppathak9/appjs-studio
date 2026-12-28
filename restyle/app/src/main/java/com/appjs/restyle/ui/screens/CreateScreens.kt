@@ -347,7 +347,11 @@ fun UploadScreen(
                             )
                         } else {
                             PrimaryButton(
-                                text = if (vm.hasPlan && vm.topUpOffer != null) "Top up coins" else "Subscribe to create",
+                                text = when {
+                                    vm.canUpgradeFromTrial -> "Get more images"
+                                    vm.hasPlan && vm.topUpOffer != null -> "Top up coins"
+                                    else -> "Subscribe to create"
+                                },
                                 onClick = onGetCredits,
                             )
                             Text(

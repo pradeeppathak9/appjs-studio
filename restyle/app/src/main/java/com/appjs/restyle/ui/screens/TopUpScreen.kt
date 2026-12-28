@@ -1,5 +1,6 @@
 package com.appjs.restyle.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,6 +33,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -84,6 +86,7 @@ fun TopUpScreen(
     forTemplate: StyleTemplate?,
     onClose: () -> Unit,
     onBought: () -> Unit,
+    onUpgradePlan: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -156,6 +159,39 @@ fun TopUpScreen(
                         color = RColors.Muted,
                         modifier = Modifier.padding(top = 8.dp),
                     )
+                    if (vm.canUpgradeFromTrial && onUpgradePlan != null) {
+                        val plan = vm.plans.firstOrNull { it.badge != null } ?: vm.plans.firstOrNull()
+                        if (plan != null) {
+                            val perImage = forTemplate?.takeIf { !it.video }?.credits
+                                ?: Templates.all.filter { !it.video }.maxOfOrNull { it.credits } ?: 0
+                            val imgs = if (perImage > 0) plan.creditsPerMonth / perImage else 0
+                            val per = if (plan.period == "month") "mo" else plan.period
+                            val subtitle = if (imgs > 0) {
+                                "Get $imgs images today — ${plan.price}/$per"
+                            } else {
+                                "Get ${creditsLabel(plan.creditsPerMonth)} today — ${plan.price}/$per"
+                            }
+                            Surface(
+                                onClick = onUpgradePlan,
+                                shape = RoundedCornerShape(20.dp),
+                                color = RColors.BrandTint,
+                                border = BorderStroke(1.dp, RColors.Brand),
+                                modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
+                            ) {
+                                Row(
+                                    Modifier.padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text("Need more right away?", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = RColors.Ink)
+                                        Text(subtitle, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = RColors.Brand)
+                                    }
+                                    Icon(RIcons.ChevronRight, null, tint = RColors.Brand, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                        }
+                    }
                     if (offer == null) {
                         Text("Coins aren't on sale right now.", fontSize = 14.sp, color = RColors.Muted, modifier = Modifier.padding(top = 20.dp))
                     } else {

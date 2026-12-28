@@ -719,6 +719,7 @@ fun ProfileScreen(
 
         ProfileRow(RIcons.Image, "My creations", value = "${vm.creations.size}", onClick = onCreations)
         // For everyone, on a plan or not, whatever the balance
+        if (vm.canUpgradeFromTrial) ProfileRow(RIcons.Sparkles, "Start full plan today", onClick = onSubscribe)
         if (vm.topUpOffer != null) ProfileRow(RIcons.Coin, "Top up coins", onClick = onTopUp)
         if (vm.topUpOffer == null || !vm.hasRenewingPlan) {
             ProfileRow(
