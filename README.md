@@ -18,6 +18,7 @@ They share nothing at build time: each keeps its own toolchain, Dockerfiles, `do
 
 - [`AGENTS.md`](AGENTS.md) — cross-agent quickstart, codebase map, and non-negotiable rules
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — system topology diagram, component breakdown, and modification playbooks
+- [`docs/PAYMENT_FLOWS.md`](docs/PAYMENT_FLOWS.md) — end-to-end Razorpay UPI Autopay & top-up workflow + Cashfree multi-gateway architecture plan
 - [`docs/TESTING_AND_DEPLOY.md`](docs/TESTING_AND_DEPLOY.md) — local dev setup, test commands, and production deploy/release runbook
 - [`studio/docs/APPS_API.md`](studio/docs/APPS_API.md) — mobile client `/v1/app/*` contract
 - Per-service guides: [`infra/CLAUDE.md`](infra/CLAUDE.md), [`studio/CLAUDE.md`](studio/CLAUDE.md), [`restyle/CLAUDE.md`](restyle/CLAUDE.md), [`autorev/CLAUDE.md`](autorev/CLAUDE.md)

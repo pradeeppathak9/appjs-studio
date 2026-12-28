@@ -92,8 +92,8 @@ Kotlin + Jetpack Compose + Material 3 client (`com.appjs.restyle`).
   - **Subscription & top-up UX**: Cold-traffic Subscribe screen leads with one dominant trial CTA plus a secondary Day-1 full-plan link underneath (`skip_trial = true`). Paid-trial users who run out of coins see an early-upgrade flow (`canUpgradeFromTrial`). Coin top-ups (`TopUpScreen.kt`, presets + custom ₹100–₹5,000) are gated strictly to active, non-trial, non-cancelled subscribers who are short on coins (`canTopUp`, `canTopUpForTemplate`).
 
 ### 4. `autorev/` — Payments & Mandate Orchestrator
-- **Backend (`autorev/backend/app/`)**: FastAPI routers (`razorpay_router`, `phonepe_router`, `webhooks_router`, `apps`, `admin`, `auth`, `dashboard`), provider HTTP clients (`api_handler/`), per-cycle collection (`razorpay_billing.py`), and signed outbound webhook delivery (`webhooks.py`).
-- **Workers (`autorev/workers/`)**: Celery worker, beat scheduler, and Flower monitor (`docker-compose.worker.yaml`) handling recurring charge collection and status sync.
+- **Backend (`autorev/backend/app/`)**: FastAPI routers (`razorpay_router`, `phonepe_router`, `webhooks_router`, `apps`, `admin`, `auth`, `dashboard`), provider HTTP clients (`api_handler/`), per-cycle collection (`razorpay_billing.py`), and signed outbound webhook delivery (`webhooks.py`). See [`docs/PAYMENT_FLOWS.md`](PAYMENT_FLOWS.md) for the full Razorpay UPI Autopay sequence diagram and the planned Cashfree multi-gateway design.
+- **Workers (`autorev/workers/`)**: Celery worker, beat scheduler, and Flower monitor (`docker-compose.worker.yaml`) handling hourly recurring charge collection (`:20`), hourly charge reconciliation (`:40`), and 15-minute unpaid checkout expiry/failure sweeps (`*/15`: `FAILED` after 15m for all-failed attempts, `EXPIRED` after 1h for unattempted checkouts).
 - **Migrations**: No Alembic — schema comes from `Base.metadata.create_all()` plus numbered idempotent SQL files in `autorev/backend/migrations/` applied manually with `python migrations/apply.py migrations/NNN_name.sql`.
 - **Console (`autorev/frontend/`)**: React 19 + Mantine + TanStack Query.
 
