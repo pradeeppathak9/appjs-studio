@@ -128,6 +128,7 @@ fun TopUpScreen(
             .collect { if (it != null) scroll.scrollTo(it) }
     }
 
+    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier.fillMaxSize().background(RColors.Background).imePadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -303,6 +304,11 @@ fun TopUpScreen(
         )
     }
     QrSheet(vm)
+    val status = vm.payingStatus
+    if (vm.paying && vm.qr == null && status != null) {
+        PayingOverlay(status.first, status.second)
+    }
+    }
 }
 
 /** Editable top-up amount card with live coin conversion and min/max validation. */

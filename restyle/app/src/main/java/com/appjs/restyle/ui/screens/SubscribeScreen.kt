@@ -149,6 +149,7 @@ fun SubscribeScreen(
     }
 
     val trial = selected != null && vm.paymentsEnabled && vm.startsTrial(selected) && !upgradeFromTrial
+    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier.fillMaxSize().background(RColors.Background).imePadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -365,6 +366,11 @@ fun SubscribeScreen(
         )
     }
     QrSheet(vm)
+    val status = vm.payingStatus
+    if (vm.paying && vm.qr == null && status != null) {
+        PayingOverlay(status.first, status.second)
+    }
+    }
 }
 
 @Composable

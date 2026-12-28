@@ -192,6 +192,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var paying by mutableStateOf(false)
         private set
+    /** Title + subtitle for the on-screen payment progress bar while [paying] is true. */
+    var payingStatus by mutableStateOf<Pair<String, String>?>(null)
+        private set
     var cancelling by mutableStateOf(false)
         private set
     var cancelError by mutableStateOf<String?>(null)
@@ -761,6 +764,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     payWithRazorpay(activity, p, onDone, playToken = null, upiApp = upiApp, qrTerms = qrTerms, skipTrial = skipTrial)
                 } finally {
                     paying = false
+                    payingStatus = null
                 }
             }
             return
@@ -822,7 +826,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         if (!payerDetailsReady()) return
         if (needPhone) store.payerPhone = payerPhone
-        if (upiApp != null) notice = "Opening ${upiApp.label}…"
+        payingStatus = (if (upiApp != null) "Opening ${upiApp.label}…" else "Starting payment…") to "Setting up UPI Autopay securely"
         try {
             val order = api.checkout(
                 p.id,
@@ -835,19 +839,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             meta.checkoutStarted(order)
             var outcome = CheckoutOutcome.NotStarted
             if (upiApp != null) {
-                notice = "Opening ${upiApp.label}. Approve the autopay there, then come back here."
+                payingStatus = "Opening ${upiApp.label}…" to "Approve the autopay there, then return here"
                 outcome = RazorpayCheckout.openUpiApp(activity, rzp, upiApp)
-                notice = null
             }
             // Even a closed or failed Checkout is checked: the mandate may have gone through anyway.
             val latest = if (qrTerms != null) {
+                payingStatus = null
                 outcome = CheckoutOutcome.Unknown
                 val code = QrPayment(Plan.formatPrice(rzp.amount, rzp.currency), qrTerms, autopay = true)
                 payByQr(activity, rzp, code, { it.status == "pending" }) { api.order(order.id) }
             } else {
                 if (outcome == CheckoutOutcome.NotStarted) {
+                    payingStatus = null
                     outcome = RazorpayCheckout.open(activity, rzp, "Rangpix · ${p.title} plan")
                 }
+                payingStatus = "Confirming payment…" to "Checking with your bank"
                 pollWhile(waitFor(outcome), { it.status == "pending" }) { api.order(order.id) }
             }
             meta.settled(latest)
@@ -926,25 +932,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (needPhone) store.payerPhone = payerPhone
         viewModelScope.launch {
             paying = true
-            if (upiApp != null) notice = "Opening ${upiApp.label}…"
+            payingStatus = (if (upiApp != null) "Opening ${upiApp.label}…" else "Starting payment…") to "Connecting to UPI securely"
             try {
                 val topUp = api.buyCredits(credits, payerPhone.takeIf { needPhone })
                 val rzp = topUp.razorpay ?: throw IllegalStateException("no Razorpay details on top-up ${topUp.id}")
                 var outcome = CheckoutOutcome.NotStarted
                 if (upiApp != null) {
-                    notice = "Opening ${upiApp.label}. Pay there, then come back here."
+                    payingStatus = "Opening ${upiApp.label}…" to "Complete payment there, then return here"
                     outcome = RazorpayCheckout.openUpiApp(activity, rzp, upiApp)
-                    notice = null
                 }
                 // Even a closed or failed Checkout is checked: the payment may have gone through anyway.
                 val latest = if (qrTerms != null) {
+                    payingStatus = null
                     outcome = CheckoutOutcome.Unknown
                     val code = QrPayment(Plan.formatPrice(rzp.amount, rzp.currency), qrTerms, autopay = false)
                     payByQr(activity, rzp, code, { it.status == "pending" }) { api.topUp(topUp.id) }
                 } else {
                     if (outcome == CheckoutOutcome.NotStarted) {
+                        payingStatus = null
                         outcome = RazorpayCheckout.open(activity, rzp, "Rangpix · ${creditsLabel(credits)}")
                     }
+                    payingStatus = "Confirming payment…" to "Adding coins to your balance"
                     pollWhile(waitFor(outcome), { it.status == "pending" }) { api.topUp(topUp.id) }
                 }
                 when {
@@ -969,6 +977,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 error = if (e is IllegalStateException) "The payment couldn't be started. Try again." else messageFor(e)
             } finally {
                 paying = false
+                payingStatus = null
             }
         }
     }
