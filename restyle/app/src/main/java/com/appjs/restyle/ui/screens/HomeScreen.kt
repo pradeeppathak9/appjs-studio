@@ -56,6 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -142,34 +143,38 @@ private val BottomBarSpace = 128.dp
 
 @Composable
 private fun HomeTabs(tab: HomeTab, onTabChange: (HomeTab) -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier
-            .background(RColors.Raised, RoundedCornerShape(50))
-            .border(1.dp, RColors.Border, RoundedCornerShape(50))
-            .padding(6.dp)
-            .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = RColors.Raised,
+        border = BorderStroke(1.dp, RColors.Border),
+        shadowElevation = 12.dp,
+        modifier = modifier,
     ) {
-        HomeTab.entries.forEach { t ->
-            val on = tab == t
-            val icon = when (t) {
-                HomeTab.Templates -> RIcons.Grid
-                HomeTab.Travel -> RIcons.Globe
-                HomeTab.Creations -> RIcons.Image
-            }
-            Row(
-                Modifier
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(if (on) RColors.Brand else Color.Transparent)
-                    .selectable(selected = on, role = Role.Tab, onClick = { onTabChange(t) })
-                    .semantics { contentDescription = t.label }
-                    .padding(horizontal = if (on) 18.dp else 15.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(icon, null, tint = if (on) RColors.OnBrand else RColors.Muted, modifier = Modifier.size(22.dp))
-                if (on) Text(t.label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = RColors.OnBrand)
+        Row(
+            Modifier.padding(6.dp).selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            HomeTab.entries.forEach { t ->
+                val on = tab == t
+                val icon = when (t) {
+                    HomeTab.Templates -> RIcons.Grid
+                    HomeTab.Travel -> RIcons.Globe
+                    HomeTab.Creations -> RIcons.Image
+                }
+                Row(
+                    Modifier
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (on) RColors.Brand else Color.Transparent)
+                        .selectable(selected = on, role = Role.Tab, onClick = { onTabChange(t) })
+                        .semantics { contentDescription = t.label }
+                        .padding(horizontal = if (on) 18.dp else 15.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(icon, null, tint = if (on) RColors.OnBrand else RColors.Muted, modifier = Modifier.size(22.dp))
+                    if (on) Text(t.label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = RColors.OnBrand)
+                }
             }
         }
     }
@@ -410,7 +415,7 @@ private fun TrendingCard(t: StyleTemplate, onClick: () -> Unit) {
     ) {
         Box {
             if (t.coverUrl == null) HillsArt(Modifier.fillMaxSize(), sunRadiusFraction = 0.075f)
-            StyleCover(t, Modifier.fillMaxSize(), moving = true)
+            StyleCover(t, Modifier.fillMaxSize(), moving = true, alignment = BiasAlignment(0f, -0.3f))
             CreditCost(t.credits, Modifier.align(Alignment.TopEnd).padding(16.dp))
             Row(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth().background(PhotoShade).padding(start = 18.dp, end = 18.dp, top = 72.dp, bottom = 18.dp),
@@ -442,7 +447,7 @@ private fun TemplateTile(t: StyleTemplate, aspect: Float, onClick: () -> Unit) {
     ) {
         Box {
             Icon(RIcons.ImageThin, null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.align(Alignment.Center).size(48.dp))
-            StyleCover(t, Modifier.fillMaxSize(), moving = true)
+            StyleCover(t, Modifier.fillMaxSize(), moving = true, alignment = BiasAlignment(0f, -0.3f))
             if (t.isNew) {
                 Pill("New", RColors.Red, RColors.OnBrand, Modifier.align(Alignment.TopStart).padding(12.dp), height = 24.dp)
             }
@@ -540,7 +545,7 @@ private fun TravelAnywhereCard(t: StyleTemplate, onClick: () -> Unit) {
     ) {
         Box {
             if (t.coverUrl == null) HillsArt(Modifier.fillMaxSize(), sunRadiusFraction = 0.075f)
-            StyleCover(t, Modifier.fillMaxSize(), moving = true)
+            StyleCover(t, Modifier.fillMaxSize(), moving = true, alignment = BiasAlignment(0f, -0.3f))
             Pill(
                 "Anywhere",
                 RColors.Brand,
@@ -894,7 +899,7 @@ private fun ProfileRow(
 }
 
 /** "2026-12-28T…" -> "28 Dec 2026", in India time like the web app. */
-private fun longDate(iso: String?): String = runCatching {
+internal fun longDate(iso: String?): String = runCatching {
     java.time.OffsetDateTime.parse(iso)
         .atZoneSameInstant(java.time.ZoneId.of("Asia/Kolkata"))
         .format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.forLanguageTag("en-IN")))

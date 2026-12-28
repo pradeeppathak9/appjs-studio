@@ -75,10 +75,6 @@ import com.appjs.restyle.ui.components.RoundButton
 import com.appjs.restyle.ui.components.StyleCover
 import com.appjs.restyle.ui.theme.RColors
 import com.appjs.restyle.ui.theme.RIcons
-import kotlinx.coroutines.delay
-
-/** The screen has slid into place by now (MainActivity's SLIDE_MS). */
-private const val SLIDE_IN_MS = 500L
 
 /**
  * Shown when the user taps a style they can't afford (or asks for credits).
@@ -141,19 +137,7 @@ fun SubscribeScreen(
         vm.clearError()
         vm.clearNotice()
     }
-    // The number is all that's left to fill in before paying: once the screen has slid up, offer the phone's own
-    // numbers, or the keyboard when it has none
     val keyboard = LocalSoftwareKeyboardController.current
-    var numberAsked by rememberSaveable { mutableStateOf(false) }
-    val askNumber = canBuy && selected != null && vm.upiDirect && vm.needPhone && vm.payerPhone.isEmpty()
-    LaunchedEffect(askNumber) {
-        if (askNumber && !numberAsked) {
-            delay(SLIDE_IN_MS)
-            numberAsked = true
-            payAfterNumber = false
-            suggestNumber()
-        }
-    }
 
     // The keyboard pushes the plan's details up with it, so the prices stay in view right above the pay bar
     val scroll = rememberScrollState()
@@ -224,9 +208,13 @@ fun SubscribeScreen(
                     }
                 }
             }
-            // Once text scrolls up there, the clock needs a plain background
+            // Once text scrolls up there, the clock needs a plain background; over the cover, shade it
             val coverGone = with(density) { scroll.value.toDp() } > 180.dp
-            if (coverGone) Box(Modifier.fillMaxWidth().background(RColors.Background).statusBarsPadding())
+            if (coverGone) {
+                Box(Modifier.fillMaxWidth().background(RColors.Background).statusBarsPadding())
+            } else {
+                StatusBarShade()
+            }
             // Stays put: the keyboard opens by itself and scrolls the rest up
             RoundButton(
                 RIcons.Close, "Close",
@@ -276,10 +264,12 @@ fun SubscribeScreen(
             }
             if (vm.planName != null && !upgradeFromTrial) {
                 Text(
-                    if (vm.paymentsEnabled && vm.hasRenewingPlan) {
-                        "You're on the ${vm.planName} plan. Manage it from your profile."
-                    } else {
-                        "You're on the ${vm.planName} plan."
+                    when {
+                        vm.cancelAtPeriodEnd ->
+                            "Your ${if (vm.onTrial) "trial" else "${vm.planName} plan"} ends on ${longDate(vm.periodEnd)}."
+                        vm.paymentsEnabled && vm.hasRenewingPlan ->
+                            "You're on the ${vm.planName} plan. Manage it from your profile."
+                        else -> "You're on the ${vm.planName} plan."
                     },
                     fontSize = 12.sp,
                     color = RColors.Muted,

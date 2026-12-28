@@ -106,7 +106,7 @@ fun LoginScreen(vm: AppViewModel, onSignedIn: () -> Unit, onOtpSent: () -> Unit)
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 SampleBeforeAfter(Modifier.fillMaxSize())
                 PhotoLabel("Photo", Modifier.align(Alignment.BottomStart))
-                PhotoLabel("Anime Film", Modifier.align(Alignment.BottomEnd))
+                PhotoLabel("Paris Golden Hour", Modifier.align(Alignment.BottomEnd))
             }
         }
         Column(
@@ -269,13 +269,11 @@ private fun PhoneField(
             Modifier
                 .fillMaxHeight()
                 .background(RColors.Surface, RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp))
-                .padding(start = 16.dp, end = 12.dp)
+                .padding(horizontal = 16.dp)
                 .semantics { contentDescription = "Country code, India $countryCode" },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(countryCode, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Icon(RIcons.ChevronDown, null, tint = RColors.Muted, modifier = Modifier.size(16.dp))
         }
         Box(Modifier.width(1.dp).fillMaxHeight().background(RColors.Border))
         BasicTextField(

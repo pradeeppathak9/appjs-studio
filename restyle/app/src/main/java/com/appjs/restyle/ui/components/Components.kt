@@ -301,13 +301,13 @@ const val SPLIT_MIN = 0.08f
 /** Keeps faces in view when the box is wider than the picture. */
 private val SplitAlignment = BiasAlignment(0f, -0.4f)
 
-/** The example photo that ships with the app and what the Anime Film style made of it. */
+/** The example photo that ships with the app and what Paris Golden Hour made of it. */
 @Composable
 fun SampleBeforeAfter(modifier: Modifier = Modifier) = SplitSlider(
     painterResource(R.drawable.sample_before),
     painterResource(R.drawable.sample_after),
     split = rememberSaveable { mutableFloatStateOf(0.5f) },
-    description = "A portrait photo and the same photo in Anime Film. Slide to compare",
+    description = "A portrait photo and the same photo in Paris Golden Hour. Slide to compare",
     modifier = modifier,
 )
 
@@ -341,11 +341,16 @@ fun HillsArt(modifier: Modifier = Modifier, sunRadiusFraction: Float = 0.12f) {
  * its GIF over the still, for a style that has one, unless the phone's animations are turned off.
  */
 @Composable
-fun StyleCover(t: StyleTemplate, modifier: Modifier = Modifier, moving: Boolean = false) {
+fun StyleCover(
+    t: StyleTemplate,
+    modifier: Modifier = Modifier,
+    moving: Boolean = false,
+    alignment: Alignment = Alignment.Center,
+) {
     val url = t.coverUrl ?: return
     var image by remember(url) { mutableStateOf(Covers.cached(url)) }
     LaunchedEffect(url) { if (image == null) image = Covers.load(url) }
-    image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier) }
+    image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, alignment = alignment, modifier = modifier) }
 
     val gifUrl = t.coverGifUrl?.takeIf { moving && ValueAnimator.areAnimatorsEnabled() } ?: return
     var gif by remember(gifUrl) { mutableStateOf<String?>(null) }

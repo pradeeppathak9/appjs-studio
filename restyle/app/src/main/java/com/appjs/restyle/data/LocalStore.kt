@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
@@ -153,6 +154,71 @@ class LocalStore(private val context: Context) {
         creation.copy(gifPath = path)
     }
 
+    /** Saves a creation synced from Studio (no local original photo). Returns null if already stored or unreadable. */
+    suspend fun addSyncedCreation(
+        bytes: ByteArray,
+        mimeType: String,
+        jobId: String,
+        templateId: String,
+        createdAt: Long,
+        userId: String?,
+    ): Creation? = withContext(Dispatchers.IO) {
+        val existing = readCreations()
+        if (existing.any { it.jobId == jobId && (it.userId ?: userId) == userId }) return@withContext null
+        val id = UUID.randomUUID().toString()
+        val isVideo = mimeType.startsWith("video/")
+        val isGif = mimeType == "image/gif"
+        var videoPath: String? = null
+        var gifPath: String? = null
+        val resultFile = File(dir, "${id}_result.jpg")
+        val still: Bitmap = when {
+            isVideo -> {
+                val vf = File(dir, "${id}_video.mp4").apply { writeBytes(bytes) }
+                videoPath = vf.absolutePath
+                val reader = MediaMetadataRetriever()
+                val frame = try {
+                    reader.setDataSource(vf.path)
+                    reader.getFrameAtTime(0)
+                } catch (_: RuntimeException) {
+                    null
+                } finally {
+                    reader.release()
+                }
+                if (frame == null) {
+                    vf.delete()
+                    return@withContext null
+                }
+                frame
+            }
+            isGif -> {
+                val gf = File(dir, "$id.gif").apply { writeBytes(bytes) }
+                gifPath = gf.absolutePath
+                val decoded = BitmapFactory.decodeFile(gf.path)
+                if (decoded == null) {
+                    gf.delete()
+                    return@withContext null
+                }
+                decoded
+            }
+            else -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@withContext null
+        }
+        resultFile.outputStream().use { still.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+        val c = Creation(
+            id = id,
+            templateId = templateId,
+            ratio = OutputRatio.Portrait,
+            originalPath = "",
+            resultPath = resultFile.absolutePath,
+            createdAt = createdAt,
+            jobId = jobId,
+            userId = userId,
+            videoPath = videoPath,
+            gifPath = gifPath,
+        )
+        saveCreations((listOf(c) + existing).sortedByDescending { it.createdAt })
+        c
+    }
+
     /** Moves a temporary file in with the creations; returns its new path. */
     private fun move(from: File, name: String): String {
         val to = File(dir, name)
@@ -161,12 +227,18 @@ class LocalStore(private val context: Context) {
         return to.absolutePath
     }
 
-    suspend fun loadBitmap(path: String): Bitmap? = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(path) }
+    suspend fun loadBitmap(path: String): Bitmap? = withContext(Dispatchers.IO) {
+        path.takeIf { it.isNotBlank() }?.let(BitmapFactory::decodeFile)
+    }
 
     /** Removes [userId]'s saved creations and their files (after the account is deleted). */
     suspend fun clearCreations(userId: String) = withContext(Dispatchers.IO) {
         val (gone, kept) = readCreations().partition { (it.userId ?: userId) == userId }
-        gone.forEach { c -> listOfNotNull(c.originalPath, c.resultPath, c.videoPath, c.gifPath).forEach { File(it).delete() } }
+        gone.forEach { c ->
+            listOfNotNull(c.originalPath, c.resultPath, c.videoPath, c.gifPath)
+                .filter { it.isNotBlank() }
+                .forEach { File(it).delete() }
+        }
         saveCreations(kept)
     }
 

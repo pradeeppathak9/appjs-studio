@@ -219,6 +219,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The signed-in account's creations (kept on this phone, per account). */
     val creations = mutableStateListOf<Creation>().apply { addAll(store.loadCreations(user?.id)) }
+    private var syncingCreations = false
 
     // --- New-creation draft --------------------------------------------
     var templateId by mutableStateOf("")
@@ -277,6 +278,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (!paying) reportOrder()
             runCatching { api.me() }.onSuccess(::apply).onFailure(::handleBackground)
             loadTemplates()
+            syncCreations()
+        }
+    }
+
+    /** Pull recent succeeded generations from Studio so reinstalling doesn't wipe My Creations. */
+    private fun syncCreations() {
+        val uid = user?.id ?: return
+        if (syncingCreations) return
+        syncingCreations = true
+        viewModelScope.launch {
+            try {
+                val remote = runCatching { api.generations(30) }.getOrNull() ?: return@launch
+                val localIds = creations.mapNotNull { it.jobId }.toSet()
+                val missing = remote.filter { it.jobId !in localIds }.take(20)
+                if (missing.isEmpty()) return@launch
+                val added = mutableListOf<Creation>()
+                for (r in missing) {
+                    if (user?.id != uid) return@launch
+                    val bytes = runCatching { api.downloadAsset(r.assetUrl) }.getOrNull() ?: continue
+                    store.addSyncedCreation(bytes, r.mimeType, r.jobId, r.templateSlug, r.createdAtMs, uid)?.let(added::add)
+                }
+                if (added.isNotEmpty() && user?.id == uid) {
+                    val merged = (creations + added).distinctBy { it.jobId ?: it.id }.sortedByDescending { it.createdAt }
+                    creations.clear()
+                    creations.addAll(merged)
+                }
+            } finally {
+                syncingCreations = false
+            }
         }
     }
 

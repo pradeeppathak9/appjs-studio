@@ -34,7 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
-private const val MIN_MS = 1_400L // long enough to read the line under the name
+private const val MIN_MS = 750L // snappier launch once cached templates are ready
 private const val MAX_WAIT_MS = 1_300L
 
 /**

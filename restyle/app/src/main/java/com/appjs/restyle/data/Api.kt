@@ -245,6 +245,38 @@ class ApiClient(
     /** The picture [jobId] made, as a GIF (APPS_API.md, "GIFs"), in a temporary file. The first request draws it, which takes a few seconds. */
     suspend fun gif(jobId: String): File = download("/v1/app/generations/$jobId/gif", ".gif")
 
+    /** Recent succeeded generations for this user (newest first), for restoring My Creations after reinstall. */
+    suspend fun generations(limit: Int = 30): List<RemoteCreation> {
+        val arr = JSONArray(get("/v1/app/generations?limit=$limit"))
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.getJSONObject(i)
+            if (o.optString("status") != "succeeded") return@mapNotNull null
+            val assets = o.optJSONArray("assets") ?: return@mapNotNull null
+            if (assets.length() == 0) return@mapNotNull null
+            val asset = assets.getJSONObject(0)
+            val url = asset.str("url") ?: return@mapNotNull null
+            val slug = o.optJSONObject("template")?.str("slug") ?: return@mapNotNull null
+            val createdMs = o.str("created_at")?.let { iso ->
+                runCatching { java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrNull()
+            } ?: System.currentTimeMillis()
+            RemoteCreation(
+                jobId = o.getString("id"),
+                templateSlug = slug,
+                assetUrl = url,
+                mimeType = asset.str("mime_type").orEmpty(),
+                createdAtMs = createdMs,
+            )
+        }
+    }
+
+    /** Downloads a generation asset's raw bytes (image, GIF or video). */
+    suspend fun downloadAsset(path: String): ByteArray = withContext(Dispatchers.IO) {
+        http.newCall(request(path).header("Accept", "*/*").get().build()).execute().use { res ->
+            if (!res.isSuccessful) throw ApiException.from(res.code, res.body?.string().orEmpty())
+            res.body!!.bytes()
+        }
+    }
+
     /** Saves [path] to a temporary file, for the caller to move or delete. */
     private suspend fun download(path: String, suffix: String): File = withContext(Dispatchers.IO) {
         http.newCall(request(path).header("Accept", "*/*").get().build()).execute().use { res ->
@@ -375,6 +407,15 @@ data class RazorpayOrder(
         )
     }
 }
+
+/** A succeeded generation returned by `GET /v1/app/generations`. */
+data class RemoteCreation(
+    val jobId: String,
+    val templateSlug: String,
+    val assetUrl: String,
+    val mimeType: String,
+    val createdAtMs: Long,
+)
 
 /** A one-time purchase of coins. `status`: `pending`, `paid`, `failed` or `cancelled`. */
 data class TopUp(val id: String, val status: String, val credits: Int, val error: String?, val razorpay: RazorpayOrder?) {

@@ -46,7 +46,6 @@ import com.appjs.restyle.ui.screens.UploadScreen
 import com.appjs.restyle.ui.theme.RestyleTheme
 import com.razorpay.PaymentData
 import com.razorpay.PaymentResultWithDataListener
-import kotlinx.coroutines.delay
 
 /** Razorpay Checkout reports to this Activity; the results go to [RazorpayCheckout]. */
 class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
@@ -86,8 +85,6 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
         RazorpayCheckout.deliver(RazorpayCheckout.errorOutcome(code))
 }
 
-/** How long Home is seen before the plans come up over it. */
-private const val OFFER_DELAY_MS = 100L
 /** Between screens: the fade, short so Home is there as the plans come up, and the Subscribe screen's slide. */
 private const val FADE_MS = 300
 private const val SLIDE_MS = 450
@@ -153,19 +150,11 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
         }
     }
 
-    // After sign-in, while there's no subscription: offer the paid trial or the plans (over Home). A UPI build
-    // slides up the Subscribe screen, which takes the payment itself, once Home has been seen for a moment.
+    // On Play builds, offer the paid trial sheet after sign-in when out of coins; on UPI direct builds,
+    // let cold users browse styles and pick a photo first before seeing the paywall.
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
-    val offerPlans = route == Routes.Home && vm.showSubscriptionPrompt && !splash
-    if (vm.upiDirect) {
-        LaunchedEffect(offerPlans) {
-            if (offerPlans) {
-                delay(OFFER_DELAY_MS)
-                vm.dismissSubscriptionPrompt()
-                nav.navigate(Routes.subscribe())
-            }
-        }
-    } else if (offerPlans) {
+    val offerPlans = !vm.upiDirect && route == Routes.Home && vm.showSubscriptionPrompt && !splash
+    if (offerPlans) {
         SubscriptionPrompt(vm, onSubscribe = { p ->
             vm.dismissSubscriptionPrompt()
             nav.navigate(Routes.subscribe(planSlug = p.slug))

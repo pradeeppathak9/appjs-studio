@@ -663,7 +663,13 @@ private fun OptionChoicesSheet(
 /** Keeps the white clock and status icons readable over a picture at the top of the screen. */
 @Composable
 internal fun StatusBarShade() {
-    Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(RColors.Scrim, Color.Transparent))).statusBarsPadding().height(24.dp))
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color(0xB3000000), Color.Transparent)))
+            .statusBarsPadding()
+            .height(40.dp),
+    )
 }
 
 private fun Modifier.dashedBorder() = drawBehind {
@@ -860,12 +866,32 @@ fun ResultScreen(
                 Text("Same photo, new style", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp))
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(others, key = { it.id }) { o ->
-                        Surface(
-                            onClick = { onTryStyle(o.id) },
-                            shape = RoundedCornerShape(20.dp),
-                            color = o.color,
-                            modifier = Modifier.size(76.dp).semantics { contentDescription = "Try ${o.name}" },
-                        ) { StyleCover(o, Modifier.fillMaxSize()) }
+                        Column(
+                            Modifier
+                                .width(80.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable(role = Role.Button) { onTryStyle(o.id) }
+                                .semantics(mergeDescendants = true) { contentDescription = "Try ${o.name}" },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(76.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(o.color),
+                            ) { StyleCover(o, Modifier.fillMaxSize()) }
+                            Text(
+                                o.name,
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = RColors.Muted,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
