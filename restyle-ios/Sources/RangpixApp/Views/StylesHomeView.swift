@@ -3,13 +3,22 @@ import RangpixCore
 
 struct StylesHomeView: View {
     @Environment(AppStore.self) private var store
+    @State private var selectedCategory = "All"
+    @State private var shuffleSeed = UInt64.random(in: .min ... .max)
+
+    private let gridColumns = [
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12),
+    ]
 
     var body: some View {
+        let tiles = store.catalog.mainScrollStyles(category: selectedCategory, seed: shuffleSeed)
+
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 18) {
                 TopBarHeader(title: "Rangpix")
 
-                if !store.catalog.trending.isEmpty {
+                if selectedCategory == "All", !store.catalog.trending.isEmpty {
                     TabView {
                         ForEach(store.catalog.trending) { template in
                             TrendingHeroCard(template: template, api: store.api) {
@@ -22,26 +31,41 @@ struct StylesHomeView: View {
                     .frame(height: 340)
                 }
 
-                ForEach(store.catalog.categories) { section in
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(section.name)
-                            .font(RFont.body(18, weight: .bold))
-                            .foregroundStyle(RColors.ink)
-                            .padding(.horizontal, 16)
-
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            LazyHStack(spacing: 12) {
-                                ForEach(section.templates) { template in
-                                    TemplateTileCard(template: template, api: store.api) {
-                                        store.openTemplateFromHome(template)
-                                    }
-                                    .frame(width: 158)
+                if store.catalog.categoryNames.count > 1 {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(store.catalog.categoryNames, id: \.self) { label in
+                                let isSelected = selectedCategory == label
+                                Button {
+                                    selectedCategory = label
+                                } label: {
+                                    Text(label)
+                                        .font(RFont.body(14, weight: .semibold))
+                                        .foregroundStyle(isSelected ? RColors.onBrand : RColors.ink)
+                                        .padding(.horizontal, 18)
+                                        .frame(height: 40)
+                                        .background(isSelected ? RColors.ink : Color.clear)
+                                        .clipShape(Capsule())
+                                        .overlay(
+                                            Capsule()
+                                                .stroke(isSelected ? RColors.ink : RColors.border, lineWidth: 1)
+                                        )
                                 }
+                                .buttonStyle(.plain)
                             }
-                            .padding(.horizontal, 16)
+                        }
+                        .padding(.horizontal, 16)
+                    }
+                }
+
+                LazyVGrid(columns: gridColumns, spacing: 12) {
+                    ForEach(tiles) { template in
+                        TemplateTileCard(template: template, api: store.api) {
+                            store.openTemplateFromHome(template)
                         }
                     }
                 }
+                .padding(.horizontal, 16)
             }
             .padding(.bottom, 28)
         }
