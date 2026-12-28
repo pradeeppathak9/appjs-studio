@@ -36,7 +36,7 @@ def _razorpay_apps(db):
     )
 
 
-def _for_each_app(name: str, fn):
+def _for_each_app(name: str, fn, *, lock_ttl: int = LOCK_TTL_SECONDS):
     db = SessionLocal()
     try:
         apps = _razorpay_apps(db)
@@ -46,7 +46,7 @@ def _for_each_app(name: str, fn):
         logger.info(f"{name}: no Razorpay-enabled apps with credentials, skipping")
         return
 
-    with _single_flight(f"lock:{name}", LOCK_TTL_SECONDS) as acquired:
+    with _single_flight(f"lock:{name}", lock_ttl) as acquired:
         if not acquired:
             logger.info(f"{name}: another run holds the lock, skipping")
             return
@@ -71,4 +71,7 @@ def _collect_razorpay_due():
 def _reconcile_razorpay():
     _for_each_app("razorpay-reconcile", billing.reconcile)
     _for_each_app("razorpay-first-payments", billing.record_missing_first_payments)
-    _for_each_app("razorpay-expire-unpaid", billing.expire_unpaid)
+
+
+def _expire_razorpay_unpaid():
+    _for_each_app("razorpay-expire-unpaid", billing.expire_unpaid, lock_ttl=10 * 60)

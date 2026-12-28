@@ -1,4 +1,5 @@
-"""Checkouts nobody paid are closed after a day, and a payment that comes late still counts."""
+"""Unpaid checkouts expire after 1 hour, failed/timed-out attempts move to FAILED after 15 minutes,
+and a late payment on an EXPIRED checkout still activates it."""
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -15,12 +16,12 @@ PAID = {"id": "pay_1", "order_id": "order_s", "status": "captured", "amount": 49
         "created_at": 1_798_000_000}
 
 
-def add(db, sub_id="s", *, hours=25, **kw):
+def add(db, sub_id="s", *, hours=2, minutes=0, **kw):
     db.add(RazorpaySubscription(**{**dict(
         id=sub_id, app_id=APP_ID, phone_number="9876543210", name="J", email="j@example.com", amount=49900,
         frequency="MONTHLY", state="AUTHORIZATION_PENDING", razorpay_order_id=f"order_{sub_id}",
         razorpay_customer_id="cust_1", trail_days=7,
-        created_at=datetime.now(timezone.utc) - timedelta(hours=hours)), **kw}))
+        created_at=datetime.now(timezone.utc) - timedelta(hours=hours, minutes=minutes)), **kw}))
     db.commit()
 
 
@@ -40,19 +41,34 @@ def sweep(db):
 
 
 def test_only_old_unpaid_checkouts_expire(db, rzp):
-    add(db, "opened")
-    add(db, "failed")
-    add(db, "no_order", razorpay_order_id=None, state="INITIATED")
-    add(db, "today", hours=23)
+    add(db, "opened", hours=2)
+    add(db, "no_order", hours=2, razorpay_order_id=None, state="INITIATED")
+    add(db, "failed_old", hours=2)
+    add(db, "failed_recent", hours=0, minutes=20)
+    add(db, "fresh", hours=0, minutes=5)
+    add(db, "still_open", hours=0, minutes=30)
+    add(db, "fresh_no_order", hours=0, minutes=30, razorpay_order_id=None, state="INITIATED")
     add(db, "active", state="ACTIVE", razorpay_token_id="t")
     add(db, "cancelled", state="CANCELLED")
     order(rzp, "opened", "created")
-    order(rzp, "failed", "attempted", {"id": "p", "status": "failed", "token_id": "token_x"})
-    # any other lookup fails the test: FakeRazorpay refuses calls it has no route for
-    assert sweep(db) == {"expired": 3, "activated": 0, "waiting": 0}
-    assert [state(db, s) for s in ("opened", "failed", "no_order")] == ["EXPIRED"] * 3
-    assert [state(db, s) for s in ("today", "active", "cancelled")] == ["AUTHORIZATION_PENDING", "ACTIVE", "CANCELLED"]
-    assert sweep(db) == {"expired": 0, "activated": 0, "waiting": 0}
+    order(rzp, "still_open", "created")
+    order(rzp, "failed_old", "attempted", {"id": "p1", "status": "failed", "token_id": "token_x"})
+    order(rzp, "failed_recent", "attempted", {"id": "p2", "status": "failed"})
+    # any other lookup (e.g. fresh, active, cancelled) fails: FakeRazorpay refuses unrouted calls
+    assert sweep(db) == {"expired": 2, "failed": 2, "activated": 0, "waiting": 2}
+    assert [state(db, s) for s in ("opened", "no_order")] == ["EXPIRED", "EXPIRED"]
+    assert [state(db, s) for s in ("failed_old", "failed_recent")] == ["FAILED", "FAILED"]
+    assert [state(db, s) for s in ("fresh", "still_open", "fresh_no_order", "active", "cancelled")] == [
+        "AUTHORIZATION_PENDING", "AUTHORIZATION_PENDING", "INITIATED", "ACTIVE", "CANCELLED",
+    ]
+    assert sweep(db) == {"expired": 0, "failed": 0, "activated": 0, "waiting": 2}
+
+
+def test_attempted_order_with_in_flight_payment_waits(db, rzp):
+    add(db, "mixed", hours=0, minutes=20)
+    order(rzp, "mixed", "attempted", {"id": "p1", "status": "failed"}, {"id": "p2", "status": "authorized"})
+    assert sweep(db) == {"expired": 0, "failed": 0, "activated": 0, "waiting": 1}
+    assert state(db, "mixed") == "AUTHORIZATION_PENDING"
 
 
 def test_a_paid_one_is_activated_and_unclear_ones_wait(db, rzp):
@@ -62,7 +78,7 @@ def test_a_paid_one_is_activated_and_unclear_ones_wait(db, rzp):
     order(rzp, "s", "paid", PAID)
     order(rzp, "held", "attempted", {"id": "p", "status": "authorized"})
     rzp.routes["GET /orders/order_down"] = RazorpayException("timeout")
-    assert sweep(db) == {"expired": 0, "activated": 1, "waiting": 1}
+    assert sweep(db) == {"expired": 0, "failed": 0, "activated": 1, "waiting": 1}
     sub = db.get(RazorpaySubscription, "s")
     assert (state(db), sub.razorpay_token_id, sub.first_payment_amount) == ("ACTIVE", "token_1", 4900)
     assert state(db, "held") == state(db, "down") == "AUTHORIZATION_PENDING"

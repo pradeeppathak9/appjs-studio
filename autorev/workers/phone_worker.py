@@ -84,6 +84,12 @@ def razorpay_reconcile_task():
     _reconcile_razorpay()
 
 
+@celery_app.task(name="razorpay-expire-unpaid")
+def razorpay_expire_unpaid_task():
+    from razorpay_worker_helper import _expire_razorpay_unpaid
+    _expire_razorpay_unpaid()
+
+
 # Delivery runs as its own task rather than inline in whatever observed the
 # transition: customer endpoints hang, and that must not land in a request an
 # integration is waiting on or stall a poll batch. acks_late keeps a delivery
@@ -133,6 +139,12 @@ celery_app.conf.beat_schedule = {
     "razorpay-reconcile-beat": {
         "task": "razorpay-reconcile",
         "schedule": crontab(minute=40),
+    },
+    # Every 15 minutes: mark timed-out/failed Razorpay checkout attempts FAILED
+    # after 15m and expire unattempted unpaid checkouts after 1h.
+    "razorpay-expire-unpaid-beat": {
+        "task": "razorpay-expire-unpaid",
+        "schedule": crontab(minute="*/15"),
     },
 
     # Every 6 hours (staggered)

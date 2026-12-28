@@ -133,7 +133,7 @@ export function RazorpaySubscriptionsPage() {
       <Box mb="md">
         <StatePills states={RAZORPAY_SUBSCRIPTION_STATES} value={state} onChange={setState} />
         <Text size="xs" c="dimmed" mt={6}>
-          Checkouts not paid within 24 hours are listed only under Expired.
+          Unpaid checkouts expire after 1 hour (listed only under Expired); failed attempts move to Failed after 15 minutes.
         </Text>
       </Box>
       <Group mb="md">
