@@ -723,10 +723,10 @@ fun ProfileScreen(
         BalanceCard(vm, Modifier.padding(top = 20.dp, bottom = 12.dp))
 
         ProfileRow(RIcons.Image, "My creations", value = "${vm.creations.size}", onClick = onCreations)
-        // For everyone, on a plan or not, whatever the balance
+        // Top-ups are offered only to active subscribers who have run out of coins
         if (vm.canUpgradeFromTrial) ProfileRow(RIcons.Sparkles, "Start full plan today", onClick = onSubscribe)
-        if (vm.topUpOffer != null) ProfileRow(RIcons.Coin, "Top up coins", onClick = onTopUp)
-        if (vm.topUpOffer == null || !vm.hasRenewingPlan) {
+        if (vm.canTopUp) ProfileRow(RIcons.Coin, "Top up coins", onClick = onTopUp)
+        if (!vm.hasRenewingPlan) {
             ProfileRow(
                 RIcons.Refresh,
                 when {

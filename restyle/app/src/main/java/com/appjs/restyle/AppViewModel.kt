@@ -146,6 +146,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** On a paid Razorpay trial (UPI Autopay) and can jump straight to the full plan today. */
     val canUpgradeFromTrial: Boolean
         get() = upiDirect && onTrial && !cancelAtPeriodEnd && plans.isNotEmpty()
+    /** Cheapest style's coin cost (or 1 before the catalog loads). */
+    val minStyleCredits: Int get() = Templates.all.minOfOrNull { it.credits }?.coerceAtLeast(1) ?: 1
+    /** Active full subscription (non-trial, non-cancelled). */
+    val hasActiveSubscription: Boolean
+        get() = hasPlan && !onTrial && !cancelAtPeriodEnd && subscriptionProvider != "trial"
+    /** Top-ups are offered only to active subscribers who have run out of coins. */
+    val canTopUp: Boolean
+        get() = topUpOffer != null && hasActiveSubscription && credits < minStyleCredits
+    /** Active subscriber short of coins for the open style on UploadScreen. */
+    val canTopUpForTemplate: Boolean
+        get() = topUpOffer != null && hasActiveSubscription && !canAfford
     /**
      * Razorpay's payment details (method, email, mobile) are asked for on the Subscribe screen. An
      * [upiDirect] build has no method to choose, so it shows only the email / mobile, above the button.

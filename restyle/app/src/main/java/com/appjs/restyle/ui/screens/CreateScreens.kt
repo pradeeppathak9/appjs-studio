@@ -349,7 +349,7 @@ fun UploadScreen(
                             PrimaryButton(
                                 text = when {
                                     vm.canUpgradeFromTrial -> "Get more images"
-                                    vm.hasPlan && vm.topUpOffer != null -> "Top up coins"
+                                    vm.canTopUpForTemplate -> "Top up coins"
                                     else -> "Subscribe to create"
                                 },
                                 onClick = onGetCredits,

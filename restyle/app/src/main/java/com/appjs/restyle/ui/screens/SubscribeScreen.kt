@@ -88,7 +88,6 @@ fun SubscribeScreen(
     planSlug: String? = null,
     onClose: () -> Unit,
     onSubscribed: () -> Unit,
-    onTopUp: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var selectedSlug by rememberSaveable { mutableStateOf(planSlug) }
@@ -318,20 +317,6 @@ fun SubscribeScreen(
                             textAlign = TextAlign.Center,
                         )
                     }
-                } else if (upgradeFromTrial && vm.topUpOffer != null && onTopUp != null) {
-                    Text(
-                        "Or buy a one-time coin top-up",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = RColors.Brand,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(enabled = !vm.paying, role = Role.Button, onClick = onTopUp)
-                            .padding(vertical = 6.dp),
-                    )
                 }
                 if (selected != null && vm.paymentsEnabled && trial && !vm.upiDirect) {
                     Text(

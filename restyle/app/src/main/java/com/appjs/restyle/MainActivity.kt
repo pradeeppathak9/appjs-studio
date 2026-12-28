@@ -115,15 +115,16 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
         launchSingleTop = true
     }
 
-    /** Short of coins: trial users see the full-plan upgrade first; full-plan users see top-ups; everyone else sees plans. */
-    fun getCoins(forTemplateId: String? = null) =
-        nav.navigate(
-            if (vm.hasPlan && !vm.canUpgradeFromTrial && vm.topUpOffer != null) {
-                Routes.topUp(forTemplateId)
-            } else {
-                Routes.subscribe(forTemplateId)
-            },
-        )
+    /** Short of coins: active subscribers out of coins see Top-Up; active subscribers with coins see Profile; everyone else sees Subscribe. */
+    fun getCoins(forTemplateId: String? = null) {
+        val target = when {
+            forTemplateId != null && vm.canTopUpForTemplate -> Routes.topUp(forTemplateId)
+            forTemplateId == null && vm.canTopUp -> Routes.topUp()
+            vm.hasActiveSubscription -> Routes.Profile
+            else -> Routes.subscribe(forTemplateId)
+        }
+        nav.navigate(target)
+    }
 
     /** Coins or a plan were bought: on to the style that needed them, if there is enough now. */
     fun afterBuying(forTemplate: StyleTemplate?) {
@@ -245,11 +246,6 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
                 planSlug = entry.arguments?.getString("plan"),
                 onClose = { nav.popBackStack() },
                 onSubscribed = { afterBuying(forTemplate) },
-                onTopUp = {
-                    nav.navigate(Routes.topUp(forTemplate?.id)) {
-                        popUpTo(Routes.Subscribe) { inclusive = true }
-                    }
-                },
             )
         }
         composable(
@@ -262,11 +258,6 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
                 forTemplate,
                 onClose = { nav.popBackStack() },
                 onBought = { afterBuying(forTemplate) },
-                onUpgradePlan = {
-                    nav.navigate(Routes.subscribe(forTemplate?.id)) {
-                        popUpTo(Routes.TopUp) { inclusive = true }
-                    }
-                },
             )
         }
         composable(Routes.Upload) {
