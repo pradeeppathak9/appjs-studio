@@ -38,6 +38,7 @@ import com.appjs.restyle.ui.screens.HomeScreen
 import com.appjs.restyle.ui.screens.HomeTab
 import com.appjs.restyle.ui.screens.LoginScreen
 import com.appjs.restyle.ui.screens.OtpScreen
+import com.appjs.restyle.ui.screens.ProfileScreen
 import com.appjs.restyle.ui.screens.ResultScreen
 import com.appjs.restyle.ui.screens.SplashScreen
 import com.appjs.restyle.ui.screens.TopUpScreen
@@ -45,7 +46,6 @@ import com.appjs.restyle.ui.screens.UploadScreen
 import com.appjs.restyle.ui.theme.RestyleTheme
 import com.razorpay.PaymentData
 import com.razorpay.PaymentResultWithDataListener
-import kotlinx.coroutines.delay
 
 /** Razorpay Checkout reports to this Activity; the results go to [RazorpayCheckout]. */
 class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
@@ -85,8 +85,6 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
         RazorpayCheckout.deliver(RazorpayCheckout.errorOutcome(code))
 }
 
-/** How long Home is seen before the plans come up over it. */
-private const val OFFER_DELAY_MS = 100L
 /** Between screens: the fade, short so Home is there as the plans come up, and the Subscribe screen's slide. */
 private const val FADE_MS = 300
 private const val SLIDE_MS = 450
@@ -95,6 +93,7 @@ private object Routes {
     const val Login = "login"
     const val Otp = "otp"
     const val Home = "home"
+    const val Profile = "profile"
     const val Upload = "upload"
     const val Result = "result"
     const val Subscribe = "subscribe?for={for}&plan={plan}"
@@ -116,9 +115,16 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
         launchSingleTop = true
     }
 
-    /** Short of coins: a top-up for someone on a plan, the plans for everyone else (their profile has top-ups too). */
-    fun getCoins(forTemplateId: String? = null) =
-        nav.navigate(if (vm.hasPlan && vm.topUpOffer != null) Routes.topUp(forTemplateId) else Routes.subscribe(forTemplateId))
+    /** Short of coins: active subscribers out of coins see Top-Up; active subscribers with coins see Profile; everyone else sees Subscribe. */
+    fun getCoins(forTemplateId: String? = null) {
+        val target = when {
+            forTemplateId != null && vm.canTopUpForTemplate -> Routes.topUp(forTemplateId)
+            forTemplateId == null && vm.canTopUp -> Routes.topUp()
+            vm.hasActiveSubscription -> Routes.Profile
+            else -> Routes.subscribe(forTemplateId)
+        }
+        nav.navigate(target)
+    }
 
     /** Coins or a plan were bought: on to the style that needed them, if there is enough now. */
     fun afterBuying(forTemplate: StyleTemplate?) {
@@ -145,19 +151,11 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
         }
     }
 
-    // After sign-in, while there's no subscription: offer the paid trial or the plans (over Home). A UPI build
-    // slides up the Subscribe screen, which takes the payment itself, once Home has been seen for a moment.
+    // On Play builds, offer the paid trial sheet after sign-in when out of coins; on UPI direct builds,
+    // let cold users browse styles and pick a photo first before seeing the paywall.
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
-    val offerPlans = route == Routes.Home && vm.showSubscriptionPrompt && !splash
-    if (vm.upiDirect) {
-        LaunchedEffect(offerPlans) {
-            if (offerPlans) {
-                delay(OFFER_DELAY_MS)
-                vm.dismissSubscriptionPrompt()
-                nav.navigate(Routes.subscribe())
-            }
-        }
-    } else if (offerPlans) {
+    val offerPlans = !vm.upiDirect && route == Routes.Home && vm.showSubscriptionPrompt && !splash
+    if (offerPlans) {
         SubscriptionPrompt(vm, onSubscribe = { p ->
             vm.dismissSubscriptionPrompt()
             nav.navigate(Routes.subscribe(planSlug = p.slug))
@@ -203,17 +201,29 @@ fun RestyleApp(vm: AppViewModel = viewModel()) {
                 tab = homeTab,
                 onTabChange = { homeTab = it },
                 onPickTemplate = {
+                    vm.clearPhotos()
                     vm.selectTemplate(it.id)
                     // The upload screen shows the balance and offers coins if it's short, so a style
                     // never opens straight onto the paywall (e.g. before the balance has loaded).
                     nav.navigate(Routes.Upload)
                 },
                 onGetCredits = { getCoins() },
-                onTopUp = { nav.navigate(Routes.topUp()) },
-                onSubscribe = { nav.navigate(Routes.subscribe()) },
+                onOpenProfile = { nav.navigate(Routes.Profile) },
                 onOpenCreation = {
                     vm.openCreation(it)
                     nav.navigate(Routes.Result)
+                },
+            )
+        }
+        composable(Routes.Profile) {
+            ProfileScreen(
+                vm,
+                onBack = { nav.popBackStack() },
+                onTopUp = { nav.navigate(Routes.topUp()) },
+                onSubscribe = { nav.navigate(Routes.subscribe()) },
+                onCreations = {
+                    homeTab = HomeTab.Creations
+                    nav.popBackStack()
                 },
                 onLogout = {
                     nav.navigate(Routes.Login) { popUpTo(0) { inclusive = true } }

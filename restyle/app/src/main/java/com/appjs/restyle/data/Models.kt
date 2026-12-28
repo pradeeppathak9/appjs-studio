@@ -21,6 +21,10 @@ data class StyleTemplate(
     val isNew: Boolean = false,
     /** Tagged `trending` in Studio: one of the big cards at the top of Home. */
     val trending: Boolean = false,
+    /** Tagged `travel` in Studio (or category Travel): appears in the Travel tab (and stays in Styles). */
+    val travel: Boolean = false,
+    /** Tagged `travel-anywhere` in Studio: shown as the hero card at the top of the Travel tab. */
+    val travelAnywhere: Boolean = false,
     val subtitle: String = "",
     /** The style's cover picture (a path under the API base url), or null if it has none. */
     val coverUrl: String? = null,
@@ -87,7 +91,10 @@ class Media(val file: java.io.File, val isVideo: Boolean)
 object Templates {
     var all by mutableStateOf<List<StyleTemplate>>(emptyList())
 
-    val categories: List<String> get() = listOf("All") + all.map { it.category }.distinct()
+    /** Non-travel styles shown in the main Styles tab (themed tabs like Travel have their own home). */
+    val styles: List<StyleTemplate> get() = all.filter { !it.travel && !it.travelAnywhere }
+
+    val categories: List<String> get() = listOf("All") + styles.map { it.category }.distinct()
 
     fun byId(id: String?): StyleTemplate? = all.firstOrNull { it.id == id }
 
@@ -96,6 +103,12 @@ object Templates {
 
     /** The big cards at the top of Home: the styles tagged for it in Studio, else the first style. */
     val trending: List<StyleTemplate> get() = all.filter { it.trending }.take(MAX_TRENDING).ifEmpty { all.take(1) }
+
+    /** The generic "Travel Anywhere" hero template for the Travel tab, if present. */
+    val travelHero: StyleTemplate? get() = all.firstOrNull { it.travelAnywhere }
+
+    /** Curated destination templates for the Travel tab. */
+    val travelDestinations: List<StyleTemplate> get() = all.filter { it.travel && !it.travelAnywhere }
 
     private val PLACEHOLDER = StyleTemplate("", "Style", "", "All", Color(0xFF2F4B3A), 0)
 
@@ -131,6 +144,8 @@ object Templates {
     private const val SPLIT_TAG = "before-after-split"
     private const val NEW_TAG = "new"
     private const val TRENDING_TAG = "trending"
+    private const val TRAVEL_TAG = "travel"
+    private const val TRAVEL_ANYWHERE_TAG = "travel-anywhere"
     private const val MAX_TRENDING = 5
 
     private val palette = listOf(
@@ -143,15 +158,18 @@ object Templates {
         val description = o.str("description").orEmpty()
         val hint = hints[slug]
         val tags = o.optJSONArray("tags").strings()
+        val category = o.str("category")?.ifBlank { null } ?: hint?.category ?: "More"
         return StyleTemplate(
             id = slug,
             name = o.getString("title"),
             meta = hint?.meta ?: description.ifEmpty { "Style" },
-            category = o.str("category")?.ifBlank { null } ?: hint?.category ?: "More",
+            category = category,
             color = hint?.color ?: palette[abs(slug.hashCode()) % palette.size],
             credits = o.optInt("credit_cost", 1),
             isNew = NEW_TAG in tags || hint?.isNew ?: false,
             trending = TRENDING_TAG in tags,
+            travel = TRAVEL_TAG in tags || category.equals("Travel", ignoreCase = true),
+            travelAnywhere = TRAVEL_ANYWHERE_TAG in tags || slug == TRAVEL_ANYWHERE_TAG,
             subtitle = description,
             coverUrl = o.str("cover_url"),
             coverGifUrl = o.str("cover_gif_url"),
@@ -235,11 +253,95 @@ data class Plan(
 /** People see credits as coins: "1 coin", "500 coins". The API and the code call them credits. */
 fun creditsLabel(n: Int) = if (n == 1) "1 coin" else "${NumberFormat.getIntegerInstance(Locale.forLanguageTag("en-IN")).format(n)} coins"
 
-/** Coins someone can buy at once (from the server): [step], 2 × [step], … up to [max]. */
-data class TopUpOffer(val step: Int, val max: Int, val creditPriceMinor: Int, val currency: String) {
-    val amounts: List<Int> get() = (step..max step step).toList()
+/** Coins someone can buy at once (from the server): multiples of [step] from [minCredits] up to [maxCredits]. */
+data class TopUpOffer(
+    val step: Int,
+    val max: Int,
+    val creditPriceMinor: Int,
+    val currency: String,
+    val min: Int = step,
+) {
+    private fun alignUp(c: Int): Int = if (c <= step) step else ((c + step - 1) / step) * step
+    private fun alignDown(c: Int): Int = (c / step) * step
+
+    val maxCredits: Int
+        get() {
+            val serverMax = alignDown(max).coerceAtLeast(step)
+            if (currency == "INR" && creditPriceMinor > 0) {
+                val cap = alignDown(MAX_INR_MINOR / creditPriceMinor)
+                if (cap >= step) return minOf(serverMax, cap)
+            }
+            return serverMax
+        }
+
+    val minCredits: Int
+        get() {
+            val serverMin = alignUp(min.coerceAtLeast(step))
+            val floor = if (currency == "INR" && creditPriceMinor > 0) {
+                val rs100 = alignUp((MIN_INR_MINOR + creditPriceMinor - 1) / creditPriceMinor)
+                maxOf(serverMin, rs100)
+            } else {
+                serverMin
+            }
+            return floor.coerceAtMost(maxCredits)
+        }
+
+    val minRupees: Int get() = ((minCredits.toLong() * creditPriceMinor + 99L) / 100L).toInt()
+    val maxRupees: Int get() = ((maxCredits.toLong() * creditPriceMinor) / 100L).toInt()
+    val currencySymbol: String
+        get() = when (currency) {
+            "INR" -> "₹"
+            "USD" -> "$"
+            "EUR" -> "€"
+            else -> "$currency "
+        }
+
+    fun isValid(credits: Int): Boolean = credits in minCredits..maxCredits && credits % step == 0
+
+    fun creditsForAmount(wholeUnits: Int): Int? {
+        if (wholeUnits <= 0 || creditPriceMinor <= 0) return null
+        val minor = wholeUnits.toLong() * 100L
+        if (minor % creditPriceMinor != 0L) return null
+        val credits = (minor / creditPriceMinor).toInt()
+        return credits.takeIf(::isValid)
+    }
+
+    fun validateAmount(wholeUnits: Int?): Pair<Int?, String?> {
+        if (wholeUnits == null) return null to null
+        val minor = wholeUnits.toLong() * 100L
+        val minMinor = minCredits.toLong() * creditPriceMinor
+        val maxMinor = maxCredits.toLong() * creditPriceMinor
+        return when {
+            minor < minMinor -> null to "Minimum top-up is ${price(minCredits)}"
+            minor > maxMinor -> null to "Maximum top-up is ${price(maxCredits)}"
+            else -> creditsForAmount(wholeUnits)?.let { it to null }
+                ?: (null to "Enter a multiple of ${price(step)}")
+        }
+    }
+
+    val presetAmounts: List<Int>
+        get() {
+            val candidates = buildList {
+                if (creditsForAmount(minRupees) != null) add(minRupees)
+                for (r in PRESET_RUPEES) {
+                    if (creditsForAmount(r) != null) add(r)
+                }
+            }.distinct()
+            if (candidates.size >= 2) return candidates
+            return listOf(minCredits, minCredits + step, minCredits + 2 * step, maxCredits)
+                .filter(::isValid)
+                .distinct()
+                .map { ((it.toLong() * creditPriceMinor) / 100L).toInt() }
+                .distinct()
+        }
 
     fun price(credits: Int): String = Plan.formatPrice(credits * creditPriceMinor, currency)
+
+    companion object {
+        private const val MIN_INR_MINOR = 10_000
+        private const val MAX_INR_MINOR = 500_000
+        private val PRESET_RUPEES = listOf(100, 200, 500, 1000, 2000)
+    }
 }
 
 /**

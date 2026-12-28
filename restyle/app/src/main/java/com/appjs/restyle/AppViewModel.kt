@@ -143,6 +143,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val topUpOffer: TopUpOffer? get() = config?.topUp?.takeIf { upiDirect }
     /** A paid plan that will renew: nothing to buy, cancel from the profile. */
     val hasRenewingPlan get() = subscriptionProvider in PAID && !cancelAtPeriodEnd
+    /** On a paid Razorpay trial (UPI Autopay) and can jump straight to the full plan today. */
+    val canUpgradeFromTrial: Boolean
+        get() = upiDirect && onTrial && !cancelAtPeriodEnd && plans.isNotEmpty()
+    /** Cheapest style's coin cost (or 1 before the catalog loads). */
+    val minStyleCredits: Int get() = Templates.all.minOfOrNull { it.credits }?.coerceAtLeast(1) ?: 1
+    /** Active full subscription (non-trial, non-cancelled). */
+    val hasActiveSubscription: Boolean
+        get() = hasPlan && !onTrial && !cancelAtPeriodEnd && subscriptionProvider != "trial"
+    /** Top-ups are offered only to active subscribers who have run out of coins. */
+    val canTopUp: Boolean
+        get() = topUpOffer != null && hasActiveSubscription && credits < minStyleCredits
+    /** Active subscriber short of coins for the open style on UploadScreen. */
+    val canTopUpForTemplate: Boolean
+        get() = topUpOffer != null && hasActiveSubscription && !canAfford
     /**
      * Razorpay's payment details (method, email, mobile) are asked for on the Subscribe screen. An
      * [upiDirect] build has no method to choose, so it shows only the email / mobile, above the button.
@@ -177,6 +191,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var notice by mutableStateOf<String?>(null)
         private set
     var paying by mutableStateOf(false)
+        private set
+    /** Title + subtitle for the on-screen payment progress bar while [paying] is true. */
+    var payingStatus by mutableStateOf<Pair<String, String>?>(null)
         private set
     var cancelling by mutableStateOf(false)
         private set
@@ -216,6 +233,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The signed-in account's creations (kept on this phone, per account). */
     val creations = mutableStateListOf<Creation>().apply { addAll(store.loadCreations(user?.id)) }
+    private var syncingCreations = false
 
     // --- New-creation draft --------------------------------------------
     var templateId by mutableStateOf("")
@@ -274,6 +292,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (!paying) reportOrder()
             runCatching { api.me() }.onSuccess(::apply).onFailure(::handleBackground)
             loadTemplates()
+            syncCreations()
+        }
+    }
+
+    /** Pull recent succeeded generations from Studio so reinstalling doesn't wipe My Creations. */
+    private fun syncCreations() {
+        val uid = user?.id ?: return
+        if (syncingCreations) return
+        syncingCreations = true
+        viewModelScope.launch {
+            try {
+                val remote = runCatching { api.generations(30) }.getOrNull() ?: return@launch
+                val localIds = creations.mapNotNull { it.jobId }.toSet()
+                val missing = remote.filter { it.jobId !in localIds }.take(20)
+                if (missing.isEmpty()) return@launch
+                val added = mutableListOf<Creation>()
+                for (r in missing) {
+                    if (user?.id != uid) return@launch
+                    val bytes = runCatching { api.downloadAsset(r.assetUrl) }.getOrNull() ?: continue
+                    store.addSyncedCreation(bytes, r.mimeType, r.jobId, r.templateSlug, r.createdAtMs, uid)?.let(added::add)
+                }
+                if (added.isNotEmpty() && user?.id == uid) {
+                    val merged = (creations + added).distinctBy { it.jobId ?: it.id }.sortedByDescending { it.createdAt }
+                    creations.clear()
+                    creations.addAll(merged)
+                }
+            } finally {
+                syncingCreations = false
+            }
         }
     }
 
@@ -579,6 +626,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearPhoto(slot: Int) { photos.remove(slot) }
 
+    fun clearPhotos() { photos.clear() }
+
     fun newCameraUri(): Uri = store.newCameraUri()
 
     val canAfford get() = credits >= template.credits
@@ -692,7 +741,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * policy). An [upiDirect] build pays in [upiApp], which the payer picked, or by QR code with [qrTerms]
      * under it. [onDone] runs once the plan is active.
      */
-    fun subscribe(activity: Activity, p: Plan, upiApp: UpiApp? = null, qrTerms: String? = null, onDone: () -> Unit) {
+    fun subscribe(
+        activity: Activity,
+        p: Plan,
+        upiApp: UpiApp? = null,
+        qrTerms: String? = null,
+        skipTrial: Boolean = false,
+        onDone: () -> Unit,
+    ) {
         if (!paymentsEnabled) {
             error = "The ${p.title} plan isn't on sale in the app yet. It's coming soon."
             refresh()
@@ -705,9 +761,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch {
                 paying = true
                 try {
-                    payWithRazorpay(activity, p, onDone, playToken = null, upiApp = upiApp, qrTerms = qrTerms)
+                    payWithRazorpay(activity, p, onDone, playToken = null, upiApp = upiApp, qrTerms = qrTerms, skipTrial = skipTrial)
                 } finally {
                     paying = false
+                    payingStatus = null
                 }
             }
             return
@@ -723,11 +780,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch {
                 paying = true
                 try {
-                    when (val outcome = playBilling.buy(activity, offer, accountId, trial = startsTrial(p))) {
+                    when (val outcome = playBilling.buy(activity, offer, accountId, trial = startsTrial(p) && !skipTrial)) {
                         is PlayOutcome.Purchased -> sendPlayPurchases(outcome.purchases, p, onDone)
                         is PlayOutcome.ChoseRazorpay -> {
                             razorpayPicked = true
-                            payWithRazorpay(activity, p, onDone, outcome.externalTransactionToken)
+                            payWithRazorpay(activity, p, onDone, outcome.externalTransactionToken, skipTrial = skipTrial)
                         }
                         PlayOutcome.Cancelled -> notice = "Payment cancelled. Nothing was charged."
                         is PlayOutcome.Failed -> {
@@ -765,33 +822,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         playToken: String?,
         upiApp: UpiApp? = null,
         qrTerms: String? = null,
+        skipTrial: Boolean = false,
     ) {
         if (!payerDetailsReady()) return
         if (needPhone) store.payerPhone = payerPhone
+        payingStatus = (if (upiApp != null) "Opening ${upiApp.label}…" else "Starting payment…") to "Setting up UPI Autopay securely"
         try {
             val order = api.checkout(
                 p.id,
                 payMethod,
                 phone = payerPhone.takeIf { needPhone },
                 playExternalTransactionToken = playToken,
+                skipTrial = skipTrial,
             )
             val rzp = order.razorpay ?: throw IllegalStateException("no Razorpay details on order ${order.id}")
             meta.checkoutStarted(order)
             var outcome = CheckoutOutcome.NotStarted
             if (upiApp != null) {
-                notice = "Opening ${upiApp.label}. Approve the autopay there, then come back here."
+                payingStatus = "Opening ${upiApp.label}…" to "Approve the autopay there, then return here"
                 outcome = RazorpayCheckout.openUpiApp(activity, rzp, upiApp)
-                notice = null
             }
             // Even a closed or failed Checkout is checked: the mandate may have gone through anyway.
             val latest = if (qrTerms != null) {
+                payingStatus = null
                 outcome = CheckoutOutcome.Unknown
                 val code = QrPayment(Plan.formatPrice(rzp.amount, rzp.currency), qrTerms, autopay = true)
                 payByQr(activity, rzp, code, { it.status == "pending" }) { api.order(order.id) }
             } else {
                 if (outcome == CheckoutOutcome.NotStarted) {
+                    payingStatus = null
                     outcome = RazorpayCheckout.open(activity, rzp, "Rangpix · ${p.title} plan")
                 }
+                payingStatus = "Confirming payment…" to "Checking with your bank"
                 pollWhile(waitFor(outcome), { it.status == "pending" }) { api.order(order.id) }
             }
             meta.settled(latest)
@@ -816,6 +878,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
+            notice = null
             handleBackground(e)
             error = if (e is IllegalStateException) "The payment couldn't be started. Try again." else messageFor(e)
         }
@@ -869,24 +932,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (needPhone) store.payerPhone = payerPhone
         viewModelScope.launch {
             paying = true
+            payingStatus = (if (upiApp != null) "Opening ${upiApp.label}…" else "Starting payment…") to "Connecting to UPI securely"
             try {
                 val topUp = api.buyCredits(credits, payerPhone.takeIf { needPhone })
                 val rzp = topUp.razorpay ?: throw IllegalStateException("no Razorpay details on top-up ${topUp.id}")
                 var outcome = CheckoutOutcome.NotStarted
                 if (upiApp != null) {
-                    notice = "Opening ${upiApp.label}. Pay there, then come back here."
+                    payingStatus = "Opening ${upiApp.label}…" to "Complete payment there, then return here"
                     outcome = RazorpayCheckout.openUpiApp(activity, rzp, upiApp)
-                    notice = null
                 }
                 // Even a closed or failed Checkout is checked: the payment may have gone through anyway.
                 val latest = if (qrTerms != null) {
+                    payingStatus = null
                     outcome = CheckoutOutcome.Unknown
                     val code = QrPayment(Plan.formatPrice(rzp.amount, rzp.currency), qrTerms, autopay = false)
                     payByQr(activity, rzp, code, { it.status == "pending" }) { api.topUp(topUp.id) }
                 } else {
                     if (outcome == CheckoutOutcome.NotStarted) {
+                        payingStatus = null
                         outcome = RazorpayCheckout.open(activity, rzp, "Rangpix · ${creditsLabel(credits)}")
                     }
+                    payingStatus = "Confirming payment…" to "Adding coins to your balance"
                     pollWhile(waitFor(outcome), { it.status == "pending" }) { api.topUp(topUp.id) }
                 }
                 when {
@@ -906,10 +972,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
+                notice = null
                 handleBackground(e)
                 error = if (e is IllegalStateException) "The payment couldn't be started. Try again." else messageFor(e)
             } finally {
                 paying = false
+                payingStatus = null
             }
         }
     }

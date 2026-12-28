@@ -306,6 +306,86 @@ async def test_one_trial_per_user_then_the_full_price(app, state, admin, autorev
     assert "first_amount" not in sent and "trial_days" not in sent
 
 
+async def test_skip_trial_starts_full_plan_immediately(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev, **TRIAL)
+    setup_route(autorev, "rzsub_full")
+    r = await c.post(
+        "/v1/app/subscriptions",
+        json={"plan_id": c.plan["id"], "email": "a@b.co", "skip_trial": True},
+    )
+    assert r.status_code == 201 and (r.json()["amount_minor"], r.json()["trial_days"]) == (19900, None)
+    sent = json.loads(autorev.calls.last.request.content)
+    assert sent["amount"] == 19900 and "first_amount" not in sent and "trial_days" not in sent
+    autorev.get("/razorpay/subscription/rzsub_full").mock(
+        return_value=httpx.Response(
+            200,
+            json={"subscription_id": "rzsub_full", "state": "ACTIVE", "subscription_validity_end_date": paid_until()},
+        )
+    )
+    polled = await c.get(f"/v1/app/subscriptions/orders/{r.json()['id']}")
+    assert polled.status_code == 200 and polled.json()["status"] == "active"
+    user = await me(c)
+    assert user["credits"] == c.plan["credits_per_month"]
+    assert user["subscription"]["trial"] is False
+
+
+async def test_upgrade_from_active_paid_trial_revokes_trial_and_starts_full_plan(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev, **TRIAL)
+    await trial_started(c, autorev)
+    revoke_route = autorev.post("/razorpay/revoke/rzsub_1").mock(
+        return_value=httpx.Response(200, json={"subscription_id": "rzsub_1", "state": "CANCELLED"})
+    )
+    setup_route(autorev, "rzsub_upgrade")
+    r = await c.post(
+        "/v1/app/subscriptions",
+        json={"plan_id": c.plan["id"], "email": "a@b.co", "skip_trial": True},
+    )
+    assert r.status_code == 201 and (r.json()["amount_minor"], r.json()["trial_days"]) == (19900, None)
+    autorev.get("/razorpay/subscription/rzsub_upgrade").mock(
+        return_value=httpx.Response(
+            200,
+            json={"subscription_id": "rzsub_upgrade", "state": "ACTIVE", "subscription_validity_end_date": paid_until()},
+        )
+    )
+    polled = await c.get(f"/v1/app/subscriptions/orders/{r.json()['id']}")
+    assert polled.status_code == 200 and polled.json()["status"] == "active"
+    assert revoke_route.called
+    user = await me(c)
+    assert user["credits"] == 5 + c.plan["credits_per_month"]
+    assert user["subscription"]["trial"] is False
+
+
+async def test_deleting_account_and_re_signing_up_does_not_grant_a_second_trial(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev, **TRIAL)
+    await trial_started(c, autorev)
+    autorev.post("/razorpay/revoke/rzsub_1").mock(
+        return_value=httpx.Response(200, json={"subscription_id": "rzsub_1", "state": "CANCELLED"})
+    )
+    assert (await c.delete("/v1/app/me")).status_code == 204
+    # sign up again with the exact same phone number -> brand-new AppUser, but trial_used is True
+    token, _ = await sign_in_phone(c, c.app_row, phone="9876543210")
+    c.headers["Authorization"] = f"Bearer {token}"
+    assert (await me(c))["trial_used"] is True
+    setup_route(autorev, "rzsub_2")
+    r = await c.post("/v1/app/subscriptions", json={"plan_id": c.plan["id"], "email": "a@b.co"})
+    assert r.status_code == 201 and (r.json()["amount_minor"], r.json()["trial_days"]) == (19900, None)
+
+
+async def test_new_account_can_get_trial_with_same_payer_phone(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev, **TRIAL)
+    await trial_started(c, autorev)
+    # a brand-new account (different sign-in identity) can still start a trial with the same UPI mobile
+    token2, _ = await sign_in_phone(c, c.app_row, phone="9111111111")
+    c.headers["Authorization"] = f"Bearer {token2}"
+    assert (await me(c))["trial_used"] is False
+    setup_route(autorev, "rzsub_trial_2")
+    r = await c.post(
+        "/v1/app/subscriptions",
+        json={"plan_id": c.plan["id"], "email": "other@b.co", "phone": "9876543210"},
+    )
+    assert r.status_code == 201 and (r.json()["amount_minor"], r.json()["trial_days"]) == (4900, 7)
+
+
 async def test_webhooks_are_verified_and_applied_once(app, state, admin, autorev):
     c = await paying_app(app, state, admin, autorev)
     await checkout(c, autorev)

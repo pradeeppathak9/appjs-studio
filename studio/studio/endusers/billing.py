@@ -14,6 +14,7 @@ them from the gateway's payments.
 from __future__ import annotations
 
 import calendar
+import hashlib
 import logging
 import re
 import uuid
@@ -21,11 +22,12 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, tuple_, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from studio.db.tables import AppUser, CreditEntry, Plan, Subscription, User
+from studio.db.tables import AppUser, CreditEntry, Plan, Subscription, TrialClaim, User
 from studio.endusers.credits import apply_entry, lock_balance
 from studio.errors import ConflictError, InsufficientCredits, NotFoundError, ValidationFailed
 
@@ -160,19 +162,79 @@ async def start_subscription(
     return sub
 
 
+def canon_phone(raw: str | None) -> str | None:
+    """Canonical E.164 phone for hashing: 10-digit Indian mobiles become +91<10 digits>."""
+    digits = re.sub(r"\D", "", raw or "")
+    if len(digits) == 10:
+        return f"+91{digits}"
+    if len(digits) == 12 and digits.startswith("91"):
+        return f"+{digits}"
+    if 8 <= len(digits) <= 15:
+        return f"+{digits}"
+    return None
+
+
+def trial_identity_hash(app_id: UUID, kind: str, value: str) -> str:
+    return hashlib.sha256(f"{app_id}:{kind}:{value}".encode()).hexdigest()
+
+
+def user_trial_hashes(
+    app_id: UUID,
+    *,
+    google_sub: str | None = None,
+    email: str | None = None,
+    phone: str | None = None,
+) -> list[str]:
+    hashes: list[str] = []
+    if google_sub and google_sub.strip():
+        hashes.append(trial_identity_hash(app_id, "google", google_sub.strip()))
+    if email and email.strip():
+        hashes.append(trial_identity_hash(app_id, "email", email.strip().lower()))
+    cp = canon_phone(phone)
+    if cp:
+        hashes.append(trial_identity_hash(app_id, "phone", cp))
+    return list(dict.fromkeys(hashes))
+
+
+async def record_trial_claims(s: AsyncSession, app_id: UUID, hashes: list[str]) -> None:
+    unique = [h for h in dict.fromkeys(hashes) if h]
+    if not unique:
+        return
+    await s.execute(
+        pg_insert(TrialClaim)
+        .values([{"app_id": app_id, "identity_hash": h} for h in unique])
+        .on_conflict_do_nothing(index_elements=["app_id", "identity_hash"])
+    )
+
+
+async def has_trial_claim(s: AsyncSession, app_id: UUID, hashes: list[str]) -> bool:
+    unique = [h for h in dict.fromkeys(hashes) if h]
+    if not unique:
+        return False
+    return bool(
+        await s.scalar(
+            select(TrialClaim.identity_hash)
+            .where(TrialClaim.app_id == app_id, TrialClaim.identity_hash.in_(unique))
+            .limit(1)
+        )
+    )
+
+
 def paid_trial(plan: Plan) -> bool:
     """The plan's trial is bought (at checkout, with the plan's mandate), not started for free."""
     return bool(plan.trial_enabled and plan.trial_price_minor > 0)
 
 
-async def had_trial(s: AsyncSession, user_id: UUID) -> bool:
-    return bool(
-        await s.scalar(
-            select(Subscription.id).where(
-                Subscription.app_user_id == user_id, Subscription.is_trial.is_(True)
-            )
-        )
-    )
+async def had_trial(
+    s: AsyncSession, user_id: UUID, *, app_id: UUID | None = None, hashes: list[str] | None = None
+) -> bool:
+    if await s.scalar(
+        select(Subscription.id).where(Subscription.app_user_id == user_id, Subscription.is_trial.is_(True))
+    ):
+        return True
+    if app_id is not None and hashes:
+        return await has_trial_claim(s, app_id, hashes)
+    return False
 
 
 async def start_paid_trial(
@@ -208,6 +270,10 @@ async def start_paid_trial(
     )
     s.add(sub)
     await s.flush()
+    claims = user_trial_hashes(
+        user.app_id, google_sub=user.google_sub, email=user.email, phone=user.phone
+    )
+    await record_trial_claims(s, user.app_id, claims)
     if plan.trial_credits:
         await apply_entry(
             s,
@@ -379,7 +445,8 @@ class BillingService:
             )
 
     async def trial_users(self, user_ids: list[UUID]) -> set[UUID]:
-        """Which of these users have already had their one trial."""
+        """Which of these users have already had their one trial (either on this account or on a
+        previously deleted account with the same Google sub, email or phone)."""
         if not user_ids:
             return set()
         async with self.db() as s:
@@ -388,7 +455,32 @@ class BillingService:
                     Subscription.app_user_id.in_(user_ids), Subscription.is_trial.is_(True)
                 )
             )
-            return set(rows.all())
+            found = set(rows.all())
+            remaining = [uid for uid in user_ids if uid not in found]
+            if not remaining:
+                return found
+            users = (
+                await s.execute(
+                    select(AppUser.id, AppUser.app_id, AppUser.google_sub, AppUser.email, AppUser.phone).where(
+                        AppUser.id.in_(remaining)
+                    )
+                )
+            ).all()
+            by_pair: dict[tuple[UUID, str], list[UUID]] = {}
+            for uid, app_id, gsub, email, phone in users:
+                for h in user_trial_hashes(app_id, google_sub=gsub, email=email, phone=phone):
+                    by_pair.setdefault((app_id, h), []).append(uid)
+            if by_pair:
+                matched = (
+                    await s.execute(
+                        select(TrialClaim.app_id, TrialClaim.identity_hash).where(
+                            tuple_(TrialClaim.app_id, TrialClaim.identity_hash).in_(list(by_pair.keys()))
+                        )
+                    )
+                ).all()
+                for pair in matched:
+                    found.update(by_pair.get((pair[0], pair[1]), ()))
+            return found
 
     async def cancel_subscription(self, app_id: UUID, user_id: UUID, sub_id: UUID) -> None:
         """Stop it now: no further monthly grants. Credits already granted stay."""

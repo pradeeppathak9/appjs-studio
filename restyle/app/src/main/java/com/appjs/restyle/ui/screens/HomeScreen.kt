@@ -56,6 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -95,7 +96,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-enum class HomeTab(val label: String) { Templates("Styles"), Creations("Creations"), Profile("Profile") }
+enum class HomeTab(val label: String) {
+    Templates("Styles"),
+    Travel("Travel"),
+    Creations("Creations"),
+}
 
 @Composable
 fun HomeScreen(
@@ -105,16 +110,20 @@ fun HomeScreen(
     onPickTemplate: (StyleTemplate) -> Unit,
     onOpenCreation: (Creation) -> Unit,
     onGetCredits: () -> Unit,
-    onTopUp: () -> Unit,
-    onSubscribe: () -> Unit,
-    onLogout: () -> Unit,
+    onOpenProfile: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize().background(RColors.Background)) {
         Box(Modifier.fillMaxSize().statusBarsPadding()) {
             when (tab) {
-                HomeTab.Templates -> TemplatesTab(vm, onPickTemplate, onGetCredits)
-                HomeTab.Creations -> CreationsTab(vm, onOpenCreation, onBrowse = { onTabChange(HomeTab.Templates) })
-                HomeTab.Profile -> ProfileTab(vm, onTopUp, onSubscribe, onCreations = { onTabChange(HomeTab.Creations) }, onLogout)
+                HomeTab.Templates -> TemplatesTab(vm, onPickTemplate, onGetCredits, onOpenProfile)
+                HomeTab.Travel -> TravelTab(
+                    vm = vm,
+                    onPick = onPickTemplate,
+                    onGetCredits = onGetCredits,
+                    onOpenProfile = onOpenProfile,
+                    onBrowseStyles = { onTabChange(HomeTab.Templates) },
+                )
+                HomeTab.Creations -> CreationsTab(vm, onOpenCreation, onOpenProfile, onBrowse = { onTabChange(HomeTab.Templates) })
             }
         }
         // the lists fade out under the floating tabs
@@ -134,34 +143,60 @@ private val BottomBarSpace = 128.dp
 
 @Composable
 private fun HomeTabs(tab: HomeTab, onTabChange: (HomeTab) -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier
-            .background(RColors.Raised, RoundedCornerShape(50))
-            .border(1.dp, RColors.Border, RoundedCornerShape(50))
-            .padding(6.dp)
-            .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = RColors.Raised,
+        border = BorderStroke(1.dp, RColors.Border),
+        shadowElevation = 12.dp,
+        modifier = modifier,
     ) {
-        HomeTab.entries.forEach { t ->
-            val on = tab == t
-            val icon = when (t) {
-                HomeTab.Templates -> RIcons.Grid
-                HomeTab.Creations -> RIcons.Image
-                HomeTab.Profile -> RIcons.Person
+        Row(
+            Modifier.padding(6.dp).selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            HomeTab.entries.forEach { t ->
+                val on = tab == t
+                val icon = when (t) {
+                    HomeTab.Templates -> RIcons.Grid
+                    HomeTab.Travel -> RIcons.Globe
+                    HomeTab.Creations -> RIcons.Image
+                }
+                Row(
+                    Modifier
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (on) RColors.Brand else Color.Transparent)
+                        .selectable(selected = on, role = Role.Tab, onClick = { onTabChange(t) })
+                        .semantics { contentDescription = t.label }
+                        .padding(horizontal = if (on) 18.dp else 15.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(icon, null, tint = if (on) RColors.OnBrand else RColors.Muted, modifier = Modifier.size(22.dp))
+                    if (on) Text(t.label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = RColors.OnBrand)
+                }
             }
-            Row(
-                Modifier
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(if (on) RColors.Brand else Color.Transparent)
-                    .selectable(selected = on, role = Role.Tab, onClick = { onTabChange(t) })
-                    .semantics { contentDescription = t.label }
-                    .padding(horizontal = if (on) 18.dp else 15.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(icon, null, tint = if (on) RColors.OnBrand else RColors.Muted, modifier = Modifier.size(22.dp))
-                if (on) Text(t.label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = RColors.OnBrand)
+        }
+    }
+}
+
+/** Top-right profile avatar button shown across Home tabs. */
+@Composable
+private fun ProfileButton(vm: AppViewModel, onClick: () -> Unit) {
+    val initials = vm.user?.initials
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = RColors.Surface,
+        contentColor = RColors.Ink,
+        border = BorderStroke(1.dp, RColors.Border),
+        modifier = Modifier.size(44.dp).semantics { contentDescription = "Profile" },
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            if (initials.isNullOrBlank()) {
+                Icon(RIcons.Person, null, modifier = Modifier.size(18.dp))
+            } else {
+                Text(initials, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -170,11 +205,17 @@ private fun HomeTabs(tab: HomeTab, onTabChange: (HomeTab) -> Unit, modifier: Mod
 // ---------------------------------------------------------------- 03 Styles
 
 @Composable
-private fun TemplatesTab(vm: AppViewModel, onPick: (StyleTemplate) -> Unit, onGetCredits: () -> Unit) {
+private fun TemplatesTab(
+    vm: AppViewModel,
+    onPick: (StyleTemplate) -> Unit,
+    onGetCredits: () -> Unit,
+    onOpenProfile: () -> Unit,
+) {
     var chip by rememberSaveable { mutableStateOf("All") }
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
-    val list = Templates.all.filter {
+    val source = if (query.isBlank()) Templates.styles else Templates.all
+    val list = source.filter {
         (chip == "All" || it.category == chip) &&
             (query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) || it.meta.contains(query.trim(), ignoreCase = true))
     }
@@ -202,6 +243,7 @@ private fun TemplatesTab(vm: AppViewModel, onPick: (StyleTemplate) -> Unit, onGe
                     },
                 )
                 CreditsChip(vm.credits, onClick = onGetCredits)
+                ProfileButton(vm, onOpenProfile)
             }
         }
 
@@ -373,7 +415,7 @@ private fun TrendingCard(t: StyleTemplate, onClick: () -> Unit) {
     ) {
         Box {
             if (t.coverUrl == null) HillsArt(Modifier.fillMaxSize(), sunRadiusFraction = 0.075f)
-            StyleCover(t, Modifier.fillMaxSize(), moving = true)
+            StyleCover(t, Modifier.fillMaxSize(), moving = true, alignment = BiasAlignment(0f, -0.3f))
             CreditCost(t.credits, Modifier.align(Alignment.TopEnd).padding(16.dp))
             Row(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth().background(PhotoShade).padding(start = 18.dp, end = 18.dp, top = 72.dp, bottom = 18.dp),
@@ -405,7 +447,7 @@ private fun TemplateTile(t: StyleTemplate, aspect: Float, onClick: () -> Unit) {
     ) {
         Box {
             Icon(RIcons.ImageThin, null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.align(Alignment.Center).size(48.dp))
-            StyleCover(t, Modifier.fillMaxSize(), moving = true)
+            StyleCover(t, Modifier.fillMaxSize(), moving = true, alignment = BiasAlignment(0f, -0.3f))
             if (t.isNew) {
                 Pill("New", RColors.Red, RColors.OnBrand, Modifier.align(Alignment.TopStart).padding(12.dp), height = 24.dp)
             }
@@ -421,12 +463,144 @@ private fun TemplateTile(t: StyleTemplate, aspect: Float, onClick: () -> Unit) {
     }
 }
 
+// ---------------------------------------------------------------- Travel (AI Passport)
+
+@Composable
+private fun TravelTab(
+    vm: AppViewModel,
+    onPick: (StyleTemplate) -> Unit,
+    onGetCredits: () -> Unit,
+    onOpenProfile: () -> Unit,
+    onBrowseStyles: () -> Unit,
+) {
+    val hero = Templates.travelHero
+    val destinations = Templates.travelDestinations
+    val stamps = vm.creations.map { it.templateId }.distinct().count { id ->
+        Templates.byId(id)?.let { it.travel || it.travelAnywhere } == true
+    }
+
+    LazyVerticalStaggeredGrid(
+        columns = StaggeredGridCells.Adaptive(150.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = BottomBarSpace),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalItemSpacing = 12.dp,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        item(span = StaggeredGridItemSpan.FullLine) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Travel", style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        if (stamps > 0) "Your AI Passport · $stamps ${if (stamps == 1) "stamp" else "stamps"}" else "Your AI Passport",
+                        fontSize = 13.sp,
+                        color = RColors.Muted,
+                    )
+                }
+                CreditsChip(vm.credits, onClick = onGetCredits)
+                ProfileButton(vm, onOpenProfile)
+            }
+        }
+
+        if (hero != null) {
+            item(span = StaggeredGridItemSpan.FullLine) {
+                TravelAnywhereCard(hero, onClick = { onPick(hero) })
+            }
+        }
+
+        if (destinations.isNotEmpty()) {
+            item(span = StaggeredGridItemSpan.FullLine) {
+                Text(
+                    "Popular destinations",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+            itemsIndexed(destinations, key = { _, t -> t.id }) { i, t ->
+                TemplateTile(t, aspect = if (i % 4 == 0 || i % 4 == 3) 0.72f else 0.92f, onClick = { onPick(t) })
+            }
+        } else if (hero == null) {
+            item(span = StaggeredGridItemSpan.FullLine) {
+                Column(Modifier.padding(vertical = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        if (vm.catalogLoading) "Loading destinations…" else "Travel destinations are coming soon.",
+                        fontSize = 14.sp,
+                        color = RColors.Muted,
+                    )
+                    if (!vm.catalogLoading) SecondaryButton("Browse styles", onBrowseStyles, height = 44.dp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TravelAnywhereCard(t: StyleTemplate, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(28.dp),
+        color = t.color,
+        contentColor = Color.White,
+        modifier = Modifier.fillMaxWidth().height(330.dp),
+    ) {
+        Box {
+            if (t.coverUrl == null) HillsArt(Modifier.fillMaxSize(), sunRadiusFraction = 0.075f)
+            StyleCover(t, Modifier.fillMaxSize(), moving = true, alignment = BiasAlignment(0f, -0.5f))
+            Pill(
+                "Anywhere",
+                RColors.Brand,
+                RColors.OnBrand,
+                icon = RIcons.MapPin,
+                height = 28.dp,
+                modifier = Modifier.align(Alignment.TopStart).padding(16.dp),
+            )
+            CreditCost(t.credits, Modifier.align(Alignment.TopEnd).padding(16.dp))
+            Row(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .background(PhotoShade)
+                    .padding(start = 18.dp, end = 18.dp, top = 56.dp, bottom = 18.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(t.name, style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        t.subtitle.ifBlank { "Type any city, landmark, or dream spot" },
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = Color.White.copy(alpha = 0.85f),
+                        maxLines = 2,
+                    )
+                }
+                Box(
+                    Modifier.height(44.dp).background(RColors.Brand, RoundedCornerShape(50)).padding(horizontal = 20.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text("Go now", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = RColors.OnBrand) }
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------- My creations
 
 @Composable
-private fun CreationsTab(vm: AppViewModel, onOpen: (Creation) -> Unit, onBrowse: () -> Unit) {
+private fun CreationsTab(
+    vm: AppViewModel,
+    onOpen: (Creation) -> Unit,
+    onOpenProfile: () -> Unit,
+    onBrowse: () -> Unit,
+) {
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        Text("Creations", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 16.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(top = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Creations", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+            ProfileButton(vm, onOpenProfile)
+        }
         if (vm.creations.isEmpty()) {
             Column(
                 Modifier.fillMaxSize(),
@@ -495,8 +669,9 @@ private fun CreationTile(c: Creation, onClick: () -> Unit) {
 // ---------------------------------------------------------------- Profile
 
 @Composable
-private fun ProfileTab(
+fun ProfileScreen(
     vm: AppViewModel,
+    onBack: () -> Unit,
     onTopUp: () -> Unit,
     onSubscribe: () -> Unit,
     onCreations: () -> Unit,
@@ -508,9 +683,24 @@ private fun ProfileTab(
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = BottomBarSpace),
+            .background(RColors.Background)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
     ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            RoundButton(RIcons.ArrowBack, "Back", onBack)
+            Text("Profile", style = MaterialTheme.typography.headlineSmall)
+        }
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
+        ) {
         val user = vm.user
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Box(Modifier.size(56.dp).background(RColors.Raised, CircleShape), contentAlignment = Alignment.Center) {
@@ -533,9 +723,10 @@ private fun ProfileTab(
         BalanceCard(vm, Modifier.padding(top = 20.dp, bottom = 12.dp))
 
         ProfileRow(RIcons.Image, "My creations", value = "${vm.creations.size}", onClick = onCreations)
-        // For everyone, on a plan or not, whatever the balance
-        if (vm.topUpOffer != null) ProfileRow(RIcons.Coin, "Top up coins", onClick = onTopUp)
-        if (vm.topUpOffer == null || !vm.hasRenewingPlan) {
+        // Top-ups are offered only to active subscribers who have run out of coins
+        if (vm.canUpgradeFromTrial) ProfileRow(RIcons.Sparkles, "Start full plan today", onClick = onSubscribe)
+        if (vm.canTopUp) ProfileRow(RIcons.Coin, "Top up coins", onClick = onTopUp)
+        if (!vm.hasRenewingPlan) {
             ProfileRow(
                 RIcons.Refresh,
                 when {
@@ -577,6 +768,7 @@ private fun ProfileTab(
             )
         }
         vm.deleteError?.let { Text(it, fontSize = 13.sp, color = RColors.Error) }
+        }
     }
 
     if (confirmingCancel) {
@@ -621,16 +813,24 @@ private fun ProfileTab(
 /** The plan and the coins left, on the accent colour. */
 @Composable
 private fun BalanceCard(vm: AppViewModel, modifier: Modifier = Modifier) {
+    val cancelledAndEmpty = vm.cancelAtPeriodEnd && vm.credits < vm.minStyleCredits
+    val header = when {
+        vm.planName == null || vm.cancelAtPeriodEnd -> "No active plan"
+        vm.onTrial -> "${vm.planName} plan · trial"
+        else -> "${vm.planName} plan"
+    }
     Surface(color = RColors.Brand, contentColor = RColors.OnBrand, shape = RoundedCornerShape(28.dp), modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row {
                 Text(
-                    vm.planName?.let { "$it plan" + if (vm.onTrial) " · trial" else "" } ?: "No plan yet",
+                    header,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
-                if (!vm.onTrial) vm.plan?.let { Text("${it.price}/${it.period}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                if (!vm.onTrial && !vm.cancelAtPeriodEnd) {
+                    vm.plan?.let { Text("${it.price}/${it.period}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
@@ -650,7 +850,7 @@ private fun BalanceCard(vm: AppViewModel, modifier: Modifier = Modifier) {
                 )
             }
             val total = vm.plan?.let { if (vm.onTrial) it.trialCredits else it.creditsPerMonth } ?: 0
-            if (total > 0) {
+            if (total > 0 && !cancelledAndEmpty) {
                 Box(Modifier.fillMaxWidth().height(8.dp).background(RColors.OnBrand.copy(alpha = 0.2f), RoundedCornerShape(50))) {
                     Box(
                         Modifier
@@ -660,13 +860,18 @@ private fun BalanceCard(vm: AppViewModel, modifier: Modifier = Modifier) {
                     )
                 }
             }
-            val renewal = when {
-                vm.subscriptionProvider != "razorpay" && vm.subscriptionProvider != "google_play" -> null
-                vm.cancelAtPeriodEnd -> "Ends on ${longDate(vm.periodEnd)} and won't renew."
-                else -> "Renews automatically."
+            val footer = if (cancelledAndEmpty) {
+                "Subscribe to get fresh coins every month."
+            } else {
+                val renewal = when {
+                    vm.subscriptionProvider != "razorpay" && vm.subscriptionProvider != "google_play" -> null
+                    vm.cancelAtPeriodEnd -> "Ends on ${longDate(vm.periodEnd)} and won't renew."
+                    else -> "Renews automatically."
+                }
+                listOfNotNull(imagesLeft(vm.credits), renewal).joinToString(" ").ifEmpty { null }
             }
-            listOfNotNull(imagesLeft(vm.credits), renewal).takeIf { it.isNotEmpty() }?.let {
-                Text(it.joinToString(" "), fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+            footer?.let {
+                Text(it, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
             }
         }
     }
@@ -707,7 +912,7 @@ private fun ProfileRow(
 }
 
 /** "2026-12-28T…" -> "28 Dec 2026", in India time like the web app. */
-private fun longDate(iso: String?): String = runCatching {
+internal fun longDate(iso: String?): String = runCatching {
     java.time.OffsetDateTime.parse(iso)
         .atZoneSameInstant(java.time.ZoneId.of("Asia/Kolkata"))
         .format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.forLanguageTag("en-IN")))

@@ -574,6 +574,19 @@ class PaymentOrder(Base):
     updated_at: Mapped[datetime] = _ts(default_now=True)
 
 
+class TrialClaim(Base):
+    """One-way per-app hashes of identities (Google sub, email, phone) that have already used a trial.
+    Retained after account deletion (no PII) so deleting and re-signing up can't claim another trial."""
+
+    __tablename__ = "trial_claims"
+
+    app_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("apps.id", ondelete="CASCADE"), primary_key=True
+    )
+    identity_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    created_at: Mapped[datetime] = _ts(default_now=True)
+
+
 class CreditTopUp(Base):
     """One one-time purchase of credits through autorev (studio/endusers/topups.py). `paid` once the
     payment is captured and the credits are on the ledger (key `topup:<id>`)."""

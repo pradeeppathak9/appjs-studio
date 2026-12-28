@@ -52,6 +52,7 @@ from studio.endusers.billing import (
     paid_trial,
     start_paid_trial,
     start_subscription,
+    user_trial_hashes,
 )
 from studio.endusers.google_play import GATEWAY as GOOGLE_PLAY
 from studio.endusers.google_play import GooglePlayBilling
@@ -255,6 +256,7 @@ class PaymentService:
         email: str | None = None,
         phone: str | None = None,
         play_external_transaction_token: str | None = None,
+        skip_trial: bool = False,
     ) -> Checkout:
         """`play_external_transaction_token`: the user picked Razorpay on Play's billing choice screen
         in the Play-installed app; the payment is reported to Google with it once it goes through."""
@@ -270,18 +272,28 @@ class PaymentService:
         name, email, mobile = payer_details(user, name, email, phone)
 
         async with self.db.begin() as s:
-            if await s.scalar(
-                select(Subscription.id).where(
-                    Subscription.app_user_id == user.id,
-                    Subscription.status == "active",
-                    Subscription.provider != "trial",  # a free trial is replaced by what they buy
-                    Subscription.cancel_at_period_end.is_(False),
-                )
-            ):
+            active_cond = [
+                Subscription.app_user_id == user.id,
+                Subscription.status == "active",
+                Subscription.provider != "trial",  # a free trial is replaced by what they buy
+                Subscription.cancel_at_period_end.is_(False),
+            ]
+            if skip_trial:
+                # upgrading early from a paid trial is allowed; the old trial mandate is revoked once this activates
+                active_cond.append(Subscription.trial_ends_at.is_(None))
+            if await s.scalar(select(Subscription.id).where(*active_cond)):
                 raise ConflictError("you already have a subscription")
-            # a paid trial, once per user (a free trial counts): the payer authorises the plan's mandate
-            # with the trial price, and autorev charges the plan's price when the trial ends
-            trial_days = plan.trial_days if paid_trial(plan) and not await had_trial(s, user.id) else None
+            # a paid trial, once per sign-in identity (even after account deletion)
+            account_hashes = user_trial_hashes(
+                app.id, google_sub=user.google_sub, email=user.email, phone=user.phone
+            )
+            trial_days = (
+                plan.trial_days
+                if not skip_trial
+                and paid_trial(plan)
+                and not await had_trial(s, user.id, app_id=app.id, hashes=account_hashes)
+                else None
+            )
             amount = plan.trial_price_minor if trial_days else plan.price_minor
             order = PaymentOrder(
                 id=uuid.uuid4(),
@@ -520,13 +532,14 @@ class PaymentService:
         """Bring Studio in line with an autorev subscription's state (from a webhook or a status poll)."""
         state = data.get("state")
         if state == "ACTIVE":
-            await self._activate(autorev_sub_id, data)
+            await self._activate(app, autorev_sub_id, data)
         elif state in ("HALTED", "CANCELLED"):
             await self._stop_renewing(autorev_sub_id, data)
         elif state == "FAILED":
             await self._fail_order(autorev_sub_id, "the payment wasn't authorised")
 
-    async def _activate(self, autorev_sub_id: str, data: dict) -> None:
+    async def _activate(self, app: App, autorev_sub_id: str, data: dict) -> None:
+        old_trial_ref: str | None = None
         async with self.db.begin() as s:
             order = await s.scalar(
                 select(PaymentOrder)
@@ -559,8 +572,16 @@ class PaymentService:
                 )
             )
             if other is not None:
-                if other.cancel_at_period_end:  # resubscribing before the old one ran out
+                if other.cancel_at_period_end or (other.trial_ends_at is not None and not order.trial_days):
+                    if (
+                        other.provider == "razorpay"
+                        and not other.cancel_at_period_end
+                        and other.provider_ref
+                        and other.provider_ref != autorev_sub_id
+                    ):
+                        old_trial_ref = other.provider_ref
                     other.status = "cancelled"
+                    other.cancel_at_period_end = True
                     other.next_credit_grant_at = None
                     other.updated_at = func.now()
                 else:
@@ -594,6 +615,24 @@ class PaymentService:
             order.updated_at = func.now()
             await GooglePlayBilling.queue_initial(s, order, sub)
         log.info("autorev %s: subscription %s started", autorev_sub_id, sub.id)
+        if old_trial_ref:
+            try:
+                await self.client(app).razorpay_revoke(old_trial_ref)
+            except GatewayError as e:
+                if "already" not in e.message:
+                    log.error(
+                        "autorev %s: failed to revoke replaced trial %s: %s",
+                        autorev_sub_id,
+                        old_trial_ref,
+                        e.message,
+                    )
+            except ServiceError as e:
+                log.error(
+                    "autorev %s: failed to revoke replaced trial %s: %s",
+                    autorev_sub_id,
+                    old_trial_ref,
+                    e.message,
+                )
         await self._report_to_play()
 
     async def _renew(self, autorev_sub_id: str, data: dict) -> None:
