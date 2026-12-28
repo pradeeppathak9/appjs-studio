@@ -813,16 +813,24 @@ fun ProfileScreen(
 /** The plan and the coins left, on the accent colour. */
 @Composable
 private fun BalanceCard(vm: AppViewModel, modifier: Modifier = Modifier) {
+    val cancelledAndEmpty = vm.cancelAtPeriodEnd && vm.credits < vm.minStyleCredits
+    val header = when {
+        vm.planName == null || vm.cancelAtPeriodEnd -> "No active plan"
+        vm.onTrial -> "${vm.planName} plan · trial"
+        else -> "${vm.planName} plan"
+    }
     Surface(color = RColors.Brand, contentColor = RColors.OnBrand, shape = RoundedCornerShape(28.dp), modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row {
                 Text(
-                    vm.planName?.let { "$it plan" + if (vm.onTrial) " · trial" else "" } ?: "No plan yet",
+                    header,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
-                if (!vm.onTrial) vm.plan?.let { Text("${it.price}/${it.period}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                if (!vm.onTrial && !vm.cancelAtPeriodEnd) {
+                    vm.plan?.let { Text("${it.price}/${it.period}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
@@ -842,7 +850,7 @@ private fun BalanceCard(vm: AppViewModel, modifier: Modifier = Modifier) {
                 )
             }
             val total = vm.plan?.let { if (vm.onTrial) it.trialCredits else it.creditsPerMonth } ?: 0
-            if (total > 0) {
+            if (total > 0 && !cancelledAndEmpty) {
                 Box(Modifier.fillMaxWidth().height(8.dp).background(RColors.OnBrand.copy(alpha = 0.2f), RoundedCornerShape(50))) {
                     Box(
                         Modifier
@@ -852,13 +860,18 @@ private fun BalanceCard(vm: AppViewModel, modifier: Modifier = Modifier) {
                     )
                 }
             }
-            val renewal = when {
-                vm.subscriptionProvider != "razorpay" && vm.subscriptionProvider != "google_play" -> null
-                vm.cancelAtPeriodEnd -> "Ends on ${longDate(vm.periodEnd)} and won't renew."
-                else -> "Renews automatically."
+            val footer = if (cancelledAndEmpty) {
+                "Subscribe to get fresh coins every month."
+            } else {
+                val renewal = when {
+                    vm.subscriptionProvider != "razorpay" && vm.subscriptionProvider != "google_play" -> null
+                    vm.cancelAtPeriodEnd -> "Ends on ${longDate(vm.periodEnd)} and won't renew."
+                    else -> "Renews automatically."
+                }
+                listOfNotNull(imagesLeft(vm.credits), renewal).joinToString(" ").ifEmpty { null }
             }
-            listOfNotNull(imagesLeft(vm.credits), renewal).takeIf { it.isNotEmpty() }?.let {
-                Text(it.joinToString(" "), fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+            footer?.let {
+                Text(it, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
             }
         }
     }

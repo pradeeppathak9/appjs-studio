@@ -261,7 +261,7 @@ fun SubscribeScreen(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                 )
             }
-            if (vm.planName != null && !upgradeFromTrial) {
+            if (vm.planName != null && !upgradeFromTrial && !(vm.cancelAtPeriodEnd && vm.credits < vm.minStyleCredits)) {
                 Text(
                     when {
                         vm.cancelAtPeriodEnd ->
