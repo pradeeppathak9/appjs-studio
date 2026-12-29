@@ -48,6 +48,7 @@ SECRET_FIELDS = (
     "autorev_webhook_secret",
     "google_play_service_account",
     "google_play_rtdn_token",
+    "apple_iap_private_key",
 )
 
 
@@ -64,8 +65,10 @@ class AppFields(BaseModel):
     device_hourly_limit: int | None = Field(None, ge=1)
     # end-user sign-in; fields left out of an update keep their value
     auth_google_enabled: bool = False
+    auth_apple_enabled: bool = False
     auth_phone_enabled: bool = False
     google_client_ids: list[str] = Field(default_factory=list, max_length=10)
+    apple_bundle_id: str | None = Field(None, max_length=150)
     phone_provider: str = Field("msg91", pattern="^(msg91|firebase)$")
     msg91_template_id: str | None = Field(None, max_length=64)
     msg91_otp_var: str | None = Field(None, max_length=32)
@@ -97,8 +100,18 @@ class AppFields(BaseModel):
     google_play_package: str | None = Field(None, max_length=150)
     google_play_service_account: str | None = Field(None, max_length=10_000)
     google_play_rtdn_token: str | None = Field(None, max_length=128)
+    # Apple In-App Purchase / StoreKit 2 (iOS)
+    apple_iap_enabled: bool = False
+    apple_iap_topup_packs: list[dict] | None = None
+    apple_iap_issuer_id: str | None = Field(None, max_length=64)
+    apple_iap_key_id: str | None = Field(None, max_length=32)
+    apple_iap_private_key: str | None = Field(None, max_length=10_000)
 
     @field_validator(
+        "apple_bundle_id",
+        "apple_iap_issuer_id",
+        "apple_iap_key_id",
+        "apple_iap_private_key",
         "google_play_package",
         "google_play_service_account",
         "google_play_rtdn_token",

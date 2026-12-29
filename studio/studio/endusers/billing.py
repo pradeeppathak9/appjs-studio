@@ -53,11 +53,20 @@ class PlanFields(BaseModel):
     # the Play subscription the Android app sells this plan as (both set, or neither)
     google_play_product_id: str | None = Field(None, max_length=100)
     google_play_base_plan_id: str | None = Field(None, max_length=63)
+    # the App Store subscription product id on iOS (e.g. com.appjs.restyle.monthly)
+    apple_product_id: str | None = Field(None, max_length=100)
 
-    @field_validator("google_play_product_id", "google_play_base_plan_id", mode="before")
+    @field_validator("google_play_product_id", "google_play_base_plan_id", "apple_product_id", mode="before")
     @classmethod
     def _blank_is_none(cls, v):
         return v.strip() or None if isinstance(v, str) else v
+
+    @field_validator("apple_product_id")
+    @classmethod
+    def _apple_product(cls, v: str | None) -> str | None:
+        if v is not None and not PLAY_PRODUCT_RE.match(v):
+            raise ValueError("an Apple product id: lower-case letters, digits, _ and .")
+        return v
 
     @field_validator("google_play_product_id")
     @classmethod
@@ -182,12 +191,15 @@ def user_trial_hashes(
     app_id: UUID,
     *,
     google_sub: str | None = None,
+    apple_sub: str | None = None,
     email: str | None = None,
     phone: str | None = None,
 ) -> list[str]:
     hashes: list[str] = []
     if google_sub and google_sub.strip():
         hashes.append(trial_identity_hash(app_id, "google", google_sub.strip()))
+    if apple_sub and apple_sub.strip():
+        hashes.append(trial_identity_hash(app_id, "apple", apple_sub.strip()))
     if email and email.strip():
         hashes.append(trial_identity_hash(app_id, "email", email.strip().lower()))
     cp = canon_phone(phone)
@@ -271,7 +283,11 @@ async def start_paid_trial(
     s.add(sub)
     await s.flush()
     claims = user_trial_hashes(
-        user.app_id, google_sub=user.google_sub, email=user.email, phone=user.phone
+        user.app_id,
+        google_sub=user.google_sub,
+        apple_sub=user.apple_sub,
+        email=user.email,
+        phone=user.phone,
     )
     await record_trial_claims(s, user.app_id, claims)
     if plan.trial_credits:
@@ -461,14 +477,19 @@ class BillingService:
                 return found
             users = (
                 await s.execute(
-                    select(AppUser.id, AppUser.app_id, AppUser.google_sub, AppUser.email, AppUser.phone).where(
-                        AppUser.id.in_(remaining)
-                    )
+                    select(
+                        AppUser.id,
+                        AppUser.app_id,
+                        AppUser.google_sub,
+                        AppUser.apple_sub,
+                        AppUser.email,
+                        AppUser.phone,
+                    ).where(AppUser.id.in_(remaining))
                 )
             ).all()
             by_pair: dict[tuple[UUID, str], list[UUID]] = {}
-            for uid, app_id, gsub, email, phone in users:
-                for h in user_trial_hashes(app_id, google_sub=gsub, email=email, phone=phone):
+            for uid, app_id, gsub, asub, email, phone in users:
+                for h in user_trial_hashes(app_id, google_sub=gsub, apple_sub=asub, email=email, phone=phone):
                     by_pair.setdefault((app_id, h), []).append(uid)
             if by_pair:
                 matched = (

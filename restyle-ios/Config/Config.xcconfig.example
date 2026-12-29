@@ -1,0 +1,8 @@
+// Copy to Config/Local.xcconfig (gitignored) and fill in your values.
+// Note: in xcconfig, escape `//` as `/$()/` so Xcode doesn't treat it as a comment.
+
+BUNDLE_ID = com.appjs.restyle
+APPJS_BASE_URL = https:/$()/studio.appjs.tech/api
+APPJS_APP_KEY = cak_replace_with_restyle_ai_ios_app_key
+GOOGLE_IOS_CLIENT_ID =
+DEVELOPMENT_TEAM =

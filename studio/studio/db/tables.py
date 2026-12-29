@@ -302,8 +302,10 @@ class App(Base):
     device_hourly_limit: Mapped[int | None] = mapped_column(Integer)
     # end-user sign-in (see studio/endusers)
     auth_google_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    auth_apple_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     auth_phone_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     google_client_ids: Mapped[list[str]] = mapped_column(ARRAY(String(256)), server_default="{}")
+    apple_bundle_id: Mapped[str | None] = mapped_column(String(150), index=True)
     # phone sign-in: msg91 = our server texts the code (the app's own MSG91 account when set, else the
     # server's); firebase = the app verifies the number with Firebase Auth and sends us its ID token
     phone_provider: Mapped[str] = mapped_column(String(16), server_default="msg91")
@@ -335,6 +337,13 @@ class App(Base):
     google_play_service_account_enc: Mapped[str | None] = mapped_column(Text)
     google_play_service_account_email: Mapped[str | None] = mapped_column(String(320))  # shown in the console
     google_play_rtdn_token_enc: Mapped[str | None] = mapped_column(Text)
+    # Apple In-App Purchase / StoreKit 2 (studio/endusers/apple_iap.py): iOS sells subscriptions and
+    # fixed consumable coin packs (`apple_iap_topup_packs`) through Apple IAP.
+    apple_iap_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    apple_iap_topup_packs: Mapped[list[dict] | None] = mapped_column(JSONB, nullable=True)
+    apple_iap_issuer_id: Mapped[str | None] = mapped_column(String(64))
+    apple_iap_key_id: Mapped[str | None] = mapped_column(String(32))
+    apple_iap_private_key_enc: Mapped[str | None] = mapped_column(Text)
     # credit top-ups (studio/endusers/topups.py): sold in steps of topup_step up to topup_max; 0 = not sold
     topup_step: Mapped[int] = mapped_column(Integer, server_default="0")
     topup_max: Mapped[int] = mapped_column(Integer, server_default="0")
@@ -395,6 +404,13 @@ class AppUser(Base):
             postgresql_where=text("google_sub IS NOT NULL"),
         ),
         Index(
+            "ux_app_users_apple_sub",
+            "app_id",
+            "apple_sub",
+            unique=True,
+            postgresql_where=text("apple_sub IS NOT NULL AND deleted_at IS NULL"),
+        ),
+        Index(
             "uq_app_users_app_phone",
             "app_id",
             "phone",
@@ -407,6 +423,7 @@ class AppUser(Base):
     id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
     app_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), ForeignKey("apps.id", ondelete="CASCADE"))
     google_sub: Mapped[str | None] = mapped_column(String(255))
+    apple_sub: Mapped[str | None] = mapped_column(String(128))
     email: Mapped[str | None] = mapped_column(String(320))
     phone: Mapped[str | None] = mapped_column(String(20))  # E.164
     name: Mapped[str | None] = mapped_column(String(200))
@@ -474,6 +491,13 @@ class Plan(Base):
             unique=True,
             postgresql_where=text("google_play_product_id IS NOT NULL"),
         ),
+        Index(
+            "ux_plans_apple",
+            "app_id",
+            "apple_product_id",
+            unique=True,
+            postgresql_where=text("apple_product_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
@@ -498,6 +522,7 @@ class Plan(Base):
     # its product id and base plan id. Unset: the plan isn't sold through Google Play.
     google_play_product_id: Mapped[str | None] = mapped_column(String(100))
     google_play_base_plan_id: Mapped[str | None] = mapped_column(String(63))
+    apple_product_id: Mapped[str | None] = mapped_column(String(100))
     external_ids: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     created_at: Mapped[datetime] = _ts(default_now=True)
     updated_at: Mapped[datetime] = _ts(default_now=True)
@@ -596,6 +621,14 @@ class CreditTopUp(Base):
         CheckConstraint("status IN ('pending','paid','failed','cancelled')", name="status"),
         CheckConstraint("credits > 0 AND amount_minor > 0", name="positive"),
         Index("ix_credit_topups_user", "app_user_id", text("created_at DESC")),
+        Index(
+            "ux_credit_topups_provider_txn",
+            "app_id",
+            "gateway",
+            "provider_transaction_id",
+            unique=True,
+            postgresql_where=text("provider_transaction_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
@@ -603,11 +636,13 @@ class CreditTopUp(Base):
     app_user_id: Mapped[UUID] = mapped_column(
         PgUUID(as_uuid=True), ForeignKey("app_users.id", ondelete="CASCADE")
     )
+    gateway: Mapped[str] = mapped_column(String(32), server_default="razorpay")
     credits: Mapped[int] = mapped_column(Integer)
     amount_minor: Mapped[int] = mapped_column(Integer)
     currency: Mapped[str] = mapped_column(String(3))
     autorev_payment_id: Mapped[str | None] = mapped_column(String(64), unique=True)
     gateway_order_id: Mapped[str | None] = mapped_column(String(64))
+    provider_transaction_id: Mapped[str | None] = mapped_column(String(128))
     status: Mapped[str] = mapped_column(String(16), server_default="pending")
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _ts(default_now=True)

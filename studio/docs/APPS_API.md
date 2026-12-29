@@ -109,6 +109,19 @@ POST /v1/app/auth/google   {"id_token": "eyJ…"}
 
 A token for another client id, expired, or for an unverified email is 401 `invalid_token`.
 
+### Apple (iOS): `POST /v1/app/auth/apple`
+
+Present Sign in with Apple (`ASAuthorizationAppleIDProvider`) when `sign_in.apple` is true and send the
+`identityToken` JWT (plus optional `name` on first sign-in, since Apple sends the user's name only once):
+
+```
+POST /v1/app/auth/apple   {"id_token": "eyJ…", "name": "Priya Sharma"}
+-> 200 {"token": "cas_…", "expires_at": "…", "is_new": true, "user": {…}}
+```
+
+Verified against Apple's JWKS (`iss = https://appleid.apple.com`, `aud = apple_bundle_id`). Trial
+anti-abuse hashes also include `apple_sub`.
+
 ### The session
 
 - Keep `token` in encrypted storage and send it as `Authorization: Bearer <token>` on every call.
@@ -293,6 +306,16 @@ handles it and tells Studio; `POST /v1/app/subscriptions/current/cancel` also wo
 Google). Either way the plan runs to `current_period_end` with `cancel_at_period_end: true`. If Play
 can't collect a renewal, access continues through Play's grace period, then stops while the
 subscription is on hold, and comes back if the payment is fixed. A refund ends access at once.
+
+## Buying a plan & coin packs (Apple StoreKit 2 — iOS)
+
+When `payments.apple_iap` is true in `GET /v1/app`, the iOS app buys subscriptions (`plan.apple_product_id`)
+and fixed consumable coin packs (`payments.apple_topup_packs`) with StoreKit 2, setting
+`appAccountToken` to `UUID(me.id)` and sending `VerificationResult.jwsRepresentation`:
+
+- **Subscription:** `POST /v1/app/subscriptions/apple {"signed_transaction": "eyJ…"}` → 200 `PaymentOrderOut` (`gateway: "apple_iap"`, `status: "active"`). Studio verifies the ES256 `x5c` certificate chain against Apple Root CA - G3, starts a paid trial if `offerType == 1` else a full subscription, grants coins idempotently, and returns the order.
+- **Coin pack top-up:** `POST /v1/app/topups/apple {"signed_transaction": "eyJ…"}` → 200 `TopUpOut` (`status: "paid"`). Idempotent per `transactionId`.
+- **Server Notifications v2:** Point App Store Connect's server notifications URL to `POST /v1/webhooks/apple` (`{"signedPayload": "…"}`) for automatic renewals (`DID_RENEW`), cancellations (`DID_CHANGE_RENEWAL_STATUS`), grace periods, and refunds/revocations.
 
 ## Endpoints
 
