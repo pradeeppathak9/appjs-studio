@@ -78,6 +78,10 @@ CHECKOUT_TTL = timedelta(hours=1)
 # payment attempts (no in-flight payment) past this age, mark it FAILED instead of waiting for TTL.
 FAILED_CHECKOUT_AFTER = timedelta(minutes=15)
 
+# Razorpay `token.recurring_details.status` values checked right before triggering a collection.
+DEAD_TOKEN_STATUSES = ("cancelled", "expired", "rejected")
+PAUSED_TOKEN_STATUSES = ("paused",)
+
 # Razorpay's token.frequency values for UPI Autopay (mandatory on a UPI
 # authorisation order). ON_DEMAND has no fixed cycle: Razorpay's as_presented.
 UPI_TOKEN_FREQUENCY = {
@@ -591,9 +595,23 @@ def start_collection(db: Session, handler: RazorpayAPIHandler, sub: RazorpaySubs
     return txn
 
 
+def _token_recurring_status(token: dict) -> Optional[str]:
+    """Read Razorpay's `recurring_details.status` (e.g. confirmed, cancelled, paused)."""
+    details = token.get("recurring_details")
+    if not isinstance(details, dict):
+        return None
+    status = details.get("status")
+    return status.lower() if isinstance(status, str) else None
+
+
 def collect_due(db: Session, handler: RazorpayAPIHandler, app_id: str, now: Optional[datetime] = None,
                 limit: int = 500) -> dict:
-    """Start collection for one app's subscriptions coming due. Returns counts per action."""
+    """Start collection for one app's subscriptions coming due. Returns counts per action.
+
+    Right before triggering a pre-debit notification (`start_collection`), verifies the token
+    status at Razorpay so mandates cancelled or paused in the customer's UPI app are synced
+    without creating a doomed charge order.
+    """
     now = now or datetime.now(timezone.utc)
     horizon = date_to_epoch_ms(today_ist(now) + timedelta(days=COLLECT_AHEAD_DAYS))
     subs = (
@@ -607,20 +625,59 @@ def collect_due(db: Session, handler: RazorpayAPIHandler, app_id: str, now: Opti
         .limit(limit)
         .all()
     )
-    counts = {"collect": 0, "wait": 0, "halt": 0, "skip": 0}
-    halted, failed = [], []
+    counts = {"collect": 0, "wait": 0, "halt": 0, "skip": 0, "cancelled": 0}
+    changed, failed = [], []
     for sub in subs:
         action = next_action(db, sub, now)
-        counts[action] += 1
-        if action == "collect":
-            failed.append(start_collection(db, handler, sub, now))
-        elif action == "halt":
-            sub.state = "HALTED"
-            sub.last_payment_status = "FAILED"
+        if action != "collect":
+            counts[action] += 1
+            if action == "halt":
+                sub.state = "HALTED"
+                sub.last_payment_status = "FAILED"
+                db.commit()
+                changed.append(sub)
+                logger.info(f"razorpay subscription {sub.id} halted after {MAX_ATTEMPTS_PER_CYCLE} failed attempts")
+            continue
+
+        try:
+            token = handler.fetch_token(sub.razorpay_customer_id, sub.razorpay_token_id)
+        except RazorpayException as e:
+            if e.status_code == 404:
+                sub.state = "CANCELLED"
+                db.commit()
+                changed.append(sub)
+                counts["cancelled"] += 1
+                logger.info(
+                    f"razorpay subscription {sub.id} token {sub.razorpay_token_id} "
+                    "not found at Razorpay (404); marking CANCELLED"
+                )
+            else:
+                counts["wait"] += 1
+                logger.warning(f"razorpay pre-collect token check failed for {sub.id}: {e}")
+            continue
+
+        token_status = _token_recurring_status(token)
+        if token_status in DEAD_TOKEN_STATUSES:
+            sub.state = "CANCELLED"
             db.commit()
-            halted.append(sub)
-            logger.info(f"razorpay subscription {sub.id} halted after {MAX_ATTEMPTS_PER_CYCLE} failed attempts")
-    announce(db, changed=halted, failed=failed)
+            changed.append(sub)
+            counts["cancelled"] += 1
+            logger.info(
+                f"razorpay subscription {sub.id} token {sub.razorpay_token_id} "
+                f"is {token_status} at Razorpay; marking CANCELLED"
+            )
+            continue
+        if token_status in PAUSED_TOKEN_STATUSES:
+            counts["wait"] += 1
+            logger.info(
+                f"razorpay subscription {sub.id} token {sub.razorpay_token_id} "
+                "is paused at Razorpay; skipping collection"
+            )
+            continue
+
+        counts["collect"] += 1
+        failed.append(start_collection(db, handler, sub, now))
+    announce(db, changed=changed, failed=failed)
     return counts
 
 
@@ -679,3 +736,90 @@ def _payment_of(handler: RazorpayAPIHandler, txn: RazorpayTransaction) -> Option
         items = handler.fetch_order_payments(txn.razorpay_order_id).get("items", [])
         return items[0] if items else None
     return None
+
+
+def refresh_subscription(
+    db: Session,
+    handler: RazorpayAPIHandler,
+    sub: RazorpaySubscription,
+) -> tuple[RazorpaySubscription, Optional[str]]:
+    """Read-only sync of a single subscription against Razorpay (order, token, in-flight renewals).
+
+    Never creates a charge. Updates local state and announces any state/payment changes to the
+    integration via outbound webhooks. Returns ``(sub, razorpay_token_status)``.
+    """
+    before_state = sub.state
+    changed: list[RazorpaySubscription] = []
+    advanced: list[tuple[RazorpaySubscription, Optional[int]]] = []
+    failed: list[RazorpayTransaction] = []
+
+    # 1. Authorisation order check when not yet active/cancelled
+    if sub.state in ACTIVATABLE_STATES and sub.razorpay_order_id:
+        order = handler.fetch_order(sub.razorpay_order_id)
+        order_status = order.get("status")
+        if order_status in ("paid", "attempted"):
+            payments = handler.fetch_order_payments(sub.razorpay_order_id).get("items", [])
+            ranked = sorted(payments, key=lambda p: p.get("status") != "captured")
+            for p in ranked:
+                if record_first_payment(sub, p):
+                    break
+            if order_status == "paid":
+                token_id = next((p.get("token_id") for p in ranked if p.get("token_id")), None)
+                if not token_id:
+                    token_id = token_for_order(handler, sub)
+                if can_activate(sub, token_id):
+                    activate(sub, token_id)
+            elif (
+                order_status == "attempted"
+                and payments
+                and all(p.get("status") == "failed" for p in payments)
+                and sub.state in UNPAID_STATES
+            ):
+                sub.state = "FAILED"
+
+    # 2. Live token / mandate status check
+    token_status: Optional[str] = None
+    if sub.razorpay_token_id and sub.razorpay_customer_id:
+        try:
+            token = handler.fetch_token(sub.razorpay_customer_id, sub.razorpay_token_id)
+            token_status = _token_recurring_status(token)
+            if token_status in DEAD_TOKEN_STATUSES and sub.state != "CANCELLED":
+                sub.state = "CANCELLED"
+        except RazorpayException as e:
+            if e.status_code == 404:
+                token_status = "not_found"
+                if sub.state != "CANCELLED":
+                    sub.state = "CANCELLED"
+            else:
+                raise
+
+    # 3. Any unsettled renewal transactions on this subscription
+    in_flight = (
+        db.query(RazorpayTransaction)
+        .filter(
+            RazorpayTransaction.subscription_id == sub.id,
+            RazorpayTransaction.state.in_(["NOTIFIED", "INITIATED"]),
+        )
+        .order_by(RazorpayTransaction.created_at)
+        .all()
+    )
+    for txn in in_flight:
+        payment = _payment_of(handler, txn)
+        status = (payment or {}).get("status")
+        if status == "captured":
+            advanced.append((sub, sub.next_payment_date))
+            if sub not in changed:
+                changed.append(sub)
+            apply_success(txn, payment.get("id"))
+        elif status == "failed":
+            apply_failure(txn)
+            failed.append(txn)
+
+    if sub.state != before_state and sub not in changed:
+        changed.append(sub)
+
+    db.commit()
+    db.refresh(sub)
+    if changed or advanced or failed:
+        announce(db, changed=changed, advanced=advanced, failed=failed)
+    return sub, token_status

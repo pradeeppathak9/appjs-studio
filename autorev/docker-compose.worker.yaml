@@ -13,6 +13,16 @@ services:
       CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/1}
       AUTOREV_GATEWAYS: ${AUTOREV_GATEWAYS:-phonepe,razorpay}
       AUTOREV_WEBHOOK_ALLOW_PRIVATE: ${AUTOREV_WEBHOOK_ALLOW_PRIVATE:-false}
+      AUTOREV_LOG_DIR: /var/log/autorev
+      AUTOREV_LOG_SERVICE: worker
+      AUTOREV_LOG_RETENTION_DAYS: ${AUTOREV_LOG_RETENTION_DAYS:-7}
+    volumes:
+      - ./logs:/var/log/autorev
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     restart: unless-stopped
     networks:
       - appjs
@@ -25,6 +35,16 @@ services:
     environment:
       CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/1}
       AUTOREV_GATEWAYS: ${AUTOREV_GATEWAYS:-phonepe,razorpay}
+      AUTOREV_LOG_DIR: /var/log/autorev
+      AUTOREV_LOG_SERVICE: beat
+      AUTOREV_LOG_RETENTION_DAYS: ${AUTOREV_LOG_RETENTION_DAYS:-7}
+    volumes:
+      - ./logs:/var/log/autorev
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     restart: unless-stopped
     networks:
       - appjs

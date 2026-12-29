@@ -107,6 +107,30 @@ test("Razorpay subscriptions pagination and details drawer", async () => {
   await waitFor(() => expect(calls(fetch, "/razorpay-subscriptions").at(-1)?.searchParams.get("search")).toBe("jane@"));
 });
 
+test("Razorpay subscription drawer Refresh button syncs live status", async () => {
+  const fetch = stubApi({
+    "/api/auth/me": ME,
+    "/api/apps": [APP],
+    "/api/apps/app1": APP,
+    "/api/apps/app1/razorpay-subscriptions/state-counts": { ACTIVE: 1 },
+    "/api/apps/app1/razorpay-subscriptions/rsub_1/refresh": {
+      subscription: { ...SUB, state: "CANCELLED" },
+      razorpay_token_status: "cancelled",
+    },
+    "/api/apps/app1/razorpay-subscriptions": (u: URL) =>
+      u.pathname.endsWith("/transactions") ? [] : [SUB],
+  });
+  renderAt("/apps/app1/rz-subscriptions", <App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Open jane@example.com" }));
+  const drawer = await screen.findByRole("dialog");
+  expect(within(drawer).getByText("Active")).toBeInTheDocument();
+
+  await userEvent.click(within(drawer).getByRole("button", { name: "Refresh" }));
+  expect(await within(drawer).findByText("Cancelled")).toBeInTheDocument();
+  expect(within(drawer).getByText(/Mandate: cancelled/i)).toBeInTheDocument();
+  expect(calls(fetch, "/razorpay-subscriptions/rsub_1/refresh")).toHaveLength(1);
+});
+
 test("Razorpay payments tab renders one-time top-ups, pill counts, date filter, and order ID fallback", async () => {
   const fetch = stubApi({
     "/api/auth/me": ME,

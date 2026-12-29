@@ -1,3 +1,4 @@
+import logging
 import os
 import sys
 
@@ -6,10 +7,33 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from celery import Celery
 from celery.schedules import crontab
+from celery.signals import after_setup_logger, after_setup_task_logger
 
 CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "redis://redis:6379/1")
 
 celery_app = Celery("phone_worker", broker=CELERY_BROKER_URL)
+
+
+def _attach_worker_file_logging(logger, **kwargs):
+    log_dir = os.environ.get("AUTOREV_LOG_DIR", "").strip()
+    if not log_dir:
+        return
+    from app.logging_config import DEFAULT_FORMAT, DailyFileHandler, _attach_daily_handler
+
+    service = os.environ.get("AUTOREV_LOG_SERVICE", "worker").strip() or "worker"
+    try:
+        retention_days = int(os.environ.get("AUTOREV_LOG_RETENTION_DAYS", "7"))
+    except ValueError:
+        retention_days = 7
+    handler = DailyFileHandler(log_dir, service, retention_days=retention_days)
+    handler.setFormatter(logging.Formatter(DEFAULT_FORMAT))
+    _attach_daily_handler(logger, handler)
+    _attach_daily_handler(logging.getLogger("autorev"), handler)
+    logging.getLogger("autorev").setLevel(os.environ.get("AUTOREV_LOG_LEVEL", "INFO").upper())
+
+
+after_setup_logger.connect(_attach_worker_file_logging)
+after_setup_task_logger.connect(_attach_worker_file_logging)
 
 
 @celery_app.task(name="phonepe-sync-subscription-state")

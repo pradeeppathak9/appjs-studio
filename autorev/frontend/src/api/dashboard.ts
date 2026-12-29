@@ -5,6 +5,7 @@ import { rangeParams } from "../lib/dateRange";
 import { request, requestPage, type Query } from "./client";
 import type {
   PhoneStatus,
+  RazorpaySubscriptionRefresh,
   RazorpaySummary,
   RazorpayTransaction,
   ScheduledTransaction,
@@ -159,6 +160,23 @@ export function useRazorpaySubscriptionTransactions(appId: string, subscriptionI
     queryKey: ["rz-subscription-transactions", appId, subscriptionId],
     queryFn: () => request<RazorpayTransaction[]>(`${base(appId)}/razorpay-subscriptions/${subscriptionId}/transactions`),
     enabled: !!subscriptionId,
+  });
+}
+
+export function useRefreshRazorpaySubscription(appId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: (subscriptionId: string) =>
+      request<RazorpaySubscriptionRefresh>(`${base(appId)}/razorpay-subscriptions/${subscriptionId}/refresh`, {
+        method: "POST",
+      }),
+    onSuccess: (_data, subscriptionId) => {
+      qc.invalidateQueries({ queryKey: ["list"] });
+      qc.invalidateQueries({ queryKey: ["state-counts", appId] });
+      qc.invalidateQueries({ queryKey: ["rz-summary", appId] });
+      qc.invalidateQueries({ queryKey: ["rz-subscription-transactions", appId, subscriptionId] });
+    },
   });
 }
 

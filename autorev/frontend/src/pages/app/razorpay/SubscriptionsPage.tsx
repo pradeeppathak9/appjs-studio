@@ -1,8 +1,8 @@
-import { Alert, Box, Divider, Drawer, Group, Loader, Paper, Stack, Table, Text, Title, UnstyledButton } from "@mantine/core";
-import { IconRepeat } from "@tabler/icons-react";
+import { Alert, Box, Button, Divider, Drawer, Group, Loader, Paper, Stack, Table, Text, Title, UnstyledButton } from "@mantine/core";
+import { IconRefresh, IconRepeat } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import { errorMessage } from "../../../api/client";
-import { paths, usePagedList, useRazorpaySubscriptionTransactions, useStateCounts } from "../../../api/dashboard";
+import { paths, usePagedList, useRazorpaySubscriptionTransactions, useRefreshRazorpaySubscription, useStateCounts } from "../../../api/dashboard";
 import type { RazorpaySubscription } from "../../../api/types";
 import { DateRangeFilter, Fields, Mono, PageTitle, Pager, SearchBox, StateBadge, StatePills, TableCard, Th, TwoLines } from "../../../components/data";
 import { EmptyState, ListSkeleton } from "../../../components/ui";
@@ -33,23 +33,50 @@ const nextPayment = (s: RazorpaySubscription) => fmtDate(s.state === "ACTIVE" ? 
 function RazorpaySubscriptionDrawer({
   appId,
   subscription: sub,
+  onUpdated,
   onClose,
 }: {
   appId: string;
   subscription: RazorpaySubscription | null;
+  onUpdated: (sub: RazorpaySubscription) => void;
   onClose: () => void;
 }) {
   const txns = useRazorpaySubscriptionTransactions(appId, sub?.id ?? null);
+  const refresh = useRefreshRazorpaySubscription(appId);
+  const [refreshed, setRefreshed] = useState<{ id: string; tokenStatus: string | null } | null>(null);
+  const tokenStatus = refreshed && sub && refreshed.id === sub.id ? refreshed.tokenStatus : null;
+  const refreshError = refresh.isError && refresh.variables === sub?.id ? refresh.error : null;
+
   return (
     <Drawer opened={!!sub} onClose={onClose} position="right" size="xl" title={<Title order={4}>Subscription</Title>}>
       {sub && (
         <Stack gap="lg">
-          <Group gap="sm">
-            <StateBadge state={sub.state} size="md" />
-            <Text size="sm" c="dimmed">
-              Created {fmtDateTime(sub.created_at)}
-            </Text>
+          <Group justify="space-between" align="center" wrap="wrap" gap="sm">
+            <Group gap="sm">
+              <StateBadge state={sub.state} size="md" />
+              <Text size="sm" c="dimmed">
+                Created {fmtDateTime(sub.created_at)}
+                {tokenStatus ? ` · Mandate: ${humanize(tokenStatus)}` : ""}
+              </Text>
+            </Group>
+            <Button
+              size="xs"
+              variant="light"
+              leftSection={<IconRefresh size={14} />}
+              loading={refresh.isPending}
+              onClick={() =>
+                refresh.mutate(sub.id, {
+                  onSuccess: (res) => {
+                    onUpdated(res.subscription);
+                    setRefreshed({ id: sub.id, tokenStatus: res.razorpay_token_status });
+                  },
+                })
+              }
+            >
+              Refresh
+            </Button>
           </Group>
+          {refreshError && <Alert color="red">{errorMessage(refreshError)}</Alert>}
           <Fields
             items={[
               ["Email", sub.email],
@@ -205,7 +232,12 @@ export function RazorpaySubscriptionsPage() {
         </Box>
       )}
       <Pager page={list.page} pageSize={list.pageSize} total={null} hasMore={list.hasMore} onChange={list.setPage} />
-      <RazorpaySubscriptionDrawer appId={app.id} subscription={selected} onClose={() => setSelected(null)} />
+      <RazorpaySubscriptionDrawer
+        appId={app.id}
+        subscription={selected}
+        onUpdated={(updated) => setSelected(updated)}
+        onClose={() => setSelected(null)}
+      />
     </Stack>
   );
 }

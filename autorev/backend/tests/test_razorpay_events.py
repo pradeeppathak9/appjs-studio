@@ -109,6 +109,7 @@ def test_a_captured_collection_announces_the_next_date(db, client, rzp, hooks):
 
 def test_failed_attempts_and_the_halt_are_announced(db, client, rzp, hooks):
     sub_id = active_sub(db, client, rzp, due=TODAY)
+    rzp.routes["GET /customers/cust_1/tokens/token_new"] = {"id": "token_new", "recurring_details": {"status": "confirmed"}}
     rzp.routes["POST /orders"] = {"id": "order_charge"}
     rzp.routes["POST /payments/create/recurring"] = RazorpayException("declined")
 
@@ -122,6 +123,19 @@ def test_failed_attempts_and_the_halt_are_announced(db, client, rzp, hooks):
     assert db.get(RazorpaySubscription, sub_id).state == "HALTED"
     [d] = deliveries(db, "subscription.halted")
     assert d.payload["data"]["last_payment_status"] == "FAILED"
+
+
+def test_collect_due_cancelled_token_announces_revoked(db, client, rzp, hooks):
+    sub_id = active_sub(db, client, rzp, due=TODAY)
+    rzp.routes["GET /customers/cust_1/tokens/token_new"] = {
+        "id": "token_new",
+        "recurring_details": {"status": "cancelled"},
+    }
+    collect(db)
+    assert db.get(RazorpaySubscription, sub_id).state == "CANCELLED"
+    [d] = deliveries(db, "subscription.revoked")
+    assert d.object_id == sub_id
+    assert d.payload["data"]["state"] == "CANCELLED"
 
 
 def test_nothing_is_claimed_without_a_webhook_configured(db, client, rzp, monkeypatch):

@@ -3,15 +3,21 @@ from datetime import date, datetime, timedelta, timezone
 IST = timezone(timedelta(hours=5, minutes=30))
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel
 from sqlalchemy import String, case, cast, func, literal, or_, select, union_all
 from sqlalchemy.orm import Session
 
 import logging
 
+from app import razorpay_billing as rzp_billing
 from app.api_handler.phonepe import (
     InvalidSubscriptionStateError,
     PhonePeException,
     get_handler,
+)
+from app.api_handler.razorpay import (
+    RazorpayException,
+    get_handler as get_razorpay_handler,
 )
 from app import webhooks
 from app.auth import get_current_user
@@ -20,6 +26,7 @@ from app.redis import redis_client
 from app.models import (
     App,
     AppUser,
+    RazorpayApp,
     RazorpayPayment,
     RazorpaySubscription,
     RazorpayTransaction,
@@ -501,6 +508,40 @@ def get_subscription(
     return sub
 
 
+class RazorpaySubscriptionRefreshResponse(BaseModel):
+    subscription: RazorpaySubscriptionResponse
+    razorpay_token_status: str | None = None
+
+
+@router.post(
+    "/razorpay-subscriptions/{subscription_id}/refresh",
+    response_model=RazorpaySubscriptionRefreshResponse,
+)
+def refresh_razorpay_subscription(
+    app_id: str,
+    subscription_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Sync one Razorpay subscription live against Razorpay (order, token mandate, and in-flight renewals)."""
+    _get_app(app_id, current_user, db)
+    sub = (
+        db.query(RazorpaySubscription)
+        .filter(RazorpaySubscription.id == subscription_id, RazorpaySubscription.app_id == app_id)
+        .first()
+    )
+    if not sub:
+        raise HTTPException(status_code=404, detail="Subscription not found")
+    detail = db.query(RazorpayApp).filter(RazorpayApp.app_id == app_id).first()
+    handler = get_razorpay_handler(detail)
+    try:
+        sub, token_status = rzp_billing.refresh_subscription(db, handler, sub)
+    except RazorpayException as e:
+        db.rollback()
+        raise HTTPException(status_code=502, detail=f"Razorpay error: {e}")
+    return RazorpaySubscriptionRefreshResponse(subscription=sub, razorpay_token_status=token_status)
+
+
 @router.post("/subscriptions/{subscription_id}/revoke", response_model=SubscriptionResponse)
 def revoke_subscription(
     app_id: str,
@@ -807,6 +848,40 @@ def get_razorpay_subscription(
     if not sub:
         raise HTTPException(status_code=404, detail="Subscription not found")
     return sub
+
+
+class RazorpaySubscriptionRefreshResponse(BaseModel):
+    subscription: RazorpaySubscriptionResponse
+    razorpay_token_status: str | None = None
+
+
+@router.post(
+    "/razorpay-subscriptions/{subscription_id}/refresh",
+    response_model=RazorpaySubscriptionRefreshResponse,
+)
+def refresh_razorpay_subscription(
+    app_id: str,
+    subscription_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Sync one Razorpay subscription live against Razorpay (order, token mandate, and in-flight renewals)."""
+    _get_app(app_id, current_user, db)
+    sub = (
+        db.query(RazorpaySubscription)
+        .filter(RazorpaySubscription.id == subscription_id, RazorpaySubscription.app_id == app_id)
+        .first()
+    )
+    if not sub:
+        raise HTTPException(status_code=404, detail="Subscription not found")
+    detail = db.query(RazorpayApp).filter(RazorpayApp.app_id == app_id).first()
+    handler = get_razorpay_handler(detail)
+    try:
+        sub, token_status = rzp_billing.refresh_subscription(db, handler, sub)
+    except RazorpayException as e:
+        db.rollback()
+        raise HTTPException(status_code=502, detail=f"Razorpay error: {e}")
+    return RazorpaySubscriptionRefreshResponse(subscription=sub, razorpay_token_status=token_status)
 
 
 # ── Razorpay Transactions ────────────────────────────────────────────────────────

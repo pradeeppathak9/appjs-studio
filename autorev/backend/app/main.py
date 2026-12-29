@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.database import Base, engine
+from app.logging_config import configure_logging
 from app.setup import ensure_setup_token
 from app.router.admin import router as admin_router
 from app.router.auth import router as auth_router
@@ -20,11 +21,13 @@ from app.router.tasks_router import router as tasks_router
 from app.router.webhooks_router import router as webhooks_router
 
 
+configure_logging("backend")
 log = logging.getLogger("autorev")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    configure_logging("backend")
     Base.metadata.create_all(bind=engine)
     if token := ensure_setup_token():
         log.warning("First-run setup: open /setup and use setup token %s", token)

@@ -248,7 +248,11 @@ def handler():
     return RazorpayAPIHandler("k", "s")
 
 
-def charge_routes(rzp, order="order_charge", pay="pay_charge"):
+def charge_routes(rzp, order="order_charge", pay="pay_charge", token="token_new"):
+    rzp.routes[f"GET /customers/cust_1/tokens/{token}"] = {
+        "id": token,
+        "recurring_details": {"status": "confirmed"},
+    }
     rzp.routes["POST /orders"] = {"id": order}
     rzp.routes["POST /payments/create/recurring"] = {"razorpay_payment_id": pay}
 
@@ -303,6 +307,7 @@ def test_capture_settles_and_moves_the_cycle_from_the_due_date(db, client, rzp):
 
 def test_retries_daily_then_halts(db, client, rzp):
     sub_id = active_sub(db, client, rzp, due=TODAY)
+    rzp.routes["GET /customers/cust_1/tokens/token_new"] = {"id": "token_new", "recurring_details": {"status": "confirmed"}}
     rzp.routes["POST /orders"] = {"id": "order_charge"}
     rzp.routes["POST /payments/create/recurring"] = {"razorpay_payment_id": "pay_charge"}
     for attempt in range(3):
@@ -325,6 +330,7 @@ def test_retries_daily_then_halts(db, client, rzp):
 def test_charge_rejected_by_razorpay_is_a_failed_attempt(db, client, rzp):
     from app.api_handler.razorpay import RazorpayException
     sub_id = active_sub(db, client, rzp, due=TODAY)
+    rzp.routes["GET /customers/cust_1/tokens/token_new"] = {"id": "token_new", "recurring_details": {"status": "confirmed"}}
     rzp.routes["POST /orders"] = {"id": "order_charge"}
     rzp.routes["POST /payments/create/recurring"] = RazorpayException("token not confirmed")
     collect(db)
@@ -429,3 +435,144 @@ def test_charges_carry_the_setup_notes(db, client, rzp):
     ours = {"app_id": APP_ID, "subscription_id": sub_id, "txn_id": txn.id}
     assert rzp.sent("POST", "/orders")[-1]["notes"] == {**LABELS, **ours}
     assert rzp.sent("POST", "/payments/create/recurring")[0]["notes"] == {**LABELS, **ours}
+
+
+# ── pre-collection token status check ─────────────────────────────────────────
+
+def test_collect_due_cancels_when_token_is_cancelled_at_razorpay(db, client, rzp):
+    sub_id = active_sub(db, client, rzp, due=TODAY)
+    rzp.routes["GET /customers/cust_1/tokens/token_new"] = {
+        "id": "token_new",
+        "recurring_details": {"status": "cancelled"},
+    }
+    rzp.calls.clear()
+    counts = collect(db)
+    assert counts["cancelled"] == 1 and counts["collect"] == 0
+    sub = db.get(RazorpaySubscription, sub_id)
+    db.refresh(sub)
+    assert sub.state == "CANCELLED"
+    assert rzp.sent("POST", "/orders") == []
+    assert rzp.sent("POST", "/payments/create/recurring") == []
+    assert db.query(RazorpayTransaction).filter_by(subscription_id=sub_id).count() == 0
+
+
+def test_collect_due_cancels_when_token_is_404_at_razorpay(db, client, rzp):
+    from app.api_handler.razorpay import RazorpayException
+    sub_id = active_sub(db, client, rzp, due=TODAY)
+    rzp.routes["GET /customers/cust_1/tokens/token_new"] = RazorpayException("not found", status_code=404)
+    rzp.calls.clear()
+    counts = collect(db)
+    assert counts["cancelled"] == 1 and counts["collect"] == 0
+    sub = db.get(RazorpaySubscription, sub_id)
+    db.refresh(sub)
+    assert sub.state == "CANCELLED"
+    assert rzp.sent("POST", "/orders") == []
+    assert rzp.sent("POST", "/payments/create/recurring") == []
+
+
+def test_collect_due_waits_when_token_is_paused_at_razorpay(db, client, rzp):
+    sub_id = active_sub(db, client, rzp, due=TODAY)
+    rzp.routes["GET /customers/cust_1/tokens/token_new"] = {
+        "id": "token_new",
+        "recurring_details": {"status": "paused"},
+    }
+    rzp.calls.clear()
+    counts = collect(db)
+    assert counts["wait"] == 1 and counts["collect"] == 0 and counts["cancelled"] == 0
+    sub = db.get(RazorpaySubscription, sub_id)
+    db.refresh(sub)
+    assert sub.state == "ACTIVE"
+    assert rzp.sent("POST", "/orders") == []
+    assert rzp.sent("POST", "/payments/create/recurring") == []
+
+
+def test_collect_due_waits_on_transient_token_lookup_error(db, client, rzp):
+    from app.api_handler.razorpay import RazorpayException
+    sub_id = active_sub(db, client, rzp, due=TODAY)
+    rzp.routes["GET /customers/cust_1/tokens/token_new"] = RazorpayException("upstream error", status_code=502)
+    rzp.calls.clear()
+    counts = collect(db)
+    assert counts["wait"] == 1 and counts["collect"] == 0 and counts["cancelled"] == 0
+    sub = db.get(RazorpaySubscription, sub_id)
+    db.refresh(sub)
+    assert sub.state == "ACTIVE"
+    assert rzp.sent("POST", "/orders") == []
+    assert rzp.sent("POST", "/payments/create/recurring") == []
+    assert db.query(RazorpayTransaction).filter_by(subscription_id=sub_id).count() == 0
+
+
+def test_collect_due_only_checks_token_when_due(db, client, rzp):
+    # Future subscription outside horizon: token endpoint is not even stubbed and must not be called.
+    active_sub(db, client, rzp, due=TODAY + timedelta(days=5))
+    # Trial subscription inside horizon but still before TRIAL_CHARGE_LEAD: skipped without token lookup.
+    trial_sub_id = active_sub(db, client, rzp, due=TODAY + timedelta(days=1))
+    trial_sub = db.get(RazorpaySubscription, trial_sub_id)
+    trial_sub.trail_days = 7
+    trial_sub.first_paid_at = NOW - timedelta(days=6)
+    db.commit()
+    rzp.calls.clear()
+    counts = collect(db)
+    assert counts["skip"] == 1 and counts["collect"] == 0
+    assert rzp.sent("GET", "/customers/cust_1/tokens/token_new") == []
+
+
+# ── manual live refresh ───────────────────────────────────────────────────────
+
+def test_refresh_subscription_cancels_on_cancelled_token(db, client, rzp):
+    sub_id = active_sub(db, client, rzp, due=TODAY + timedelta(days=2))
+    sub = db.get(RazorpaySubscription, sub_id)
+    rzp.routes["GET /customers/cust_1/tokens/token_new"] = {
+        "id": "token_new",
+        "recurring_details": {"status": "cancelled"},
+    }
+    updated, token_status = billing.refresh_subscription(db, handler(), sub)
+    assert updated.state == "CANCELLED"
+    assert token_status == "cancelled"
+
+
+def test_refresh_subscription_keeps_active_on_paused_token(db, client, rzp):
+    sub_id = active_sub(db, client, rzp, due=TODAY + timedelta(days=2))
+    sub = db.get(RazorpaySubscription, sub_id)
+    rzp.routes["GET /customers/cust_1/tokens/token_new"] = {
+        "id": "token_new",
+        "recurring_details": {"status": "paused"},
+    }
+    updated, token_status = billing.refresh_subscription(db, handler(), sub)
+    assert updated.state == "ACTIVE"
+    assert token_status == "paused"
+
+
+def test_refresh_subscription_activates_paid_order_and_settles_inflight(db, client, rzp):
+    sub_id = set_up(client, rzp)
+    sub = db.get(RazorpaySubscription, sub_id)
+    rzp.routes["GET /orders/order_auth"] = {"id": "order_auth", "status": "paid"}
+    rzp.routes["GET /orders/order_auth/payments"] = {
+        "items": [{"id": "pay_t", "status": "captured", "amount": 900, "token_id": "token_new"}]
+    }
+    rzp.routes["GET /customers/cust_1/tokens/token_new"] = {
+        "id": "token_new",
+        "recurring_details": {"status": "confirmed"},
+    }
+    updated, token_status = billing.refresh_subscription(db, handler(), sub)
+    assert (updated.state, updated.razorpay_token_id, token_status) == ("ACTIVE", "token_new", "confirmed")
+    assert updated.first_payment_id == "pay_t"
+
+    # Now add an in-flight renewal transaction and refresh to settle it
+    due_before = updated.next_payment_date
+    txn = RazorpayTransaction(
+        id="txn_inflight",
+        subscription_id=sub_id,
+        amount=updated.amount,
+        state="INITIATED",
+        razorpay_order_id="order_ren",
+        razorpay_payment_id="pay_ren",
+        payment_due_date=due_before,
+    )
+    db.add(txn)
+    db.commit()
+    rzp.routes["GET /payments/pay_ren"] = {"id": "pay_ren", "status": "captured"}
+    updated, token_status = billing.refresh_subscription(db, handler(), updated)
+    db.refresh(txn)
+    assert txn.state == "SUCCESS"
+    assert updated.total_payments == 1
+    assert updated.next_payment_date > due_before
