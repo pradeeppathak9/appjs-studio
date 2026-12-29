@@ -9,7 +9,7 @@ Cross-agent navigation and rules for the **AppJs** monorepo (`appjs-studio`). Re
 | `infra/` | Shared Infrastructure | Postgres 17 (`appjs` DB, schema + role per app), Redis 7, Caddy 2 HTTPS | Docker Compose | Postgres `:5432`, Redis `:6379` | Edge HTTPS (`appjs` network) | [`infra/CLAUDE.md`](infra/CLAUDE.md) |
 | `studio/` | AppJs Studio | Template-driven AI image/video generation, end-user auth, credits, plans, top-ups, admin console, `/v1/app/*` mobile API | Python 3.12 (`uv`, FastAPI, SQLAlchemy, Alembic) + `web/` React 19 / Mantine / Vite | API `:8010`, Web `:5173` / `:8080` | `https://studio.appjs.tech` | [`studio/CLAUDE.md`](studio/CLAUDE.md) |
 | `restyle/` | **Rangpix** (Android) | Consumer AI photo & travel app (`com.appjs.restyle`, Studio slug `restyle-ai`) talking to Studio `/v1/app/*` | Kotlin, Jetpack Compose, Material 3, Gradle | Device / Emulator | Google Play (`com.appjs.restyle`) | [`restyle/CLAUDE.md`](restyle/CLAUDE.md) |
-| `mirra-android/` | **Mirra AI** (Android) | Consumer AI virtual try-on & fashion studio app (`com.appjs.mirra`, Studio slug `mirra-ai`) talking to Studio `/v1/app/*` | Kotlin, Jetpack Compose, Material 3, Cashfree PG SDK, Gradle | Device / Emulator | Google Play (`com.appjs.mirra`) | [`mirra-android/CLAUDE.md`](mirra-android/CLAUDE.md) |
+| `mirra-android/` | **Drapix** (Android) | Consumer AI virtual try-on & fashion studio app (`com.appjs.mirra`, Studio slug `mirra-ai`) talking to Studio `/v1/app/*` | Kotlin, Jetpack Compose, Material 3, Cashfree PG SDK, Gradle | Device / Emulator | Google Play (`com.appjs.mirra`) | [`mirra-android/CLAUDE.md`](mirra-android/CLAUDE.md) |
 | `autorev/` | autorev Payments | Recurring subscription billing (UPI Autopay / Razorpay, Cashfree, PhonePe), one-time orders, signed outbound webhooks | FastAPI (`requirements*.txt`), Celery + Redis, `frontend/` React 19 / Mantine | API `:8000`, Web `:3000`, Flower `:5555` | Internal / `AUTOREV_DOMAIN` | [`autorev/CLAUDE.md`](autorev/CLAUDE.md) |
 | `website/` | Company Site | APPJS Technologies landing, privacy, terms, account deletion pages | Static HTML / CSS | — | `https://appjs.tech` | [`website/CLAUDE.md`](website/CLAUDE.md) |
 | `restyle-web/` | Restyle Web *(retired)* | Legacy web client (not deployed since 2026-12-25; domain redirects to Play Store) | React 19 / Vite / nginx | `:5180` | Retired | [`restyle-web/CLAUDE.md`](restyle-web/CLAUDE.md) |
@@ -41,7 +41,7 @@ Cross-agent navigation and rules for the **AppJs** monorepo (`appjs-studio`). Re
 - **Screens:** `restyle/app/src/main/java/com/appjs/restyle/ui/screens/` (`SplashScreen.kt`, `AuthScreens.kt`, `HomeScreen.kt`, `CreateScreens.kt`, `SubscribeScreen.kt`, `TopUpScreen.kt`, `UpiPicker.kt`, `QrSheet.kt`)
 - **Play Store copy:** `restyle/play-store/listing.md`
 
-### Mirra AI Android (`mirra-android/`)
+### Drapix Android (`mirra-android/`)
 - **Build & signing config:** `mirra-android/app/build.gradle.kts`, `mirra-android/gradle/libs.versions.toml`, `mirra-android/local.properties` *(gitignored)*
 - **App state & navigation:** `mirra-android/app/src/main/java/com/appjs/mirra/MainActivity.kt`, `AppViewModel.kt`
 - **Data layer:** `mirra-android/app/src/main/java/com/appjs/mirra/data/` (`Api.kt`, `Models.kt`, `LocalStore.kt`, `GoogleAuth.kt`, `CashfreeCheckout.kt`, `RazorpayCheckout.kt`, `PlayBilling.kt`, `MetaEvents.kt`, `Services.kt`)

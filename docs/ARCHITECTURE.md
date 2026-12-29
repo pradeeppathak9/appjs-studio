@@ -6,7 +6,7 @@ This document explains how the AppJs platform services fit together and provides
 
 ```mermaid
 flowchart LR
-    User["Android Users<br/>Rangpix (com.appjs.restyle)<br/>Mirra AI (com.appjs.mirra)"]
+    User["Android Users<br/>Rangpix (com.appjs.restyle)<br/>Drapix (com.appjs.mirra)"]
     Play["Google Play<br/>(Optional Billing / Console)"]
     Rzp["Razorpay / Cashfree / PhonePe<br/>(UPI Autopay & One-Time)"]
     AI["AI Providers<br/>(Gemini / OpenAI / fal / OpenRouter)"]
@@ -55,7 +55,7 @@ flowchart LR
 - **Docker network `appjs`**: External bridge network shared by `infra`, `studio`, and `autorev` containers.
 
 ### 2. `studio/` — AppJs Studio
-Backend + admin console powering mobile apps (**Rangpix** `restyle-ai` and **Mirra AI** `mirra-ai`).
+Backend + admin console powering mobile apps (**Rangpix** `restyle-ai` and **Drapix** `mirra-ai`).
 
 - **Auth & End Users (`studio/studio/endusers/`)**:
   - `service.py`, `google.py`, `firebase.py`, `sms.py`: Per-app end-user accounts supporting Google Credential Manager (`POST /v1/app/auth/google`), Firebase phone auth (`POST /v1/app/auth/firebase`), and MSG91 OTP (`POST /v1/app/auth/otp/{send,verify}`).

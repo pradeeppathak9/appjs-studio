@@ -1,6 +1,6 @@
 # Payment Workflows — Razorpay & Cashfree Multi-Gateway
 
-End-to-end documentation of how recurring UPI Autopay subscriptions and one-time coin top-ups flow across **Rangpix (`restyle/`)**, **Mirra AI (`mirra-android/`)**, **AppJs Studio (`studio/`)**, and **autorev (`autorev/`)**, with zero-downtime backend switching between **Razorpay** and **Cashfree**.
+End-to-end documentation of how recurring UPI Autopay subscriptions and one-time coin top-ups flow across **Rangpix (`restyle/`)**, **Drapix (`mirra-android/`)**, **AppJs Studio (`studio/`)**, and **autorev (`autorev/`)**, with zero-downtime backend switching between **Razorpay** and **Cashfree**.
 
 ---
 
