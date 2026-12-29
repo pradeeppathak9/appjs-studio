@@ -27,6 +27,8 @@ data class StyleTemplate(
     val travelAnywhere: Boolean = false,
     /** Tagged `try-on` in Studio (or 2+ photo slots): the hero "Try Any Outfit" template. */
     val tryOn: Boolean = false,
+    /** Tagged `model-studio` in Studio: hidden from Lookbook grid, opened from "Set your Model photo". */
+    val modelStudio: Boolean = false,
     /** Raw Studio tags (lowercased), used for Women/Men style filtering. */
     val tags: Set<String> = emptySet(),
     val subtitle: String = "",
@@ -101,11 +103,14 @@ class Media(val file: java.io.File, val isVideo: Boolean)
 object Templates {
     var all by mutableStateOf<List<StyleTemplate>>(emptyList())
 
-    /** Non-travel, non-try-on lookbook styles shown in the main grid. */
-    val styles: List<StyleTemplate> get() = all.filter { !it.tryOn }
+    /** Non-travel, non-try-on, non-model-studio lookbook styles shown in the main grid. */
+    val styles: List<StyleTemplate> get() = all.filter { !it.tryOn && !it.modelStudio }
 
     /** The hero 2-slot "Try Any Outfit" template (discovered dynamically by tag or 2+ slots). */
     val tryOnHero: StyleTemplate? get() = all.firstOrNull { it.tryOn } ?: all.firstOrNull { it.slots.size >= 2 }
+
+    /** Dedicated AI Studio Model creator template (tagged `model-studio` in Studio). */
+    val modelStudioTemplate: StyleTemplate? get() = all.firstOrNull { it.modelStudio }
 
     fun lookbooks(pref: StylePreference): List<StyleTemplate> = styles.filter { t ->
         val tag = pref.tag ?: return@filter true
@@ -168,6 +173,7 @@ object Templates {
     private const val TRAVEL_TAG = "travel"
     private const val TRAVEL_ANYWHERE_TAG = "travel-anywhere"
     private const val TRY_ON_TAG = "try-on"
+    private const val MODEL_STUDIO_TAG = "model-studio"
     private const val MAX_TRENDING = 5
 
     private val palette = listOf(
@@ -199,6 +205,7 @@ object Templates {
             travel = TRAVEL_TAG in tags || category.equals("Travel", ignoreCase = true),
             travelAnywhere = TRAVEL_ANYWHERE_TAG in tags || slug == TRAVEL_ANYWHERE_TAG,
             tryOn = TRY_ON_TAG in tags || parsedSlots.size >= 2,
+            modelStudio = MODEL_STUDIO_TAG in tags,
             tags = tags,
             subtitle = description,
             coverUrl = o.str("cover_url"),

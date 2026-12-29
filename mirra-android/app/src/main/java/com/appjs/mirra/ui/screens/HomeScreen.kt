@@ -40,8 +40,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -215,6 +217,7 @@ private fun TryOnTab(
     var occasion by rememberSaveable { mutableStateOf("All") }
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
+    var showModelSheet by rememberSaveable { mutableStateOf(false) }
 
     val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) vm.setMyModel(uri)
@@ -269,9 +272,7 @@ private fun TryOnTab(
         item(span = StaggeredGridItemSpan.FullLine) {
             MyModelBanner(
                 modelBitmap = vm.myModelBitmap,
-                onPickModel = {
-                    modelPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                },
+                onPickModel = { showModelSheet = true },
             )
         }
 
@@ -347,6 +348,26 @@ private fun TryOnTab(
             }
         }
     }
+
+    if (showModelSheet) {
+        ModelSetupSheet(
+            hasModel = vm.myModelBitmap != null,
+            studioTemplate = vm.modelStudioTemplate,
+            onCreateStudioModel = { t ->
+                showModelSheet = false
+                onPick(t)
+            },
+            onUploadPhoto = {
+                showModelSheet = false
+                modelPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onRemoveModel = {
+                showModelSheet = false
+                vm.clearMyModel()
+            },
+            onDismiss = { showModelSheet = false },
+        )
+    }
 }
 
 @Composable
@@ -394,7 +415,7 @@ private fun MyModelBanner(
                 )
                 Text(
                     if (modelBitmap != null) "Auto-applied for 1-tap try-ons · Tap to change"
-                    else "Upload 1 portrait once for instant 1-tap try-ons",
+                    else "Upload a photo or create an AI Studio Model",
                     fontSize = 12.sp,
                     color = MColors.Muted,
                     maxLines = 1,
@@ -412,6 +433,151 @@ private fun MyModelBanner(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ModelSetupSheet(
+    hasModel: Boolean,
+    studioTemplate: StyleTemplate?,
+    onCreateStudioModel: (StyleTemplate) -> Unit,
+    onUploadPhoto: () -> Unit,
+    onRemoveModel: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MColors.Surface) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 20.dp).navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                if (hasModel) "Update your Model photo" else "Set up your Model photo",
+                style = MaterialTheme.typography.headlineSmall,
+                color = MColors.Ink,
+            )
+            Text(
+                "Used automatically across every lookbook & try-on.",
+                fontSize = 13.sp,
+                color = MColors.Muted,
+            )
+
+            if (studioTemplate != null) {
+                Surface(
+                    onClick = { onCreateStudioModel(studioTemplate) },
+                    shape = RoundedCornerShape(22.dp),
+                    color = MColors.HeroBg,
+                    contentColor = MColors.HeroInk,
+                    border = BorderStroke(1.5.dp, MColors.Brand),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Box(
+                            Modifier.size(46.dp).clip(CircleShape).background(MColors.Brand.copy(alpha = 0.22f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(RIcons.Sparkles, null, tint = Color(0xFFF3B7A4), modifier = Modifier.size(22.dp))
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    "Create Studio Model from selfie",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MColors.HeroInk,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                            }
+                            Text(
+                                "Turn any selfie into a full-body model · adjust framing, pose & build",
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp,
+                                color = MColors.HeroMuted,
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MColors.Brand,
+                                contentColor = MColors.OnBrand,
+                                modifier = Modifier.padding(top = 4.dp),
+                            ) {
+                                Text(
+                                    creditsLabel(studioTemplate.credits),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                        Icon(RIcons.ChevronRight, null, tint = MColors.HeroMuted, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+
+            Surface(
+                onClick = onUploadPhoto,
+                shape = RoundedCornerShape(22.dp),
+                color = MColors.Raised,
+                contentColor = MColors.Ink,
+                border = BorderStroke(1.dp, MColors.Border),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Box(
+                        Modifier.size(46.dp).clip(CircleShape).background(MColors.Surface),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(RIcons.Image, null, tint = MColors.Ink, modifier = Modifier.size(22.dp))
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            "Upload an existing photo",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MColors.Ink,
+                        )
+                        Text(
+                            "Use a clear waist-up or full-body photo from gallery",
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            color = MColors.Muted,
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MColors.Surface,
+                        border = BorderStroke(1.dp, MColors.Border),
+                    ) {
+                        Text(
+                            "Free",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MColors.Ink,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+
+            if (hasModel) {
+                TextButton(
+                    onClick = onRemoveModel,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Remove saved model", color = MColors.Error, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }
@@ -801,11 +967,13 @@ fun ProfileScreen(
     onTopUp: () -> Unit,
     onSubscribe: () -> Unit,
     onCreations: () -> Unit,
+    onPickTemplate: (StyleTemplate) -> Unit,
     onLogout: () -> Unit,
 ) {
     val context = LocalContext.current
     var confirmingCancel by remember { mutableStateOf(false) }
     var confirmingDelete by remember { mutableStateOf(false) }
+    var showModelSheet by rememberSaveable { mutableStateOf(false) }
     val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) vm.setMyModel(uri)
     }
@@ -854,9 +1022,7 @@ fun ProfileScreen(
             Box(Modifier.padding(top = 18.dp)) {
                 MyModelBanner(
                     modelBitmap = vm.myModelBitmap,
-                    onPickModel = {
-                        modelPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    },
+                    onPickModel = { showModelSheet = true },
                 )
             }
 
@@ -954,6 +1120,25 @@ fun ProfileScreen(
                 TextButton(onClick = { confirmingDelete = false }) { Text("Keep it", color = MColors.Brand) }
             },
             containerColor = MColors.Surface,
+        )
+    }
+    if (showModelSheet) {
+        ModelSetupSheet(
+            hasModel = vm.myModelBitmap != null,
+            studioTemplate = vm.modelStudioTemplate,
+            onCreateStudioModel = { t ->
+                showModelSheet = false
+                onPickTemplate(t)
+            },
+            onUploadPhoto = {
+                showModelSheet = false
+                modelPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onRemoveModel = {
+                showModelSheet = false
+                vm.clearMyModel()
+            },
+            onDismiss = { showModelSheet = false },
         )
     }
 }

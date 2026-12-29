@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -49,6 +50,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -106,7 +108,7 @@ fun LoginScreen(vm: AppViewModel, onSignedIn: () -> Unit, onOtpSent: () -> Unit)
         if (showPicture) {
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 SampleBeforeAfter(Modifier.fillMaxSize())
-                PhotoLabel("Your photo", Modifier.align(Alignment.BottomStart))
+                PhotoLabel("Model photo", Modifier.align(Alignment.BottomStart))
                 PhotoLabel("Emerald Anarkali", Modifier.align(Alignment.BottomEnd))
             }
         }
@@ -153,10 +155,11 @@ fun LoginScreen(vm: AppViewModel, onSignedIn: () -> Unit, onOtpSent: () -> Unit)
                     modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
                 )
             } else {
+                HowItWorksStrip(Modifier.padding(top = 14.dp))
                 vm.error?.let {
-                    Text(it, fontSize = 13.sp, color = MColors.Error, modifier = Modifier.padding(top = 20.dp))
+                    Text(it, fontSize = 13.sp, color = MColors.Error, modifier = Modifier.padding(top = 14.dp))
                 }
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(16.dp))
             }
         }
         Column(
@@ -259,6 +262,43 @@ private fun PhotoLabel(text: String, modifier: Modifier) {
     Box(
         modifier.padding(16.dp).background(MColors.Scrim, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 6.dp),
     ) { Text(text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MColors.White) }
+}
+
+/** Compact 3-step visual guide on the Welcome screen explaining how Drapix works. */
+@Composable
+private fun HowItWorksStrip(modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MColors.Surface,
+        border = BorderStroke(1.dp, MColors.Border),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            HowItWorksStep("1", "Model photo", "Selfie or full", Modifier.weight(1f))
+            Text("→", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MColors.Brand, modifier = Modifier.padding(horizontal = 4.dp))
+            HowItWorksStep("2", "Pick outfit", "Look or photo", Modifier.weight(1f))
+            Text("→", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MColors.Brand, modifier = Modifier.padding(horizontal = 4.dp))
+            HowItWorksStep("3", "Try it on", "In seconds", Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun HowItWorksStep(number: String, title: String, subtitle: String, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Box(
+            Modifier.size(22.dp).clip(CircleShape).background(MColors.BrandTint),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(number, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MColors.Brand)
+        }
+        Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MColors.Ink, textAlign = TextAlign.Center, maxLines = 1)
+        Text(subtitle, fontSize = 10.sp, color = MColors.Muted, textAlign = TextAlign.Center, maxLines = 1)
+    }
 }
 
 @Composable

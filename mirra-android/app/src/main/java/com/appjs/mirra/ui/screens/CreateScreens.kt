@@ -279,9 +279,13 @@ fun UploadScreen(
                         )
                     }
                     vm.error?.let { Text(it, fontSize = 13.sp, lineHeight = 18.sp, color = MColors.Error) }
-                    PrimaryButton("Upload your photo", onClick = openGallery, icon = RIcons.Image)
+                    PrimaryButton(
+                        if (t.modelStudio) "Upload your selfie" else "Upload your photo",
+                        onClick = openGallery,
+                        icon = RIcons.Image,
+                    )
                     SecondaryButton(
-                        "Take a mirror photo",
+                        if (t.modelStudio) "Take a selfie" else "Take a mirror photo",
                         onClick = openCamera,
                         modifier = Modifier.fillMaxWidth(),
                         icon = RIcons.Camera,
@@ -302,6 +306,7 @@ fun UploadScreen(
                 ) {
                     StyleHeaderRow(
                         t = t,
+                        showSwitch = !t.modelStudio,
                         onSwitch = { if (!vm.generating) switchingStyle = true },
                         modifier = Modifier.padding(horizontal = 20.dp),
                     )
@@ -346,8 +351,13 @@ fun UploadScreen(
                                 icon = RIcons.Image,
                             )
                         } else if (vm.canAfford) {
+                            val actionLabel = when {
+                                t.modelStudio -> "Create Studio Model"
+                                t.video -> "Create video"
+                                else -> "Try On"
+                            }
                             PrimaryButton(
-                                text = "${if (t.video) "Create video" else "Try On"} · ${creditsLabel(t.credits)}",
+                                text = "$actionLabel · ${creditsLabel(t.credits)}",
                                 onClick = { vm.generate(onGenerated) },
                                 enabled = vm.photosReady,
                             )
@@ -399,7 +409,12 @@ fun UploadScreen(
 
 /** Compact selected-style card with a Switch button to open the style picker sheet. */
 @Composable
-private fun StyleHeaderRow(t: StyleTemplate, onSwitch: () -> Unit, modifier: Modifier = Modifier) {
+private fun StyleHeaderRow(
+    t: StyleTemplate,
+    onSwitch: () -> Unit,
+    modifier: Modifier = Modifier,
+    showSwitch: Boolean = true,
+) {
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MColors.Surface,
@@ -419,20 +434,22 @@ private fun StyleHeaderRow(t: StyleTemplate, onSwitch: () -> Unit, modifier: Mod
                     Text(t.category, style = MaterialTheme.typography.bodySmall, color = MColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Surface(
-                onClick = onSwitch,
-                shape = RoundedCornerShape(50),
-                color = MColors.Raised,
-                contentColor = MColors.Ink,
-                modifier = Modifier.height(34.dp),
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+            if (showSwitch) {
+                Surface(
+                    onClick = onSwitch,
+                    shape = RoundedCornerShape(50),
+                    color = MColors.Raised,
+                    contentColor = MColors.Ink,
+                    modifier = Modifier.height(34.dp),
                 ) {
-                    Icon(RIcons.Grid, null, modifier = Modifier.size(14.dp))
-                    Text("Switch", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        Modifier.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(RIcons.Grid, null, modifier = Modifier.size(14.dp))
+                        Text("Switch", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }
@@ -914,13 +931,34 @@ fun ResultScreen(
                 Text(t.name, style = MaterialTheme.typography.titleLarge)
                 Text("${creditsLabel(vm.credits)} left", fontSize = 14.sp, color = MColors.Muted)
             }
-            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (t.modelStudio && after != null) {
                 PrimaryButton(
-                    "Share",
-                    onClick = { vm.shareIntent()?.let(context::startActivity) },
-                    icon = RIcons.Share,
-                    modifier = Modifier.weight(1f),
+                    "Use as My Model",
+                    onClick = {
+                        vm.setMyModel(after)
+                        Toast.makeText(context, "Saved as My Model", Toast.LENGTH_SHORT).show()
+                        onClose()
+                    },
+                    icon = RIcons.Person,
+                    modifier = Modifier.padding(horizontal = 20.dp),
                 )
+            }
+            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (t.modelStudio && after != null) {
+                    SecondaryButton(
+                        "Share",
+                        onClick = { vm.shareIntent()?.let(context::startActivity) },
+                        icon = RIcons.Share,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    PrimaryButton(
+                        "Share",
+                        onClick = { vm.shareIntent()?.let(context::startActivity) },
+                        icon = RIcons.Share,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 RoundButton(
                     RIcons.Download,
                     if (saving) "Saving" else "Save to phone",
@@ -948,14 +986,22 @@ fun ResultScreen(
                 }
             }
             if (others.isNotEmpty()) {
-                Text("Same photo, new style", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp))
+                Text(
+                    if (t.modelStudio) "Try your new Model in a look" else "Same photo, new style",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(others, key = { it.id }) { o ->
                         Column(
                             Modifier
                                 .width(80.dp)
                                 .clip(RoundedCornerShape(16.dp))
-                                .clickable(role = Role.Button) { onTryStyle(o.id) }
+                                .clickable(role = Role.Button) {
+                                    if (t.modelStudio && after != null) vm.setMyModel(after)
+                                    onTryStyle(o.id)
+                                }
                                 .semantics(mergeDescendants = true) { contentDescription = "Try ${o.name}" },
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(5.dp),

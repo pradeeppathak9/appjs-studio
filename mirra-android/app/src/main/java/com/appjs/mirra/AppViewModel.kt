@@ -336,11 +336,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun setMyModel(bitmap: Bitmap) {
+        myModelBitmap = bitmap
+        error = null
+        viewModelScope.launch {
+            runCatching { store.saveMyModel(bitmap) }
+                .onSuccess { path -> myModelPath = path }
+                .onFailure { error = "Couldn't save that model photo." }
+        }
+    }
+
     fun clearMyModel() {
         store.clearMyModel()
         myModelPath = null
         myModelBitmap = null
     }
+
+    val modelStudioTemplate: StyleTemplate? get() = Templates.modelStudioTemplate
 
     fun onSharedOutfitReceived(uri: Uri) {
         pendingSharedOutfit = uri
@@ -717,8 +729,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             photos.clear()
             photos.putAll(kept)
         }
-        // Auto-attach the user's saved "My Model" photo to the main slot for true 1-tap try-on.
-        if (new.mainSlot !in photos) {
+        // Auto-attach the user's saved "My Model" photo to the main slot for true 1-tap try-on
+        // (skip for Studio Model creator so the user uploads a fresh selfie/portrait cleanly).
+        if (!new.modelStudio && new.mainSlot !in photos) {
             myModelBitmap?.let { photos[new.mainSlot] = it }
         }
     }
@@ -742,7 +755,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     photos[slot] = bmp
                     error = null
                     // Save the user's first base portrait automatically as "My Model" for future 1-tap try-ons.
-                    if (slot == template.mainSlot && myModelBitmap == null) {
+                    if (slot == template.mainSlot && myModelBitmap == null && !template.modelStudio) {
                         val path = store.saveMyModel(bmp)
                         myModelPath = path
                         myModelBitmap = bmp
@@ -840,13 +853,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** "Try another style" from the result screen: reuse the original photo. */
+    /** "Try another style" from the result screen: reuse the original photo (or the generated Studio Model). */
     fun restyleCurrent(templateId: String? = null) {
         val c = current ?: return
+        val fromModelStudio = Templates.byId(c.templateId)?.modelStudio == true
         if (c.id != photosFor) photos.clear() // the others were for another creation
         selectTemplate(templateId ?: c.templateId)
         ratio = c.ratio
-        currentOriginal?.let { photos[template.mainSlot] = it }
+        val base = if (fromModelStudio && templateId != null && templateId != c.templateId) {
+            currentResult ?: currentOriginal
+        } else {
+            currentOriginal
+        }
+        base?.let { photos[template.mainSlot] = it }
     }
 
     fun saveCurrent(onResult: (Boolean) -> Unit) {

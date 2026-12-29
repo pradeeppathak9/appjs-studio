@@ -259,6 +259,11 @@ fun MirraApp(vm: AppViewModel = viewModel()) {
                     homeTab = HomeTab.Wardrobe
                     nav.popBackStack()
                 },
+                onPickTemplate = {
+                    vm.clearPhotos()
+                    vm.selectTemplate(it.id)
+                    nav.navigate(Routes.Upload)
+                },
                 onLogout = {
                     nav.navigate(Routes.Login) { popUpTo(0) { inclusive = true } }
                 },
