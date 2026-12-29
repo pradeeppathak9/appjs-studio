@@ -1,5 +1,21 @@
-import { Alert, Box, Center, Group, Image, Paper, SegmentedControl, Select, Stack, Table, Text, Title, Tooltip } from "@mantine/core";
-import { IconBrandAndroid, IconDeviceDesktop, IconInbox, IconPhoto } from "@tabler/icons-react";
+import {
+  ActionIcon,
+  Alert,
+  Badge,
+  Box,
+  Center,
+  Group,
+  Image,
+  Paper,
+  SegmentedControl,
+  Select,
+  Stack,
+  Table,
+  Text,
+  Title,
+  Tooltip,
+} from "@mantine/core";
+import { IconBrandAndroid, IconDeviceDesktop, IconInbox, IconPhoto, IconX } from "@tabler/icons-react";
 import { useState } from "react";
 import { errorMessage } from "../api/client";
 import { useAppJobs, useAppTemplates, useManageTemplates, type JobFilter } from "../api/queries";
@@ -76,11 +92,12 @@ export function JobList({
   const me = useSession();
   const app = useCurrentApp();
   const editor = canEdit(app.role);
-  const [{ status, template, scope, source }, setFilters] = useJobFilters();
+  const [{ status, template, scope, source, app_user_id, user_name }, setFilters] = useJobFilters();
 
   const filter: JobFilter = { status, template };
-  if (editor && scope === "mine" && source !== "app") filter.created_by = me.id;
+  if (editor && scope === "mine" && source !== "app" && !app_user_id) filter.created_by = me.id;
   if (editor && source !== "any") filter.source = source;
+  if (editor && app_user_id) filter.app_user_id = app_user_id;
   const jobs = useAppJobs(app.id, filter);
   const shown = jobs.data?.items.length ?? 0;
   // The counts don't depend on the filters: keep them while a new filter loads.
@@ -139,6 +156,29 @@ export function JobList({
             aria-label="Status filter"
           />
           <TemplateFilter value={template} onChange={(v) => setFilters({ template: v })} />
+          {editor && app_user_id && (
+            <Badge
+              variant="light"
+              color="blue"
+              size="md"
+              tt="none"
+              pr={4}
+              data-testid="user-filter-chip"
+              rightSection={
+                <ActionIcon
+                  size="xs"
+                  variant="transparent"
+                  color="blue"
+                  aria-label="Clear user filter"
+                  onClick={() => setFilters({ app_user_id: undefined, user_name: undefined })}
+                >
+                  <IconX size={12} />
+                </ActionIcon>
+              }
+            >
+              User: {user_name || shortId(app_user_id)}
+            </Badge>
+          )}
         </Group>
       </Group>
       {jobs.error && <Alert color="red">{errorMessage(jobs.error)}</Alert>}

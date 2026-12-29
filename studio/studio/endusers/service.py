@@ -21,7 +21,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from studio.config import Settings
-from studio.db.tables import App, AppUser, AppUserSession, OtpChallenge
+from studio.db.tables import App, AppUser, AppUserSession, Job, OtpChallenge
 from studio.endusers.credits import apply_entry
 from studio.endusers.firebase import FirebaseVerifier
 from studio.endusers.google import GoogleVerifier
@@ -465,3 +465,16 @@ class AppUserService:
                 select(func.count()).where(AppUser.app_id == app_id, AppUser.deleted_at.is_(None))
             )
         return {"users": total or 0}
+
+    async def generation_counts(self, app_id: UUID, user_ids: list[UUID]) -> dict[UUID, int]:
+        if not user_ids:
+            return {}
+        async with self.db() as s:
+            rows = (
+                await s.execute(
+                    select(Job.app_user_id, func.count(Job.id))
+                    .where(Job.app_id == app_id, Job.app_user_id.in_(user_ids))
+                    .group_by(Job.app_user_id)
+                )
+            ).all()
+        return {uid: int(cnt) for uid, cnt in rows if uid is not None}

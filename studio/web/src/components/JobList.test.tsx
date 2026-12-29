@@ -116,3 +116,37 @@ test("quick prev/next chips and arrow keys step through generations while Back r
   fireEvent.click(screen.getByRole("button", { name: "Back" }));
   expect(await screen.findByText("First")).toBeInTheDocument();
 });
+
+test("filters jobs by app_user_id from URL and allows clearing the user chip", async () => {
+  vi.mocked(useAppJobs).mockReturnValue({
+    data: { items: [JOB], total: 1, counts: { total: 10, running: 0, queued: 0 } },
+  } as unknown as ReturnType<typeof useAppJobs>);
+  const router = createMemoryRouter([{ path: "/apps/a1/jobs", element: <AppJobsPage /> }], {
+    initialEntries: ["/apps/a1/jobs?scope=everyone&source=app&app_user_id=u-12345678&user_name=SHAIK%20Shakir"],
+  });
+  render(
+    <MantineProvider env="test">
+      <SessionContext.Provider value={user}>
+        <AppContext.Provider value={appAs("admin")}>
+          <RouterProvider router={router} />
+        </AppContext.Provider>
+      </SessionContext.Provider>
+    </MantineProvider>,
+  );
+
+  expect(await screen.findByTestId("user-filter-chip")).toHaveTextContent("User: SHAIK Shakir");
+  expect(useAppJobs).toHaveBeenLastCalledWith("a1", {
+    status: undefined,
+    template: undefined,
+    source: "app",
+    app_user_id: "u-12345678",
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: "Clear user filter" }));
+  expect(screen.queryByTestId("user-filter-chip")).not.toBeInTheDocument();
+  expect(useAppJobs).toHaveBeenLastCalledWith("a1", {
+    status: undefined,
+    template: undefined,
+    source: "app",
+  });
+});

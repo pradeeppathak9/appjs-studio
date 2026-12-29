@@ -2586,6 +2586,8 @@ export interface components {
             status: "active" | "blocked";
             /** Last Seen At */
             last_seen_at: string | null;
+            /** Generations Count */
+            generations_count?: number;
         };
         /** AppUserDetail */
         AppUserDetail: {
@@ -2628,6 +2630,8 @@ export interface components {
             status: "active" | "blocked";
             /** Last Seen At */
             last_seen_at: string | null;
+            /** Generations Count */
+            generations_count?: number;
             /** Subscriptions */
             subscriptions: components["schemas"]["SubscriptionAdminOut"][];
             /** Ledger */
@@ -5432,6 +5436,7 @@ export interface operations {
                 status?: string | null;
                 template?: string | null;
                 created_by?: string | null;
+                app_user_id?: string | null;
                 source?: string | null;
                 limit?: number;
             };

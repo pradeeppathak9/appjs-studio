@@ -633,11 +633,22 @@ function UserDetail({ app, userId }: { app: AppDetail; userId: string }) {
         <Badge color={u.status === "active" ? "green" : "red"}>{u.status}</Badge>
       </Group>
 
-      <Group gap="xs" align="baseline">
-        <Text fz={28} fw={700} className="tabular" data-testid="user-credits">
-          {u.credits}
-        </Text>
-        <Text c="dimmed">credits</Text>
+      <Group justify="space-between" align="center" wrap="wrap">
+        <Group gap="xs" align="baseline">
+          <Text fz={28} fw={700} className="tabular" data-testid="user-credits">
+            {u.credits}
+          </Text>
+          <Text c="dimmed">credits</Text>
+        </Group>
+        <Button
+          component={Link}
+          to={userJobsUrl(app.id, u)}
+          size="xs"
+          variant="light"
+          data-testid="user-detail-generations-link"
+        >
+          {u.generations_count ?? 0} {(u.generations_count ?? 0) === 1 ? "generation" : "generations"} →
+        </Button>
       </Group>
 
       <form
@@ -767,6 +778,16 @@ function UserDetail({ app, userId }: { app: AppDetail; userId: string }) {
 
 export const USERS_PAGE = 25;
 
+function userJobsUrl(appId: string, u: AppUserAdmin): string {
+  const params = new URLSearchParams({
+    scope: "everyone",
+    source: "app",
+    app_user_id: u.id,
+    user_name: who(u),
+  });
+  return `/apps/${appId}/jobs?${params.toString()}`;
+}
+
 /** The app's users with search and pages; a row opens the user (credits, subscription, history). */
 export function UsersTable({ app }: { app: AppDetail }) {
   const [q, setQ] = useState("");
@@ -802,13 +823,16 @@ export function UsersTable({ app }: { app: AppDetail }) {
                   <Table.Tr>
                     <Table.Th>User</Table.Th>
                     <Table.Th>Credits</Table.Th>
+                    <Table.Th>Generations</Table.Th>
                     <Table.Th>Plan</Table.Th>
                     <Table.Th>Joined</Table.Th>
                     <Table.Th>Last seen</Table.Th>
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
-                  {users.data.items.map((u) => (
+                  {users.data.items.map((u) => {
+                    const gens = u.generations_count ?? 0;
+                    return (
                     <Table.Tr key={u.id} style={{ cursor: "pointer" }} onClick={() => setOpen(u.id)} data-user={u.id}>
                       <Table.Td>
                         <Group gap={6}>
@@ -826,6 +850,20 @@ export function UsersTable({ app }: { app: AppDetail }) {
                         </Text>
                       </Table.Td>
                       <Table.Td className="tabular">{u.credits}</Table.Td>
+                      <Table.Td>
+                        <Badge
+                          component={Link}
+                          to={userJobsUrl(app.id, u)}
+                          onClick={(e) => e.stopPropagation()}
+                          variant={gens > 0 ? "light" : "subtle"}
+                          color={gens > 0 ? "blue" : "gray"}
+                          className="tabular"
+                          style={{ cursor: "pointer", textDecoration: "none" }}
+                          data-testid="user-generations-link"
+                        >
+                          {gens}
+                        </Badge>
+                      </Table.Td>
                       <Table.Td>
                         <Text size="sm">{u.subscription?.plan.name ?? "—"}</Text>
                         {u.subscription && u.subscription.provider !== "manual" && (
@@ -845,7 +883,8 @@ export function UsersTable({ app }: { app: AppDetail }) {
                         </Text>
                       </Table.Td>
                     </Table.Tr>
-                  ))}
+                    );
+                  })}
                 </Table.Tbody>
               </Table>
             </ScrollArea>

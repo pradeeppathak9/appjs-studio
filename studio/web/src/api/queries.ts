@@ -6,6 +6,7 @@ export type JobFilter = {
   status?: JobStatus;
   template?: string;
   created_by?: string;
+  app_user_id?: string;
   source?: "console" | "app";
   limit?: number;
 };

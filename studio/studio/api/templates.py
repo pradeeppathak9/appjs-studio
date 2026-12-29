@@ -319,6 +319,7 @@ async def list_app_jobs(
     status: str | None = Query(None, pattern="^(queued|running|succeeded|failed)$"),
     template: UUID | None = None,
     created_by: UUID | None = None,
+    app_user_id: UUID | None = None,
     source: str | None = Query(None, pattern="^(console|app)$"),
     limit: int = Query(50, ge=1, le=200),
     ctx: AppContext = Depends(tester),
@@ -331,6 +332,7 @@ async def list_app_jobs(
         template_id=template,
         created_by=created_by,
         app_id=ctx.app.id,
+        app_user_id=app_user_id if ctx.role >= AppRole.editor else None,
         source=source,
         limit=limit,
     )

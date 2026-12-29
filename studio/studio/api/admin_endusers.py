@@ -37,8 +37,13 @@ def plan_admin_out(p) -> PlanAdminOut:
     return PlanAdminOut.model_validate(p, from_attributes=True)
 
 
-def user_admin_out(u, active, trial_used: bool = False) -> AppUserAdminOut:
-    return AppUserAdminOut(**user_fields(u, active, trial_used), status=u.status, last_seen_at=u.last_seen_at)
+def user_admin_out(u, active, trial_used: bool = False, generations_count: int = 0) -> AppUserAdminOut:
+    return AppUserAdminOut(
+        **user_fields(u, active, trial_used),
+        status=u.status,
+        last_seen_at=u.last_seen_at,
+        generations_count=generations_count,
+    )
 
 
 def subscription_admin_out(sub, plan) -> SubscriptionAdminOut:
@@ -51,8 +56,9 @@ def subscription_admin_out(sub, plan) -> SubscriptionAdminOut:
 async def user_detail(state: AppState, u) -> AppUserDetail:
     subs = await state.billing.subscriptions(u.id)
     active = next(((s, p) for s, p in subs if s.status == "active"), None)
+    gen_counts = await state.endusers.generation_counts(u.app_id, [u.id])
     return AppUserDetail(
-        **user_admin_out(u, active, any(s.is_trial for s, _ in subs)).model_dump(),
+        **user_admin_out(u, active, any(s.is_trial for s, _ in subs), gen_counts.get(u.id, 0)).model_dump(),
         subscriptions=[subscription_admin_out(s, p) for s, p in subs],
         ledger=[entry_out(e) for e in await state.billing.history(u.id, 100)],
     )
@@ -106,10 +112,12 @@ async def list_users(
     """The app's users, newest first, a page at a time, with the total that match."""
     await state.apps.get(app_id)
     users, total = await state.endusers.page(app_id, q, limit, offset)
-    active = await state.billing.active_subscriptions([u.id for u in users])
-    trials = await state.billing.trial_users([u.id for u in users])
+    user_ids = [u.id for u in users]
+    active = await state.billing.active_subscriptions(user_ids)
+    trials = await state.billing.trial_users(user_ids)
+    gen_counts = await state.endusers.generation_counts(app_id, user_ids)
     return AppUserPage(
-        items=[user_admin_out(u, active.get(u.id), u.id in trials) for u in users],
+        items=[user_admin_out(u, active.get(u.id), u.id in trials, gen_counts.get(u.id, 0)) for u in users],
         total=total,
         limit=limit,
         offset=offset,

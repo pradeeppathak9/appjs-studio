@@ -94,5 +94,11 @@ export function MediaView({ url, mime, alt }: { url: string; mime: string; alt?:
   if (mime.startsWith("video/")) {
     return <video src={url} controls style={{ maxWidth: "100%", borderRadius: 8, display: "block" }} />;
   }
-  return <img src={url} alt={alt ?? ""} style={{ maxWidth: "100%", borderRadius: 8, display: "block" }} />;
+  return (
+    <img
+      src={url}
+      alt={alt ?? ""}
+      style={{ width: "100%", height: "auto", maxHeight: 560, objectFit: "contain", borderRadius: 8, display: "block" }}
+    />
+  );
 }

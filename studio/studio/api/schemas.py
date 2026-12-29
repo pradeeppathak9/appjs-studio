@@ -666,6 +666,7 @@ class PlanOrderIn(BaseModel):
 class AppUserAdminOut(AppUserOut):
     status: Literal["active", "blocked"]
     last_seen_at: datetime | None
+    generations_count: int = 0
 
 
 class SubscriptionAdminOut(SubscriptionOut):
