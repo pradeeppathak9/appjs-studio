@@ -103,3 +103,42 @@ test("Razorpay subscriptions pagination and details drawer", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Search" }));
   await waitFor(() => expect(calls(fetch, "/razorpay-subscriptions").at(-1)?.searchParams.get("search")).toBe("jane@"));
 });
+
+test("Razorpay payments tab renders one-time top-ups and falls back to order ID", async () => {
+  stubApi({
+    "/api/auth/me": ME,
+    "/api/apps": [APP],
+    "/api/apps/app1": APP,
+    "/api/apps/app1/razorpay-transactions": [
+      {
+        id: "p_fail_1",
+        subscription_id: null,
+        kind: "ONE_TIME",
+        phone_number: "9398818513",
+        email: "shaik@example.com",
+        amount: 10000,
+        state: "FAILED",
+        razorpay_order_id: "order_topup_1",
+        razorpay_payment_id: null,
+        created_at: "2026-12-29T11:07:00+05:30",
+      },
+      {
+        id: "p_paid_1",
+        subscription_id: null,
+        kind: "ONE_TIME",
+        phone_number: "9876543210",
+        email: "jane@example.com",
+        amount: 25000,
+        state: "PAID",
+        razorpay_order_id: "order_topup_2",
+        razorpay_payment_id: "pay_topup_2",
+        created_at: "2026-12-29T11:10:00+05:30",
+      },
+    ],
+  });
+  renderAt("/apps/app1/rz-payments", <App />);
+  expect(await screen.findByText("shaik@example.com")).toBeInTheDocument();
+  expect(screen.getAllByText("One-time")).toHaveLength(2);
+  expect(screen.getByText("order_topup_1")).toBeInTheDocument();
+  expect(screen.getByText("pay_topup_2")).toBeInTheDocument();
+});

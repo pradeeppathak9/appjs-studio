@@ -12,7 +12,10 @@ export type Subscription = S["SubscriptionResponse"];
 export type ScheduledTransaction = S["ScheduledTransactionResponse"];
 export type SubscriptionTransaction = S["SubscriptionTransactionResponse"];
 export type RazorpaySubscription = S["RazorpaySubscriptionResponse"];
-export type RazorpayTransaction = S["RazorpayTransactionResponse"];
+export type RazorpayTransaction = Omit<S["RazorpayTransactionResponse"], "subscription_id" | "kind"> & {
+  subscription_id: string | null;
+  kind: "TRIAL" | "FIRST" | "RENEWAL" | "ONE_TIME";
+};
 
 export type RazorpaySummary = {
   subscriptions_total: number;

@@ -287,11 +287,11 @@ class RazorpaySubscriptionResponse(BaseModel):
 
 class RazorpayTransactionResponse(BaseModel):
     id: str
-    subscription_id: str
+    subscription_id: str | None = None
     phone_number: str
     email: str | None
-    # TRIAL / FIRST: the authorisation payment, with and without a trial
-    kind: Literal["TRIAL", "FIRST", "RENEWAL"]
+    # TRIAL / FIRST: the authorisation payment, with and without a trial; ONE_TIME: top-up order
+    kind: Literal["TRIAL", "FIRST", "RENEWAL", "ONE_TIME"]
     amount: int
     state: str
     razorpay_order_id: str | None

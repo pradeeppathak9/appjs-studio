@@ -101,7 +101,7 @@ class RazorpayPayment(Base):
 
     amount = Column(Integer, nullable=False)          # in paise
     state = Column(String, nullable=False, default="PENDING")
-    # PENDING → PAID. A failed attempt leaves it PENDING: Razorpay lets the payer retry the same order.
+    # PENDING → PAID | FAILED | EXPIRED (a late capture still transitions to PAID).
 
     razorpay_order_id = Column(String, nullable=False)
     razorpay_payment_id = Column(String, nullable=True)   # the captured payment

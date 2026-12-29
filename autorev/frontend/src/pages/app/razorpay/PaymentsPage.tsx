@@ -41,7 +41,7 @@ export function RazorpayPaymentsPage() {
                 <Th>Amount</Th>
                 <Th>State</Th>
                 <Th>Date</Th>
-                <Th>Razorpay payment ID</Th>
+                <Th>Razorpay ID</Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -57,7 +57,7 @@ export function RazorpayPaymentsPage() {
                   </Table.Td>
                   <Table.Td style={{ whiteSpace: "nowrap" }}>{fmtDateTime(r.created_at)}</Table.Td>
                   <Table.Td>
-                    <Mono value={r.razorpay_payment_id} />
+                    <Mono value={r.razorpay_payment_id ?? r.razorpay_order_id} />
                   </Table.Td>
                 </Table.Tr>
               ))}

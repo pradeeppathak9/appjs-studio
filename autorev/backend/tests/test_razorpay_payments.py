@@ -106,3 +106,64 @@ def test_another_order_or_app_does_not_touch_it(db, client, rzp, hooks):
 def test_the_docs_sample_has_the_real_shape():
     sample = webhooks.sample_payload("payment.succeeded", "a1", "Restyle", "razorpay")
     assert sample["data"]["state"] == "PAID" and sample["data"]["external_ref"]
+
+
+def test_expire_unpaid_payments_marks_failed_expired_and_late_paid(db, client, rzp, hooks):
+    from datetime import datetime, timedelta, timezone
+    from app import razorpay_billing as billing
+    from app.api_handler.razorpay import RazorpayAPIHandler
+
+    now = datetime(2026, 12, 29, 12, 0, tzinfo=timezone.utc)
+    handler = RazorpayAPIHandler("rzp_test_x", "secret")
+
+    # 1. Attempted order with only failed payment (20m old) -> FAILED
+    p_fail = RazorpayPayment(
+        id="p_fail", app_id=APP_ID, phone_number="9876543210", name="A",
+        amount=10000, state="PENDING", razorpay_order_id="order_fail",
+        created_at=now - timedelta(minutes=20),
+    )
+    # 2. Unattempted order (2h old) -> EXPIRED
+    p_exp = RazorpayPayment(
+        id="p_exp", app_id=APP_ID, phone_number="9876543210", name="B",
+        amount=10000, state="PENDING", razorpay_order_id="order_exp",
+        created_at=now - timedelta(hours=2),
+    )
+    # 3. Attempted order with in-flight payment (20m old) -> stays PENDING
+    p_wait = RazorpayPayment(
+        id="p_wait", app_id=APP_ID, phone_number="9876543210", name="C",
+        amount=10000, state="PENDING", razorpay_order_id="order_wait",
+        created_at=now - timedelta(minutes=20),
+    )
+    # 4. Order actually paid at Razorpay (20m old) -> PAID + announced
+    p_paid = RazorpayPayment(
+        id="p_paid", app_id=APP_ID, phone_number="9876543210", name="D",
+        amount=10000, state="PENDING", razorpay_order_id="order_paid",
+        created_at=now - timedelta(minutes=20),
+    )
+    db.add_all([p_fail, p_exp, p_wait, p_paid])
+    db.commit()
+
+    rzp.routes["GET /orders/order_fail"] = {"id": "order_fail", "status": "attempted"}
+    rzp.routes["GET /orders/order_fail/payments"] = {"items": [{"id": "pay_f1", "status": "failed"}]}
+    rzp.routes["GET /orders/order_exp"] = {"id": "order_exp", "status": "created"}
+    rzp.routes["GET /orders/order_wait"] = {"id": "order_wait", "status": "attempted"}
+    rzp.routes["GET /orders/order_wait/payments"] = {"items": [{"id": "pay_w1", "status": "created"}]}
+    rzp.routes["GET /orders/order_paid"] = {"id": "order_paid", "status": "paid"}
+    rzp.routes["GET /orders/order_paid/payments"] = {"items": [{"id": "pay_ok1", "status": "captured"}]}
+
+    counts = billing.expire_unpaid_payments(db, handler, APP_ID, now=now)
+    assert counts == {"expired": 1, "failed": 1, "paid": 1, "waiting": 1}
+
+    db.expire_all()
+    assert db.get(RazorpayPayment, "p_fail").state == "FAILED"
+    assert db.get(RazorpayPayment, "p_exp").state == "EXPIRED"
+    assert db.get(RazorpayPayment, "p_wait").state == "PENDING"
+    paid_row = db.get(RazorpayPayment, "p_paid")
+    assert paid_row.state == "PAID" and paid_row.razorpay_payment_id == "pay_ok1"
+    assert len(announced(db)) == 1
+
+    # 5. Late capture webhook on an EXPIRED one-time payment still marks it PAID & announces once
+    assert send_webhook(client, captured("payment.captured", order="order_exp")).status_code == 200
+    db.expire_all()
+    assert db.get(RazorpayPayment, "p_exp").state == "PAID"
+    assert len(announced(db)) == 2

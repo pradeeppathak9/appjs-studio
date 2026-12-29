@@ -75,3 +75,4 @@ def _reconcile_razorpay():
 
 def _expire_razorpay_unpaid():
     _for_each_app("razorpay-expire-unpaid", billing.expire_unpaid, lock_ttl=10 * 60)
+    _for_each_app("razorpay-expire-unpaid-payments", billing.expire_unpaid_payments, lock_ttl=10 * 60)

@@ -3,7 +3,7 @@ from datetime import date, datetime, timedelta, timezone
 IST = timezone(timedelta(hours=5, minutes=30))
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import case, func, literal, or_, select, union_all
+from sqlalchemy import String, case, cast, func, literal, or_, select, union_all
 from sqlalchemy.orm import Session
 
 import logging
@@ -797,7 +797,22 @@ def _razorpay_payments(db: Session, app_id: str, *, state=None, subscription_id=
         RazorpaySubscription.first_payment_id.label("razorpay_payment_id"),
         RazorpaySubscription.first_paid_at.label("created_at"),
     ).where(RazorpaySubscription.app_id == app_id, RazorpaySubscription.first_payment_id.isnot(None))
-    both = union_all(renewals, first).subquery()
+    if subscription_id is None:
+        one_time = select(
+            RazorpayPayment.id,
+            cast(literal(None), String).label("subscription_id"),
+            RazorpayPayment.phone_number,
+            RazorpayPayment.email,
+            literal("ONE_TIME").label("kind"),
+            RazorpayPayment.amount,
+            RazorpayPayment.state,
+            RazorpayPayment.razorpay_order_id,
+            RazorpayPayment.razorpay_payment_id,
+            func.coalesce(RazorpayPayment.paid_at, RazorpayPayment.created_at).label("created_at"),
+        ).where(RazorpayPayment.app_id == app_id)
+        both = union_all(renewals, first, one_time).subquery()
+    else:
+        both = union_all(renewals, first).subquery()
     q = select(both)
     if state:
         q = q.where(both.c.state == state)

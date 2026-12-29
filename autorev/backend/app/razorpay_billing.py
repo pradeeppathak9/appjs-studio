@@ -28,7 +28,7 @@ from dateutil.relativedelta import relativedelta
 from sqlalchemy.orm import Session
 
 from app.api_handler.razorpay import RazorpayAPIHandler, RazorpayException
-from app.models import RazorpaySubscription, RazorpayTransaction
+from app.models import RazorpayPayment, RazorpaySubscription, RazorpayTransaction
 
 logger = logging.getLogger("autorev.razorpay")
 
@@ -367,6 +367,82 @@ def expire_unpaid(db: Session, handler: RazorpayAPIHandler, app_id: str,
                 counts["waiting"] += 1
         db.commit()
     announce(db, changed=activated)
+    return counts
+
+
+def expire_unpaid_payments(db: Session, handler: RazorpayAPIHandler, app_id: str,
+                           now: Optional[datetime] = None, limit: int = 200) -> dict:
+    """Close unpaid one-time top-up orders using the same thresholds as subscription checkouts:
+    - after FAILED_CHECKOUT_AFTER (15m): attempted order with only failed payments → FAILED;
+    - after CHECKOUT_TTL (1h): remaining unattempted PENDING orders → EXPIRED;
+    - if Razorpay shows the order paid after all, mark PAID and announce payment.succeeded.
+    A late capture webhook on FAILED or EXPIRED still transitions the order to PAID.
+    """
+    now = now or datetime.now(timezone.utc)
+    min_age = min(CHECKOUT_TTL, FAILED_CHECKOUT_AFTER)
+    rows = (
+        db.query(RazorpayPayment)
+        .filter(
+            RazorpayPayment.app_id == app_id,
+            RazorpayPayment.state == "PENDING",
+            RazorpayPayment.created_at < now - min_age,
+        )
+        .order_by(RazorpayPayment.created_at.desc())
+        .limit(limit)
+        .all()
+    )
+    counts = {"expired": 0, "failed": 0, "paid": 0, "waiting": 0}
+    paid_now = []
+    for p in rows:
+        created = p.created_at
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        past_ttl = created < now - CHECKOUT_TTL
+        try:
+            order = handler.fetch_order(p.razorpay_order_id)
+            order_status = order.get("status")
+            paid = order_status == "paid"
+            items = (
+                handler.fetch_order_payments(p.razorpay_order_id).get("items", [])
+                if order_status in ("paid", "attempted")
+                else []
+            )
+            captured_id = next((i.get("id") for i in items if i.get("status") == "captured"), None)
+            in_flight = order_status == "attempted" and any(
+                i.get("status") in ("created", "authorized", "captured") for i in items
+            )
+            all_failed = (
+                order_status == "attempted"
+                and bool(items)
+                and all(i.get("status") == "failed" for i in items)
+            )
+        except RazorpayException as e:
+            db.rollback()
+            logger.warning(f"razorpay unpaid one-time payment lookup failed for {p.id}: {e}")
+            continue
+        db.flush()
+        db.refresh(p, with_for_update=True)
+        if p.state == "PENDING":
+            if paid:
+                p.state = "PAID"
+                p.paid_at = now
+                if captured_id and not p.razorpay_payment_id:
+                    p.razorpay_payment_id = captured_id
+                paid_now.append(p)
+                counts["paid"] += 1
+            elif in_flight:
+                counts["waiting"] += 1
+            elif all_failed:
+                p.state = "FAILED"
+                counts["failed"] += 1
+            elif past_ttl:
+                p.state = "EXPIRED"
+                counts["expired"] += 1
+            else:
+                counts["waiting"] += 1
+        db.commit()
+    if paid_now:
+        announce(db, paid=paid_now)
     return counts
 
 
