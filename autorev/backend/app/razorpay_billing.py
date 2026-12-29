@@ -67,10 +67,11 @@ VALIDITY_GRACE_DAYS = 6
 # How far back to look for a first payment that was never recorded.
 FIRST_PAYMENT_LOOKBACK = timedelta(days=90)
 
-# Waiting for the authorisation payment. EXPIRED is the same wait, given up on: a payment that
-# arrives after all activates it like any other.
+# Waiting for the authorisation payment. EXPIRED and FAILED are the same wait, given up on: the order
+# can still be paid (another try on it, or a bank that confirms late), and a payment that arrives
+# after all activates it like any other. See can_activate for the one exception.
 UNPAID_STATES = ("INITIATED", "AUTHORIZATION_PENDING")
-ACTIVATABLE_STATES = (*UNPAID_STATES, "EXPIRED")
+ACTIVATABLE_STATES = (*UNPAID_STATES, "EXPIRED", "FAILED")
 # How long an unattempted checkout may stay unpaid before moving to EXPIRED.
 CHECKOUT_TTL = timedelta(hours=1)
 # UPI intent/collect requests time out within minutes. Once an attempted checkout has only failed
@@ -220,6 +221,12 @@ def token_for_order(handler: RazorpayAPIHandler, sub: RazorpaySubscription) -> O
     if not tokens:
         return None
     return max(tokens, key=lambda t: t.get("created_at") or 0).get("id")
+
+
+def can_activate(sub: RazorpaySubscription, token_id: Optional[str]) -> bool:
+    """Whether an authorisation on `token_id` starts `sub`. A mandate the bank rejected stays FAILED,
+    however often its payment is reported: the rejected token is kept on the subscription."""
+    return bool(token_id) and sub.state in ACTIVATABLE_STATES and token_id != sub.razorpay_token_id
 
 
 def activate(sub: RazorpaySubscription, token_id: str) -> None:

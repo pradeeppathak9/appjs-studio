@@ -37,9 +37,10 @@ from datetime import UTC, date, datetime, timedelta, timezone
 from uuid import UUID
 
 import httpx
-from sqlalchemy import and_, func, or_, select, text, update
+from sqlalchemy import and_, exists, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import aliased
 
 from studio.apps.service import AppService
 from studio.config import Settings
@@ -69,6 +70,13 @@ PHONE_PAYER_EMAIL = "user-{mobile}@appjs.tech"
 WEBHOOK_MAX_AGE_S = 60 * 60  # autorev retries for hours, but each attempt is signed afresh
 REF_PREFIX = "studio:"
 RECONCILE_LOCK = 0x5A7D_0001  # pg advisory lock: one reconciliation at a time across workers
+
+
+# Why an order that was paid after all started nothing (a subscription, an earlier trial or a deleted account
+# is in the way). Its mandate must not go on charging: it is revoked at autorev, and until that works the
+# order says UNUSED_REVOKING, which `reconcile` looks for.
+UNUSED = "the user already has an active subscription"
+UNUSED_REVOKING = "the user already has an active subscription; this payment's autopay is being cancelled"
 
 
 class PaymentsUnavailable(ServiceError):
@@ -196,6 +204,7 @@ class Reconciled:
     subscriptions_checked: int = 0
     subscriptions_renewed: int = 0
     subscriptions_stopped: int = 0
+    mandates_revoked: int = 0  # revokes that had failed before
     topups_checked: int = 0
     topups_paid: int = 0
     topups_abandoned: int = 0
@@ -209,6 +218,7 @@ class Reconciled:
             or self.orders_abandoned
             or self.subscriptions_renewed
             or self.subscriptions_stopped
+            or self.mandates_revoked
             or self.topups_paid
             or self.topups_abandoned
             or self.errors
@@ -279,7 +289,7 @@ class PaymentService:
                 Subscription.cancel_at_period_end.is_(False),
             ]
             if skip_trial:
-                # upgrading early from a paid trial is allowed; the old trial mandate is revoked once this activates
+                # upgrading early from a paid trial is allowed; the old mandate is revoked once this activates
                 active_cond.append(Subscription.trial_ends_at.is_(None))
             if await s.scalar(select(Subscription.id).where(*active_cond)):
                 raise ConflictError("you already have a subscription")
@@ -539,7 +549,8 @@ class PaymentService:
             await self._fail_order(autorev_sub_id, "the payment wasn't authorised")
 
     async def _activate(self, app: App, autorev_sub_id: str, data: dict) -> None:
-        old_trial_ref: str | None = None
+        old_trial: Subscription | None = None
+        unused: PaymentOrder | None = None
         async with self.db.begin() as s:
             order = await s.scalar(
                 select(PaymentOrder)
@@ -549,10 +560,10 @@ class PaymentService:
             if order is None:
                 log.warning("autorev: activation for unknown subscription %s", autorev_sub_id)
                 return
-            if order.status not in ("pending", "cancelled"):
-                return  # already applied (webhook and poll both report it), or it failed
-            # `cancelled` = abandoned checkout (see reconcile): a late authorisation still counts,
-            # since autorev may already have taken the first payment
+            if order.status == "active" or order.error in (UNUSED, UNUSED_REVOKING):
+                return  # already applied (webhook and poll both report it)
+            # `cancelled` = abandoned checkout (see reconcile), `failed` = its first tries didn't go
+            # through: a late authorisation still counts, since autorev has taken the first payment
             user = await s.scalar(select(AppUser).where(AppUser.id == order.app_user_id).with_for_update())
             plan = await s.get(Plan, order.plan_id)
             now = datetime.now(UTC)
@@ -571,69 +582,89 @@ class PaymentService:
                     Subscription.app_user_id == user.id, Subscription.status == "active"
                 )
             )
-            if other is not None:
-                if other.cancel_at_period_end or (other.trial_ends_at is not None and not order.trial_days):
-                    if (
-                        other.provider == "razorpay"
-                        and not other.cancel_at_period_end
-                        and other.provider_ref
-                        and other.provider_ref != autorev_sub_id
-                    ):
-                        old_trial_ref = other.provider_ref
+            upgrade = other is not None and other.trial_ends_at is not None and not order.trial_days
+            if (
+                user.deleted_at is not None
+                or (other is not None and not other.cancel_at_period_end and not upgrade)
+                or (order.trial_days and await had_trial(s, user.id))  # one trial per user
+            ):
+                order.status, order.error = "failed", UNUSED_REVOKING
+                order.updated_at = func.now()
+                unused = order
+            else:
+                if other is not None:
+                    if other.provider == "razorpay" and other.provider_ref and not other.cancel_at_period_end:
+                        old_trial = other  # `cancel_at_period_end` turns true once its mandate is revoked
                     other.status = "cancelled"
-                    other.cancel_at_period_end = True
                     other.next_credit_grant_at = None
                     other.updated_at = func.now()
-                else:
-                    order.status, order.error = "failed", "the user already has an active subscription"
-                    order.updated_at = func.now()
-                    log.error("autorev %s activated but user %s already subscribed", autorev_sub_id, user.id)
-                    return
-            end = validity_end(data.get("subscription_validity_end_date"))
-            if order.trial_days:
-                # access runs to the end of the trial; the first full payment extends and converts it
-                sub = await start_paid_trial(
-                    s,
-                    user,
-                    plan,
-                    provider="razorpay",
-                    provider_ref=autorev_sub_id,
-                    trial_end=now + timedelta(days=order.trial_days),
-                    now=now,
-                )
-            else:
-                sub = await start_subscription(
-                    s,
-                    user,
-                    plan,
-                    provider="razorpay",
-                    provider_ref=autorev_sub_id,
-                    now=now,
-                    period_end=end if end and end > now else None,
-                )
-            order.status, order.subscription_id, order.error = "active", sub.id, None
-            order.updated_at = func.now()
-            await GooglePlayBilling.queue_initial(s, order, sub)
-        log.info("autorev %s: subscription %s started", autorev_sub_id, sub.id)
-        if old_trial_ref:
-            try:
-                await self.client(app).razorpay_revoke(old_trial_ref)
-            except GatewayError as e:
-                if "already" not in e.message:
-                    log.error(
-                        "autorev %s: failed to revoke replaced trial %s: %s",
-                        autorev_sub_id,
-                        old_trial_ref,
-                        e.message,
+                end = validity_end(data.get("subscription_validity_end_date"))
+                if order.trial_days:
+                    # access runs to the end of the trial; the first full payment extends and converts it
+                    sub = await start_paid_trial(
+                        s,
+                        user,
+                        plan,
+                        provider="razorpay",
+                        provider_ref=autorev_sub_id,
+                        trial_end=now + timedelta(days=order.trial_days),
+                        now=now,
                     )
-            except ServiceError as e:
-                log.error(
-                    "autorev %s: failed to revoke replaced trial %s: %s",
-                    autorev_sub_id,
-                    old_trial_ref,
-                    e.message,
-                )
+                else:
+                    sub = await start_subscription(
+                        s,
+                        user,
+                        plan,
+                        provider="razorpay",
+                        provider_ref=autorev_sub_id,
+                        now=now,
+                        period_end=end if end and end > now else None,
+                    )
+                order.status, order.subscription_id, order.error = "active", sub.id, None
+                order.updated_at = func.now()
+                await GooglePlayBilling.queue_initial(s, order, sub)
+        if unused is not None:
+            log.error(
+                "autorev %s was paid but user %s has a subscription, had a trial or is gone: refund it",
+                autorev_sub_id,
+                unused.app_user_id,
+            )
+            await self._revoke_unused(app, unused)
+            return
+        log.info("autorev %s: subscription %s started", autorev_sub_id, sub.id)
+        if old_trial is not None:
+            await self._revoke_replaced_trial(app, old_trial)
         await self._report_to_play()
+
+    async def _revoke_quietly(self, app: App, ref: str) -> bool:
+        """Revoke a mandate nobody should be charged on. False if it may still be live: `reconcile`
+        tries again."""
+        try:
+            await self.client(app).razorpay_revoke(ref)
+        except ServiceError as e:
+            if "already" not in e.message:  # autorev: 409 "Subscription is already CANCELLED"
+                log.error("autorev %s: not revoked, will retry: %s", ref, e.message)
+                return False
+        return True
+
+    async def _revoke_replaced_trial(self, app: App, sub: Subscription) -> bool:
+        """The paid trial an early upgrade replaced: end its mandate, or the plan is charged twice."""
+        if not await self._revoke_quietly(app, sub.provider_ref):
+            return False
+        async with self.db.begin() as s:
+            await s.execute(
+                update(Subscription)
+                .where(Subscription.id == sub.id)
+                .values(cancel_at_period_end=True, updated_at=func.now())
+            )
+        return True
+
+    async def _revoke_unused(self, app: App, order: PaymentOrder) -> bool:
+        """A checkout paid when it could no longer start anything (see UNUSED)."""
+        if not await self._revoke_quietly(app, order.autorev_subscription_id):
+            return False
+        await self._set_order(order.id, error=UNUSED)
+        return True
 
     async def _renew(self, autorev_sub_id: str, data: dict) -> None:
         end = validity_end(data.get("subscription_validity_end_date"))
@@ -738,6 +769,8 @@ class PaymentService:
         * renewing subscriptions whose paid period ends within `payments_reconcile_lookahead_h`, or
           ended (`expired`) in the last `payments_reconcile_lookback_d` days: extended if autorev
           collected, stopped if autorev halted or the mandate was revoked.
+        * mandates that should be gone (a trial replaced by an early upgrade, a checkout paid for
+          nothing) whose revoke failed: revoked again, until it works.
 
         Idempotent and safe to run on every worker: the handlers lock rows and check state, and an
         advisory lock keeps concurrent passes from doubling autorev calls."""
@@ -789,10 +822,38 @@ class PaymentService:
                         .limit(cfg.payments_reconcile_batch)
                     )
                 ).all()
-                user_ids = [x.app_user_id for x in subs]
+                newer = aliased(Subscription)
+                replaced = (
+                    await s.scalars(
+                        select(Subscription)
+                        .where(
+                            Subscription.provider == "razorpay",
+                            Subscription.provider_ref.is_not(None),
+                            Subscription.status == "cancelled",
+                            Subscription.trial_ends_at.is_not(None),
+                            Subscription.cancel_at_period_end.is_(False),
+                            exists().where(
+                                newer.app_user_id == Subscription.app_user_id,
+                                newer.provider == "razorpay",
+                                newer.created_at > Subscription.created_at,
+                            ),
+                        )
+                        .order_by(Subscription.updated_at)
+                        .limit(cfg.payments_reconcile_batch)
+                    )
+                ).all()
+                unused = (
+                    await s.scalars(
+                        select(PaymentOrder)
+                        .where(PaymentOrder.status == "failed", PaymentOrder.error == UNUSED_REVOKING)
+                        .order_by(PaymentOrder.updated_at)
+                        .limit(cfg.payments_reconcile_batch)
+                    )
+                ).all()
+                user_ids = [x.app_user_id for x in (*subs, *replaced)]
                 owners = select(AppUser.id, AppUser.app_id).where(AppUser.id.in_(user_ids))
                 user_app = dict((await s.execute(owners)).all())
-                app_ids = {o.app_id for o in orders} | set(user_app.values())
+                app_ids = {o.app_id for o in (*orders, *unused)} | set(user_app.values())
                 apps = {a.id: a for a in (await s.scalars(select(App).where(App.id.in_(app_ids)))).all()}
 
             for order in orders:
@@ -809,6 +870,16 @@ class PaymentService:
                 except Exception:
                     result.errors += 1
                     log.exception("reconcile: subscription %s failed", sub.id)
+            for sub in replaced:
+                if await self._revoke_replaced_trial(apps[user_app[sub.app_user_id]], sub):
+                    result.mandates_revoked += 1
+                else:
+                    result.errors += 1
+            for order in unused:
+                if await self._revoke_unused(apps[order.app_id], order):
+                    result.mandates_revoked += 1
+                else:
+                    result.errors += 1
             await self.topups.reconcile(now, result)
             await self.play.reconcile(now, result)
         if result.changed():

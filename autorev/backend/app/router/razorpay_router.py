@@ -500,7 +500,8 @@ def revoke_subscription(
     ).first()
     if not sub:
         raise HTTPException(status_code=404, detail="Subscription not found")
-    if sub.state in ("CANCELLED", "FAILED"):
+    # A failed checkout can still be paid late, so it can be closed too; a rejected mandate can't
+    if sub.state == "CANCELLED" or (sub.state == "FAILED" and sub.razorpay_token_id):
         raise HTTPException(status_code=409, detail=f"Subscription is already {sub.state}")
 
     if sub.razorpay_token_id:
@@ -592,7 +593,7 @@ async def razorpay_webhook(
                         token_id = billing.token_for_order(get_handler(_get_razorpay_detail(sub.app_id, db)), sub)
                     except RazorpayException as e:
                         logger.error(f"webhook token lookup failed for {sub.id}: {e}")
-                if token_id:
+                if billing.can_activate(sub, token_id):
                     billing.activate(sub, token_id)
                     announcement = {"changed": [sub]}
         db.commit()
@@ -603,10 +604,11 @@ async def razorpay_webhook(
         token = payload.get("token", {}).get("entity", {})
         sub = _sub_for_token(db, account_apps, token)
         if sub:
-            if event_type == "token.confirmed" and sub.state in billing.ACTIVATABLE_STATES:
+            if event_type == "token.confirmed" and billing.can_activate(sub, token["id"]):
                 billing.activate(sub, token["id"])
             elif event_type == "token.rejected" and sub.state != "CANCELLED":
                 sub.state = "FAILED"
+                sub.razorpay_token_id = token["id"]  # so a late report of its payment can't activate it
             elif event_type == "token.cancelled":
                 # Cancelled by the customer in their UPI app, at the bank, or by us.
                 sub.state = "CANCELLED"
@@ -649,7 +651,7 @@ def _sub_for_token(db: Session, app_ids: list[str], token: dict) -> Optional[Raz
         .filter(
             RazorpaySubscription.app_id.in_(app_ids),
             RazorpaySubscription.razorpay_customer_id == customer_id,
-            # expired ones too: they can still be paid, so they count when telling signups apart
+            # expired and failed ones too: they can still be paid, so they count when telling signups apart
             RazorpaySubscription.state.in_(billing.ACTIVATABLE_STATES),
         )
         .limit(2)

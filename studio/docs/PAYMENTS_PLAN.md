@@ -201,10 +201,11 @@ time (Postgres advisory lock); every step is idempotent, so a webhook and a pass
 | What | When it's checked | Outcome |
 |---|---|---|
 | Pending order | older than `PAYMENTS_RECONCILE_GRACE_S` (120 s) | autorev's state applied: `active` (subscription + month 1), `failed`, or still pending |
-| Pending order, never authorised | older than `PAYMENT_ORDER_TTL_H` (24 h) | `cancelled` ("checkout wasn't completed"). A late activation still applies, since autorev may have charged |
+| Pending order, never authorised | older than `PAYMENT_ORDER_TTL_H` (24 h) | `cancelled` ("checkout wasn't completed"). A late activation still applies (to a `failed` order too), since autorev has charged |
 | Order with no autorev id (setup call died) | older than 1 h | `failed` |
 | Renewing subscription | paid-up date within `PAYMENTS_RECONCILE_LOOKAHEAD_H` (24 h) | extended if autorev collected; renewal stopped (access to the paid date) if HALTED or CANCELLED |
 | Lapsed subscription (`expired`) | within `PAYMENTS_RECONCILE_LOOKBACK_D` (7 d) | re-activated if a late collection went through |
+| Paid trial replaced by an early upgrade, or a checkout paid when it could start nothing | its revoke at autorev failed | revoked again on every pass until it works, so the old autopay can't charge |
 
 If autorev can't be reached, nothing changes (no order is abandoned on a guess) and the pass counts an
 error in its result and log.

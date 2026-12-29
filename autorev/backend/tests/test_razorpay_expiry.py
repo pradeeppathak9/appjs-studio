@@ -100,18 +100,35 @@ def test_a_webhook_that_lands_during_the_lookup_wins(db, rzp, monkeypatch):
     assert state(db) == "ACTIVE"
 
 
+@pytest.mark.parametrize("given_up", ["EXPIRED", "FAILED"])
 @pytest.mark.parametrize("how", ["webhook", "status"])
-def test_a_late_payment_activates_an_expired_checkout(db, client, rzp, how):
-    add(db, state="EXPIRED")
+def test_a_late_payment_activates_a_given_up_checkout(db, client, rzp, how, given_up):
+    add(db, state=given_up)
     order(rzp, "s", "paid", PAID)
     if how == "webhook":
         send_webhook(client, {"event": "payment.failed", "payload": {"payment": {"entity": {**PAID, "status": "failed"}}}})
-        assert state(db) == "EXPIRED"
+        assert state(db) == given_up
         send_webhook(client, {"event": "payment.captured", "payload": {"payment": {"entity": PAID}}})
     else:
         client.get(f"{BASE}/status/s", headers=AUTH)
     assert state(db) == "ACTIVE"
     assert db.get(RazorpaySubscription, "s").first_payment_amount == 4900
+
+
+def test_a_rejected_mandate_stays_failed(db, client, rzp):
+    add(db)
+    token = {"id": PAID["token_id"], "customer_id": "cust_1"}
+    send_webhook(client, {"event": "token.rejected", "payload": {"token": {"entity": token}}})
+    send_webhook(client, {"event": "payment.captured", "payload": {"payment": {"entity": PAID}}})
+    assert state(db) == "FAILED"
+    assert client.post(f"{BASE}/revoke/s", headers=AUTH).status_code == 409
+
+
+def test_a_failed_checkout_can_be_closed_for_good(db, client, rzp):
+    add(db, state="FAILED")
+    assert client.post(f"{BASE}/revoke/s", headers=AUTH).status_code == 200
+    send_webhook(client, {"event": "payment.captured", "payload": {"payment": {"entity": PAID}}})
+    assert state(db) == "CANCELLED"
 
 
 def test_an_expired_signup_still_keeps_token_events_from_guessing(db, client, rzp):
