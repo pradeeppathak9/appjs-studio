@@ -863,6 +863,7 @@ class ReconcileOut(BaseModel):
     subscriptions_checked: int
     subscriptions_renewed: int
     subscriptions_stopped: int
+    mandates_revoked: int = Field(description="autopays that should have ended, whose cancelling had failed")
     topups_checked: int
     topups_paid: int
     topups_abandoned: int = Field(description="pending past PAYMENT_ORDER_TTL_H, now `cancelled`")

@@ -316,10 +316,14 @@ async def test_skip_trial_starts_full_plan_immediately(app, state, admin, autore
     assert r.status_code == 201 and (r.json()["amount_minor"], r.json()["trial_days"]) == (19900, None)
     sent = json.loads(autorev.calls.last.request.content)
     assert sent["amount"] == 19900 and "first_amount" not in sent and "trial_days" not in sent
-    autorev.get("/razorpay/subscription/rzsub_full").mock(
+    autorev.get("/razorpay/status/rzsub_full").mock(
         return_value=httpx.Response(
             200,
-            json={"subscription_id": "rzsub_full", "state": "ACTIVE", "subscription_validity_end_date": paid_until()},
+            json={
+                "subscription_id": "rzsub_full",
+                "state": "ACTIVE",
+                "subscription_validity_end_date": paid_until(),
+            },
         )
     )
     polled = await c.get(f"/v1/app/subscriptions/orders/{r.json()['id']}")
@@ -341,10 +345,14 @@ async def test_upgrade_from_active_paid_trial_revokes_trial_and_starts_full_plan
         json={"plan_id": c.plan["id"], "email": "a@b.co", "skip_trial": True},
     )
     assert r.status_code == 201 and (r.json()["amount_minor"], r.json()["trial_days"]) == (19900, None)
-    autorev.get("/razorpay/subscription/rzsub_upgrade").mock(
+    autorev.get("/razorpay/status/rzsub_upgrade").mock(
         return_value=httpx.Response(
             200,
-            json={"subscription_id": "rzsub_upgrade", "state": "ACTIVE", "subscription_validity_end_date": paid_until()},
+            json={
+                "subscription_id": "rzsub_upgrade",
+                "state": "ACTIVE",
+                "subscription_validity_end_date": paid_until(),
+            },
         )
     )
     polled = await c.get(f"/v1/app/subscriptions/orders/{r.json()['id']}")
@@ -363,8 +371,9 @@ async def test_deleting_account_and_re_signing_up_does_not_grant_a_second_trial(
     )
     assert (await c.delete("/v1/app/me")).status_code == 204
     # sign up again with the exact same phone number -> brand-new AppUser, but trial_used is True
-    token, _ = await sign_in_phone(c, c.app_row, phone="9876543210")
-    c.headers["Authorization"] = f"Bearer {token}"
+    c.headers.pop("Authorization")
+    state.endusers.settings = state.endusers.settings.model_copy(update={"otp_resend_after_s": 0})
+    await sign_in_phone(c, state, phone="9876543210")
     assert (await me(c))["trial_used"] is True
     setup_route(autorev, "rzsub_2")
     r = await c.post("/v1/app/subscriptions", json={"plan_id": c.plan["id"], "email": "a@b.co"})
@@ -375,8 +384,7 @@ async def test_new_account_can_get_trial_with_same_payer_phone(app, state, admin
     c = await paying_app(app, state, admin, autorev, **TRIAL)
     await trial_started(c, autorev)
     # a brand-new account (different sign-in identity) can still start a trial with the same UPI mobile
-    token2, _ = await sign_in_phone(c, c.app_row, phone="9111111111")
-    c.headers["Authorization"] = f"Bearer {token2}"
+    await sign_in_phone(c, state, phone="9111111111")
     assert (await me(c))["trial_used"] is False
     setup_route(autorev, "rzsub_trial_2")
     r = await c.post(
@@ -551,3 +559,68 @@ def test_dates_follow_autorev():
         "9876543210",
         None,
     ]
+
+
+async def test_a_payment_after_a_failed_attempt_starts_the_plan(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev)
+    order = await checkout(c, autorev)
+    autorev.get("/razorpay/status/rzsub_1").mock(return_value=status("FAILED"))
+    assert (await c.get(f"/v1/app/subscriptions/orders/{order['id']}")).json()["status"] == "failed"
+    late = {"state": "ACTIVE", "subscription_validity_end_date": paid_until()}
+    await webhook(c, "subscription.activated", late, delivery="late-1")
+    await webhook(c, "subscription.activated", late, delivery="late-2")
+    assert (await c.get(f"/v1/app/subscriptions/orders/{order['id']}")).json()["status"] == "active"
+    assert (await me(c))["credits"] == MONTHLY["credits_per_month"]
+
+
+async def test_a_second_checkout_paid_late_is_revoked_not_charged(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev)
+    first = await checkout(c, autorev)
+    autorev.get("/razorpay/status/rzsub_1").mock(return_value=status("FAILED"))
+    await c.get(f"/v1/app/subscriptions/orders/{first['id']}")
+    setup_route(autorev, "rzsub_2")
+    r = await c.post("/v1/app/subscriptions", json={"plan_id": c.plan["id"], "email": "a@b.co"})
+    autorev.get("/razorpay/status/rzsub_2").mock(return_value=status("ACTIVE"))
+    assert (await c.get(f"/v1/app/subscriptions/orders/{r.json()['id']}")).json()["status"] == "active"
+
+    revoke = autorev.post("/razorpay/revoke/rzsub_1").mock(
+        return_value=httpx.Response(502, json={"detail": "down"})
+    )
+    late = {"state": "ACTIVE", "subscription_validity_end_date": paid_until()}
+    await webhook(c, "subscription.activated", late)
+    assert revoke.call_count == 1
+    assert (await state.payments.reconcile()).errors == 1
+    revoke.mock(return_value=httpx.Response(200, json={"state": "CANCELLED"}))
+    assert (await state.payments.reconcile()).mandates_revoked == 1
+    assert (await state.payments.reconcile()).mandates_revoked == 0 and revoke.call_count == 3
+    assert (await me(c))["credits"] == MONTHLY["credits_per_month"]
+
+
+async def test_a_checkout_paid_after_the_account_is_deleted_is_revoked(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev)
+    order = await checkout(c, autorev)
+    autorev.get("/razorpay/status/rzsub_1").mock(return_value=status("FAILED"))
+    await c.get(f"/v1/app/subscriptions/orders/{order['id']}")
+    assert (await c.delete("/v1/app/me")).status_code == 204
+    revoke = autorev.post("/razorpay/revoke/rzsub_1").mock(return_value=httpx.Response(200, json={}))
+    await webhook(
+        c, "subscription.activated", {"state": "ACTIVE", "subscription_validity_end_date": paid_until()}
+    )
+    assert revoke.call_count == 1
+
+
+async def test_an_upgrades_failed_revoke_is_retried(app, state, admin, autorev):
+    c = await paying_app(app, state, admin, autorev, **TRIAL)
+    await trial_started(c, autorev)
+    revoke = autorev.post("/razorpay/revoke/rzsub_1").mock(
+        return_value=httpx.Response(502, json={"detail": "down"})
+    )
+    setup_route(autorev, "rzsub_up")
+    body = {"plan_id": c.plan["id"], "email": "a@b.co", "skip_trial": True}
+    r = await c.post("/v1/app/subscriptions", json=body)
+    autorev.get("/razorpay/status/rzsub_up").mock(return_value=status("ACTIVE"))
+    assert (await c.get(f"/v1/app/subscriptions/orders/{r.json()['id']}")).json()["status"] == "active"
+    assert (await state.payments.reconcile()).errors == 1 and revoke.call_count == 2
+    revoke.mock(return_value=httpx.Response(200, json={"state": "CANCELLED"}))
+    assert (await state.payments.reconcile()).mandates_revoked == 1
+    assert (await state.payments.reconcile()).mandates_revoked == 0 and revoke.call_count == 3

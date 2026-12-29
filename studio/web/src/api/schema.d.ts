@@ -3885,6 +3885,11 @@ export interface components {
             subscriptions_renewed: number;
             /** Subscriptions Stopped */
             subscriptions_stopped: number;
+            /**
+             * Mandates Revoked
+             * @description autopays that should have ended, whose cancelling had failed
+             */
+            mandates_revoked: number;
             /** Topups Checked */
             topups_checked: number;
             /** Topups Paid */

@@ -191,7 +191,7 @@ export function RazorpayGuide({ app, apiBase }: { app: App; apiBase: string }) {
         <RefTable
           head={["Field", "Notes"]}
           rows={[
-            ["state", "AUTHORIZATION_PENDING · ACTIVE · HALTED (collection gave up) · CANCELLED · FAILED (mandate rejected or checkout timed out) · EXPIRED (not paid within 1 hour; a late payment still activates it)"],
+            ["state", "AUTHORIZATION_PENDING · ACTIVE · HALTED (collection gave up) · CANCELLED · FAILED (mandate rejected or checkout timed out) · EXPIRED (not paid within 1 hour). A late payment still activates a FAILED or EXPIRED checkout, but not a rejected mandate"],
             ["next_payment_date", "The next due date. Moves one cycle on when a collection succeeds"],
             ["last_payment_status", "SUCCESS, FAILED, or null before the first collection"],
             ["subscription_validity_end_date", "Last day the customer has paid for: the due date plus a 6-day grace while AutoRev is still collecting; just the due date once HALTED or CANCELLED; null if they never paid"],
