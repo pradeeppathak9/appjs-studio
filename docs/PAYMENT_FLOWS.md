@@ -1,6 +1,6 @@
 # Payment Workflows — Razorpay & Cashfree Multi-Gateway
 
-End-to-end documentation of how recurring UPI Autopay subscriptions and one-time coin top-ups flow across **Rangpix (`restyle/`)**, **Mirra AI (`mirra/`)**, **AppJs Studio (`studio/`)**, and **autorev (`autorev/`)**, with zero-downtime backend switching between **Razorpay** and **Cashfree**.
+End-to-end documentation of how recurring UPI Autopay subscriptions and one-time coin top-ups flow across **Rangpix (`restyle/`)**, **Mirra AI (`mirra-android/`)**, **AppJs Studio (`studio/`)**, and **autorev (`autorev/`)**, with zero-downtime backend switching between **Razorpay** and **Cashfree**.
 
 ---
 
@@ -105,7 +105,7 @@ Use **Cashfree `ON_DEMAND` Subscriptions** (API version `2025-01-01` / `2026-01-
   - Endpoints: `POST /pg/subscriptions` (`plan_type: "ON_DEMAND"`, `authorization_details.payment_methods = ["upi"]`), `POST /pg/subscriptions/pay` (`payment_type: "CHARGE"` for renewals, optional `AUTH` for S2S seamless UPI if enabled later), `GET /pg/subscriptions/{id}`, `POST /pg/subscriptions/{id}/manage` (`action: "CANCEL"`), `POST /pg/orders` + `GET /pg/orders/{id}` (one-time top-ups).
   - Webhook HMAC verification: base64 HMAC-SHA256 of `x-webhook-timestamp + raw_body` compared against `x-webhook-signature`.
 - **Billing, Router & Workers:**
-  - `cashfree_billing.py` mirroring `razorpay_billing.py` (`CHECKOUT_TTL = 1h`, `FAILED_CHECKOUT_AFTER = 15m`, `COLLECT_AHEAD_DAYS = 1`, `TRIAL_CHARGE_LEAD = 22h`, `MAX_ATTEMPTS_PER_CYCLE = 3`).
+  - `cashfree_billing.py` mirroring `razorpay_billing.py` (`CHECKOUT_TTL = 1h`, `FAILED_CHECKOUT_AFTER = 15m`, `COLLECT_AHEAD_DAYS = 1`, `TRIAL_CHARGE_LEAD = 22h`, `MAX_ATTEMPTS_PER_CYCLE = 3`), plus `compute_schedule_dt()` enforcing Cashfree's 21:00 IST cut-off for `T+1` UPI Autopay charges (15-min buffer → `T+2 09:00` IST) and NPCI non-peak windows (before 10:00, 13:00–17:00, or after 21:30 IST).
   - `cashfree_router.py` at `/api/v1/{app_id}/cashfree/{setup,status/{id},revoke/{id},payments,payments/{id},webhook}`.
   - Celery Beat tasks: `cashfree-collect-due` (`minute=25`), `cashfree-reconcile` (`minute=45`), `cashfree-expire-unpaid` (`minute="*/15"`).
   - Update `AUTOREV_GATEWAYS` preflight in `fabfile.py` and add Cashfree tabs in `autorev/frontend/`.
@@ -119,10 +119,10 @@ Use **Cashfree `ON_DEMAND` Subscriptions** (API version `2025-01-01` / `2026-01-
   - Replace hardcoded `"razorpay"` checks with `AUTOREV_GATEWAYS = ("razorpay", "cashfree")` across `payments.py`, `topups.py`, and `google_play.py`, dispatching every status/revoke/reconcile call by the record's stored `gateway`/`provider`.
   - Add `CashfreeCheckout` (`environment`, `subscription_id`, `subscription_session_id`, optional `upi_links`) and `CashfreePayment` (`environment`, `order_id`, `payment_session_id`, optional `upi_links`) to `PaymentOrderOut` / `TopUpOut` and `studio/docs/APPS_API.md`.
 
-#### 3. Android (`mirra/` implemented; `restyle/` ready to port)
+#### 3. Android (`mirra-android/` implemented; `restyle/` ready to port)
 - **Non-S2S Standard SDK Flow (works on any Cashfree account):**
   - Cashfree Android SDK (`com.cashfree.pg:api:2.8.1`), `<meta-data android:name="cashfree_subscription_flow_enable" android:value="true" />` in `AndroidManifest.xml`, and ProGuard keep rules.
-  - `CashfreeCheckout.kt` using `CFSubscriptionCheckoutPayment` (for plans) and `CFWebCheckoutPayment` (for one-time top-ups) — opens Cashfree's UPI sheet directly (hiding the Razorpay `UpiPicker` row when Cashfree is active so users don't pick their UPI app twice), launches PhonePe/GPay/Paytm via Android UPI Intent, and returns to `PayingOverlay` + Studio polling loop.
+  - `CashfreeCheckout.kt` using `CFSubscriptionPayment` (`doSubscriptionPayment` for plans) and `CFWebCheckoutPayment` (`doPayment` for one-time top-ups) — opens Cashfree's UPI sheet directly (hiding the Razorpay `UpiPicker` row when Cashfree is active so users don't pick their UPI app twice), launches PhonePe/GPay/Paytm via Android UPI Intent in Production, and returns to `PayingOverlay` + Studio polling loop.
 - **ViewModel & API:**
   - Sends `X-App-Features: inputs,video_output,cashfree` in `Api.kt`.
   - Accepts `setOf("razorpay", "cashfree")` for `upiDirect` and `setOf("razorpay", "cashfree", "google_play")` for `PAID` in `AppViewModel.kt`.

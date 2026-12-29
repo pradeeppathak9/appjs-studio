@@ -40,6 +40,10 @@ docker compose -f docker-compose.worker.yaml up -d   # Celery worker, beat, flow
 1. Ensure `restyle/local.properties` exists (gitignored; see `restyle/CLAUDE.md` for keys: `appjs.baseUrl`, `appjs.appKey`, `appjs.release.baseUrl`, `release.storeFile`/`storePassword`/`keyAlias`/`keyPassword`, `firebase.*`, `meta.*`).
 2. Emulator reaches host Studio at `http://10.0.2.2:8010`; physical device testing can target live `https://studio.appjs.tech/api` or `adb reverse tcp:8010 tcp:8010`.
 
+### Configure & Run Mirra AI Android (`mirra-android/`)
+1. Ensure `mirra-android/local.properties` exists (gitignored; see `mirra-android/CLAUDE.md` for Studio app key, release upload keystore, and Firebase config).
+2. Build debug APK with `cd mirra-android && JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew assembleDebug` (or `./gradlew bundleRelease` for Play Store).
+
 ---
 
 ## 2. Test & Verification Matrix
@@ -50,7 +54,7 @@ Requires `infra/` Postgres running (`cd infra && docker compose up -d postgres`)
 cd studio
 uv run ruff check .
 uv run ruff format --check .
-uv run alembic heads                                 # must report a single head (e.g. 0019)
+uv run alembic heads                                 # must report a single head (e.g. 0020)
 uv run pytest                                        # full suite (fake provider + respx mocks)
 uv run pytest tests/test_payments.py                 # targeted billing/trial/top-up tests
 uv run pytest tests/test_webhooks_and_migrations.py  # Alembic + webhook tests
