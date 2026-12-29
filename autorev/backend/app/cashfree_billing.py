@@ -266,6 +266,26 @@ def next_action(db: Session, sub: CashfreeSubscription, now: datetime) -> str:
     return "collect"
 
 
+def compute_schedule_dt(now: datetime) -> datetime:
+    """Compute a Cashfree UPI Autopay `payment_schedule_date` in IST that satisfies:
+    1. Cashfree's 21:00 IST cut-off for T+1 UPI Autopay charges (with a 15-minute safety margin:
+       from 20:45 IST onward on day T, schedule for T+2 at 09:00 IST).
+    2. Mandatory 24h+ RBI Pre-Debit Notification window (at least 25 hours ahead).
+    3. NPCI non-peak execution windows (before 10:00, 13:00–17:00, or after 21:30 IST).
+    """
+    now_ist = (now if now.tzinfo else now.replace(tzinfo=timezone.utc)).astimezone(IST)
+    if now_ist.hour >= 21 or (now_ist.hour == 20 and now_ist.minute >= 45):
+        target = now_ist.date() + timedelta(days=2)
+        return datetime(target.year, target.month, target.day, 9, 0, 0, tzinfo=IST)
+
+    earliest = (now_ist + timedelta(hours=25)).replace(microsecond=0)
+    if 10 <= earliest.hour < 13:
+        return datetime(earliest.year, earliest.month, earliest.day, 13, 30, 0, tzinfo=IST)
+    if (17 <= earliest.hour < 21) or (earliest.hour == 21 and earliest.minute < 30):
+        return datetime(earliest.year, earliest.month, earliest.day, 21, 45, 0, tzinfo=IST)
+    return earliest
+
+
 def start_collection(
     db: Session,
     handler: CashfreeAPIHandler,
@@ -273,8 +293,7 @@ def start_collection(
     now: Optional[datetime] = None,
 ) -> CashfreeTransaction:
     now = now or datetime.now(timezone.utc)
-    # Schedule 25 hours ahead in IST so Cashfree's mandatory 24h NPCI PDN window is satisfied.
-    schedule_dt = (now + timedelta(hours=25)).astimezone(IST).replace(microsecond=0)
+    schedule_dt = compute_schedule_dt(now)
     txn = CashfreeTransaction(
         id=f"cfp_{uuid4().hex[:20]}",
         subscription_id=sub.id,

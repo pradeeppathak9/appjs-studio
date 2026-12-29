@@ -346,3 +346,22 @@ def test_revoke_and_dashboard_summary(client, db, cf_app, cf):
     rev = client.post(f"{CF_BASE}/revoke/cfsub_dash_1", headers=CF_AUTH)
     assert rev.status_code == 200
     assert rev.json()["state"] == "CANCELLED"
+
+
+def test_compute_schedule_dt_cutoff_and_npci_windows():
+    ist = billing.IST
+    cases = [
+        # (now_ist, expected_ist)
+        (datetime(2026, 12, 29, 8, 25, 0, tzinfo=ist), datetime(2026, 12, 30, 9, 25, 0, tzinfo=ist)),
+        (datetime(2026, 12, 29, 9, 25, 0, tzinfo=ist), datetime(2026, 12, 30, 13, 30, 0, tzinfo=ist)),
+        (datetime(2026, 12, 29, 15, 25, 0, tzinfo=ist), datetime(2026, 12, 30, 16, 25, 0, tzinfo=ist)),
+        (datetime(2026, 12, 29, 16, 25, 0, tzinfo=ist), datetime(2026, 12, 30, 21, 45, 0, tzinfo=ist)),
+        (datetime(2026, 12, 29, 20, 25, 0, tzinfo=ist), datetime(2026, 12, 30, 21, 45, 0, tzinfo=ist)),
+        (datetime(2026, 12, 29, 20, 50, 0, tzinfo=ist), datetime(2026, 12, 31, 9, 0, 0, tzinfo=ist)),
+        (datetime(2026, 12, 29, 21, 25, 0, tzinfo=ist), datetime(2026, 12, 31, 9, 0, 0, tzinfo=ist)),
+        (datetime(2026, 12, 29, 23, 25, 0, tzinfo=ist), datetime(2026, 12, 31, 9, 0, 0, tzinfo=ist)),
+    ]
+    for now_ist, expected in cases:
+        got = billing.compute_schedule_dt(now_ist.astimezone(timezone.utc))
+        assert got == expected, f"now={now_ist.isoformat()} got={got.isoformat()} expected={expected.isoformat()}"
+        assert (got - now_ist) >= timedelta(hours=25)
