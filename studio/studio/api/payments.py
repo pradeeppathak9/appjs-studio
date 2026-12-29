@@ -10,6 +10,8 @@ from fastapi import APIRouter, Depends, Request
 from studio.api.client_auth import me_out
 from studio.api.schemas import (
     AppUserOut,
+    CashfreeCheckout,
+    CashfreePayment,
     CheckoutIn,
     GooglePlayPurchaseIn,
     GooglePlayTestOut,
@@ -30,7 +32,7 @@ hooks = APIRouter(tags=["payments: autorev webhooks"], dependencies=[Depends(pub
 admin_router = APIRouter(prefix="/v1/admin", tags=["admin"], dependencies=[Depends(admin)])
 
 
-def order_out(order, plan, razorpay: dict | None = None) -> PaymentOrderOut:
+def order_out(order, plan, razorpay: dict | None = None, cashfree: dict | None = None) -> PaymentOrderOut:
     return PaymentOrderOut(
         id=order.id,
         status=order.status,
@@ -41,6 +43,7 @@ def order_out(order, plan, razorpay: dict | None = None) -> PaymentOrderOut:
         trial_days=order.trial_days,
         error=order.error,
         razorpay=RazorpayCheckout(**razorpay) if razorpay else None,
+        cashfree=CashfreeCheckout(**cashfree) if cashfree else None,
         created_at=order.created_at,
     )
 
@@ -65,7 +68,7 @@ async def checkout(
         play_external_transaction_token=body.play_external_transaction_token,
         skip_trial=body.skip_trial,
     )
-    return order_out(c.order, c.plan, c.razorpay)
+    return order_out(c.order, c.plan, c.razorpay, c.cashfree)
 
 
 @app_router.post("/subscriptions/google-play", response_model=PaymentOrderOut)
@@ -112,7 +115,7 @@ async def cancel_subscription(
     return await me_out(state, await state.endusers.get(a.app.id, a.user.id))
 
 
-def topup_out(t, razorpay: dict | None = None) -> TopUpOut:
+def topup_out(t, razorpay: dict | None = None, cashfree: dict | None = None) -> TopUpOut:
     return TopUpOut(
         id=t.id,
         status=t.status,
@@ -121,6 +124,7 @@ def topup_out(t, razorpay: dict | None = None) -> TopUpOut:
         currency=t.currency,
         error=t.error,
         razorpay=RazorpayPayment(**razorpay) if razorpay else None,
+        cashfree=CashfreePayment(**cashfree) if cashfree else None,
         created_at=t.created_at,
     )
 
@@ -129,14 +133,11 @@ def topup_out(t, razorpay: dict | None = None) -> TopUpOut:
 async def buy_credits(
     body: TopUpIn, a: AppPrincipal = Depends(signed_in_app_user), state: AppState = Depends(get_state)
 ):
-    """Start a one-time purchase of credits (coins), offered in `GET /v1/app` as `payments.topup`. Open
-    Razorpay Checkout with `razorpay`; when it closes, poll `GET /topups/{id}`. 409
-    `payments_unavailable` if the app sells none, 422 for another amount, or an email or mobile number
-    the account doesn't have."""
-    topup, razorpay = await state.payments.topups.checkout(
+    """Start a one-time purchase of credits (coins), offered in `GET /v1/app` as `payments.topup`."""
+    topup, razorpay, cashfree = await state.payments.topups.checkout(
         a.app, a.user, body.credits, name=body.name, email=body.email, phone=body.phone
     )
-    return topup_out(topup, razorpay)
+    return topup_out(topup, razorpay, cashfree)
 
 
 @app_router.get("/topups/{topup_id}", response_model=TopUpOut)

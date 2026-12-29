@@ -38,10 +38,12 @@ Call on start, before sign-in, to decide which buttons to show:
 }
 ```
 
-`payments.provider` is `none`, `razorpay` or `phonepe`: the gateway set in the console (Admin → Apps → the
-app → App settings → Payments), once the app is connected to autorev, which runs the gateway. `none`
-means purchases aren't possible yet: show plans without a buy action. Checkout details (the Razorpay key
-id, order id, …) come with each checkout, not here; see "Buying a plan" below.
+`payments.provider` is `none`, `razorpay`, `cashfree` or `phonepe`: the gateway set in the console (Admin → Apps → the
+app → App settings → Payments), once the app is connected to autorev, which runs the gateway. When an app
+uses `cashfree`, clients must include `cashfree` in `X-App-Features` (e.g. `inputs,video_output,cashfree`);
+older clients that do not advertise `cashfree` receive `provider: "none"` and `topup: null` so they never
+attempt an unsupported checkout. `none` means purchases aren't possible yet: show plans without a buy action.
+Checkout details (`razorpay` or `cashfree` object) come with each checkout, not here; see "Buying a plan" below.
 
 `payments.google_play` (Android only): the app sells plans through Google Play Billing, the plans with a
 `google_play_product_id`. A Play-installed Android app must then buy through Play (see "Buying a plan
@@ -203,8 +205,11 @@ or a card) and charges every cycle. The app only opens the gateway's checkout. A
     "amount_minor": 19900, "currency": "INR", "trial_days": null, "error": null, "created_at": "…",
     "razorpay": {"key_id": "rzp_test_…", "order_id": "order_…", "customer_id": "cust_…", "amount": 19900,
                  "currency": "INR", "name": "Priya", "email": "priya@example.com", "phone": "9876543210",
-                 "method": "upi"}}
+                 "method": "upi"},
+    "cashfree": null}
    ```
+
+   When `gateway` is `"cashfree"`, `razorpay` is `null` and `cashfree` carries `{environment, subscription_id, subscription_session_id, amount, currency, name, email, phone}` (open Cashfree Subscription Checkout SDK). One-time coin top-ups (`POST /v1/app/topups`) similarly return `cashfree: {environment, order_id, payment_session_id, amount, currency, name, email, phone}` when `gateway` is `"cashfree"`.
 
    From the Play-installed Android app, this is reached only through Play's billing choice screen: send
    `"play_external_transaction_token"`, the token Play gave the app with the user's choice. Studio

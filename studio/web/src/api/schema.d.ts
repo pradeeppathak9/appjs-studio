@@ -1974,7 +1974,7 @@ export interface components {
              * Payment Provider
              * @enum {string}
              */
-            payment_provider: "none" | "razorpay" | "phonepe";
+            payment_provider: "none" | "razorpay" | "phonepe" | "cashfree";
             /**
              * Autorev App Id
              * @description the autorev app this app's payments go through
@@ -2301,7 +2301,7 @@ export interface components {
              * Payment Provider
              * @enum {string}
              */
-            payment_provider: "none" | "razorpay" | "phonepe";
+            payment_provider: "none" | "razorpay" | "phonepe" | "cashfree";
             /**
              * Autorev App Id
              * @description the autorev app this app's payments go through
@@ -3284,7 +3284,7 @@ export interface components {
              * Payment Provider
              * @enum {string}
              */
-            payment_provider: "none" | "razorpay" | "phonepe";
+            payment_provider: "none" | "razorpay" | "phonepe" | "cashfree";
             /**
              * Autorev App Id
              * @description the autorev app this app's payments go through
@@ -3432,7 +3432,7 @@ export interface components {
              * @description the gateway purchases go through (POST /v1/app/subscriptions); none = payments not available yet. Checkout details (e.g. the Razorpay key id) come with each checkout.
              * @enum {string}
              */
-            provider: "none" | "razorpay" | "phonepe";
+            provider: "none" | "razorpay" | "phonepe" | "cashfree";
             /**
              * Google Play
              * @description Android: sell plans through Google Play Billing (POST /v1/app/subscriptions/google-play), the plans that have a google_play_product_id; Razorpay only when the user picks it on Play's billing choice screen
@@ -4044,7 +4044,7 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "manual" | "razorpay" | "phonepe";
+            provider: "manual" | "razorpay" | "phonepe" | "cashfree";
             /** Provider Ref */
             provider_ref?: string | null;
         };

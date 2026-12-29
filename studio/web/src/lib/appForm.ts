@@ -22,7 +22,7 @@ export type AppFormValues = {
   signup_credits: number | string;
   require_login: boolean;
   // payments: the gateway, and the autorev app that runs it (gateway keys and mode live in autorev)
-  payment_provider: "none" | "razorpay" | "phonepe";
+  payment_provider: "none" | "razorpay" | "phonepe" | "cashfree";
   autorev_app_id: string;
   /** write-only: blank keeps the saved value, text replaces it */
   autorev_api_key: string;

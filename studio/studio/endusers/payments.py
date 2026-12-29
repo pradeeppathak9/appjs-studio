@@ -69,6 +69,7 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PHONE_PAYER_EMAIL = "user-{mobile}@appjs.tech"
 WEBHOOK_MAX_AGE_S = 60 * 60  # autorev retries for hours, but each attempt is signed afresh
 REF_PREFIX = "studio:"
+AUTOREV_GATEWAYS = ("razorpay", "cashfree")
 RECONCILE_LOCK = 0x5A7D_0001  # pg advisory lock: one reconciliation at a time across workers
 
 
@@ -133,20 +134,35 @@ class AutorevClient:
     async def config(self) -> dict:
         return await self._call("GET", "/config")
 
+    async def setup(self, gateway: str, body: dict) -> dict:
+        return await self._call("POST", f"/{gateway}/setup", body)
+
+    async def status(self, gateway: str, subscription_id: str) -> dict:
+        return await self._call("GET", f"/{gateway}/status/{subscription_id}")
+
+    async def revoke(self, gateway: str, subscription_id: str) -> dict:
+        return await self._call("POST", f"/{gateway}/revoke/{subscription_id}")
+
+    async def payment(self, gateway: str, body: dict) -> dict:
+        return await self._call("POST", f"/{gateway}/payments", body)
+
+    async def payment_status(self, gateway: str, payment_id: str) -> dict:
+        return await self._call("GET", f"/{gateway}/payments/{payment_id}")
+
     async def razorpay_setup(self, body: dict) -> dict:
-        return await self._call("POST", "/razorpay/setup", body)
+        return await self.setup("razorpay", body)
 
     async def razorpay_status(self, subscription_id: str) -> dict:
-        return await self._call("GET", f"/razorpay/status/{subscription_id}")
+        return await self.status("razorpay", subscription_id)
 
     async def razorpay_revoke(self, subscription_id: str) -> dict:
-        return await self._call("POST", f"/razorpay/revoke/{subscription_id}")
+        return await self.revoke("razorpay", subscription_id)
 
     async def razorpay_payment(self, body: dict) -> dict:
-        return await self._call("POST", "/razorpay/payments", body)
+        return await self.payment("razorpay", body)
 
     async def razorpay_payment_status(self, payment_id: str) -> dict:
-        return await self._call("GET", f"/razorpay/payments/{payment_id}")
+        return await self.payment_status("razorpay", payment_id)
 
 
 # How long before a trial's end to extend it while its first full payment is on the way (`_hold_trial`):
@@ -230,6 +246,7 @@ class Checkout:
     order: PaymentOrder
     plan: Plan
     razorpay: dict | None = None
+    cashfree: dict | None = None
 
 
 # ---- the service --------------------------------------------------------------------------------
@@ -270,8 +287,9 @@ class PaymentService:
     ) -> Checkout:
         """`play_external_transaction_token`: the user picked Razorpay on Play's billing choice screen
         in the Play-installed app; the payment is reported to Google with it once it goes through."""
-        if app.payment_provider != "razorpay":
+        if app.payment_provider not in AUTOREV_GATEWAYS:
             raise PaymentsUnavailable("payments aren't available in this app yet")
+        gateway = app.payment_provider
         client = self.client(app)
         plan = await self.billing.plan(app.id, plan_id)
         if plan.status != "active":
@@ -310,7 +328,7 @@ class PaymentService:
                 app_id=app.id,
                 app_user_id=user.id,
                 plan_id=plan.id,
-                gateway="razorpay",
+                gateway=gateway,
                 amount_minor=amount,
                 currency=plan.currency,
                 status="pending",
@@ -320,7 +338,8 @@ class PaymentService:
             s.add(order)
 
         try:
-            setup = await client.razorpay_setup(
+            setup = await client.setup(
+                gateway,
                 {
                     "name": name,
                     "email": email,
@@ -334,7 +353,7 @@ class PaymentService:
                     **({"first_amount": amount, "trial_days": trial_days} if trial_days else {}),
                     "method": method,
                     "external_ref": f"{REF_PREFIX}{order.id}",
-                    # shown on the Razorpay dashboard with the customer, order and every charge
+                    # shown on the gateway dashboard with the customer, order and every charge
                     "notes": {
                         "app": app.slug,
                         "app_name": app.name[:256],
@@ -342,11 +361,36 @@ class PaymentService:
                         "studio_order": str(order.id),
                         "studio_user": str(user.id),
                     },
-                }
+                },
             )
         except ServiceError as e:
             await self._set_order(order.id, status="failed", error=e.message)
             raise
+
+        if gateway == "cashfree":
+            session_id = setup.get("subscription_session_id")
+            if not session_id or not setup.get("subscription_id"):
+                await self._set_order(order.id, status="failed", error="autorev returned no checkout details")
+                raise GatewayError("the payment service returned no checkout details")
+            order = await self._set_order(
+                order.id,
+                autorev_subscription_id=setup["subscription_id"],
+                gateway_order_id=setup.get("cf_subscription_id") or setup["subscription_id"],
+            )
+            return Checkout(
+                order=order,
+                plan=plan,
+                cashfree={
+                    "environment": (setup.get("environment") or "SANDBOX").upper(),
+                    "subscription_id": setup["subscription_id"],
+                    "subscription_session_id": session_id,
+                    "amount": int(setup.get("amount") or amount),
+                    "currency": setup.get("currency") or plan.currency,
+                    "name": name,
+                    "email": email,
+                    "phone": mobile,
+                },
+            )
 
         key_id = setup.get("razorpay_key_id")
         if not key_id or not setup.get("razorpay_order_id"):
@@ -389,9 +433,9 @@ class PaymentService:
             order = await s.get(PaymentOrder, order_id)
         if order is None or order.app_user_id != user.id or order.app_id != app.id:
             raise NotFoundError("order not found")
-        if order.status == "pending" and order.autorev_subscription_id:
+        if order.status == "pending" and order.autorev_subscription_id and order.gateway in AUTOREV_GATEWAYS:
             try:
-                status = await self.client(app).razorpay_status(order.autorev_subscription_id)
+                status = await self.client(app).status(order.gateway, order.autorev_subscription_id)
             except ServiceError as e:
                 log.info("order %s: autorev status unavailable (%s)", order.id, e.message)
             else:
@@ -422,7 +466,7 @@ class PaymentService:
                 select(Subscription).where(
                     Subscription.app_user_id == user.id,
                     Subscription.status == "active",
-                    Subscription.provider.in_(("razorpay", GOOGLE_PLAY)),
+                    Subscription.provider.in_((*AUTOREV_GATEWAYS, GOOGLE_PLAY)),
                 )
             )
         if sub is None:
@@ -431,7 +475,7 @@ class PaymentService:
             await self.play.cancel(app, sub)
         elif not sub.cancel_at_period_end and sub.provider_ref:
             try:
-                await self.client(app).razorpay_revoke(sub.provider_ref)
+                await self.client(app).revoke(sub.provider, sub.provider_ref)
             except GatewayError as e:
                 if "already" not in e.message:  # autorev: 409 "Subscription is already CANCELLED"
                     raise
@@ -452,7 +496,7 @@ class PaymentService:
                 select(Subscription).where(
                     Subscription.app_user_id == user.id,
                     Subscription.status == "active",
-                    Subscription.provider.in_(("razorpay", GOOGLE_PLAY)),
+                    Subscription.provider.in_((*AUTOREV_GATEWAYS, GOOGLE_PLAY)),
                     Subscription.cancel_at_period_end.is_(False),
                 )
             )
@@ -461,7 +505,7 @@ class PaymentService:
                     select(PaymentOrder).where(
                         PaymentOrder.app_user_id == user.id,
                         PaymentOrder.status == "pending",
-                        PaymentOrder.gateway == "razorpay",
+                        PaymentOrder.gateway.in_(AUTOREV_GATEWAYS),
                         PaymentOrder.autorev_subscription_id.is_not(None),
                     )
                 )
@@ -470,7 +514,7 @@ class PaymentService:
             await self.cancel(app, user)
         for order in pending:
             try:
-                await self.client(app).razorpay_revoke(order.autorev_subscription_id)
+                await self.client(app).revoke(order.gateway, order.autorev_subscription_id)
             except GatewayError as e:
                 if "already" not in e.message:
                     raise
@@ -516,7 +560,7 @@ class PaymentService:
             return "duplicate"
 
         data = envelope.get("data") or {}
-        if event == "webhook.test" or data.get("gateway", "razorpay") != "razorpay":
+        if event == "webhook.test" or data.get("gateway", "razorpay") not in AUTOREV_GATEWAYS:
             return "ignored"
         sub_id = str(data.get("subscription_id") or "")
         try:
@@ -593,19 +637,24 @@ class PaymentService:
                 unused = order
             else:
                 if other is not None:
-                    if other.provider == "razorpay" and other.provider_ref and not other.cancel_at_period_end:
+                    if (
+                        other.provider in AUTOREV_GATEWAYS
+                        and other.provider_ref
+                        and not other.cancel_at_period_end
+                    ):
                         old_trial = other  # `cancel_at_period_end` turns true once its mandate is revoked
                     other.status = "cancelled"
                     other.next_credit_grant_at = None
                     other.updated_at = func.now()
                 end = validity_end(data.get("subscription_validity_end_date"))
+                provider = order.gateway if order.gateway in AUTOREV_GATEWAYS else "razorpay"
                 if order.trial_days:
                     # access runs to the end of the trial; the first full payment extends and converts it
                     sub = await start_paid_trial(
                         s,
                         user,
                         plan,
-                        provider="razorpay",
+                        provider=provider,
                         provider_ref=autorev_sub_id,
                         trial_end=now + timedelta(days=order.trial_days),
                         now=now,
@@ -615,7 +664,7 @@ class PaymentService:
                         s,
                         user,
                         plan,
-                        provider="razorpay",
+                        provider=provider,
                         provider_ref=autorev_sub_id,
                         now=now,
                         period_end=end if end and end > now else None,
@@ -636,20 +685,21 @@ class PaymentService:
             await self._revoke_replaced_trial(app, old_trial)
         await self._report_to_play()
 
-    async def _revoke_quietly(self, app: App, ref: str) -> bool:
+    async def _revoke_quietly(self, app: App, ref: str, gateway: str = "razorpay") -> bool:
         """Revoke a mandate nobody should be charged on. False if it may still be live: `reconcile`
         tries again."""
         try:
-            await self.client(app).razorpay_revoke(ref)
+            await self.client(app).revoke(gateway, ref)
         except ServiceError as e:
             if "already" not in e.message:  # autorev: 409 "Subscription is already CANCELLED"
-                log.error("autorev %s: not revoked, will retry: %s", ref, e.message)
+                log.error("autorev %s (%s): not revoked, will retry: %s", ref, gateway, e.message)
                 return False
         return True
 
     async def _revoke_replaced_trial(self, app: App, sub: Subscription) -> bool:
         """The paid trial an early upgrade replaced: end its mandate, or the plan is charged twice."""
-        if not await self._revoke_quietly(app, sub.provider_ref):
+        gw = sub.provider if sub.provider in AUTOREV_GATEWAYS else "razorpay"
+        if not await self._revoke_quietly(app, sub.provider_ref, gw):
             return False
         async with self.db.begin() as s:
             await s.execute(
@@ -661,7 +711,8 @@ class PaymentService:
 
     async def _revoke_unused(self, app: App, order: PaymentOrder) -> bool:
         """A checkout paid when it could no longer start anything (see UNUSED)."""
-        if not await self._revoke_quietly(app, order.autorev_subscription_id):
+        gw = order.gateway if order.gateway in AUTOREV_GATEWAYS else "razorpay"
+        if not await self._revoke_quietly(app, order.autorev_subscription_id, gw):
             return False
         await self._set_order(order.id, error=UNUSED)
         return True
@@ -674,7 +725,9 @@ class PaymentService:
         async with self.db.begin() as s:
             sub = await s.scalar(
                 select(Subscription)
-                .where(Subscription.provider == "razorpay", Subscription.provider_ref == autorev_sub_id)
+                .where(
+                    Subscription.provider.in_(AUTOREV_GATEWAYS), Subscription.provider_ref == autorev_sub_id
+                )
                 .order_by(Subscription.created_at.desc())
                 .limit(1)
                 .with_for_update()
@@ -734,7 +787,7 @@ class PaymentService:
             sub = await s.scalar(
                 select(Subscription)
                 .where(
-                    Subscription.provider == "razorpay",
+                    Subscription.provider.in_(AUTOREV_GATEWAYS),
                     Subscription.provider_ref == autorev_sub_id,
                     Subscription.status == "active",
                 )
@@ -786,7 +839,7 @@ class PaymentService:
                     await s.scalars(
                         select(PaymentOrder)
                         .where(
-                            PaymentOrder.gateway == "razorpay",
+                            PaymentOrder.gateway.in_(AUTOREV_GATEWAYS),
                             PaymentOrder.status == "pending",
                             PaymentOrder.created_at < now - timedelta(seconds=cfg.payments_reconcile_grace_s),
                         )
@@ -798,7 +851,7 @@ class PaymentService:
                     await s.scalars(
                         select(Subscription)
                         .where(
-                            Subscription.provider == "razorpay",
+                            Subscription.provider.in_(AUTOREV_GATEWAYS),
                             Subscription.provider_ref.is_not(None),
                             Subscription.cancel_at_period_end.is_(False),
                             or_(
@@ -827,14 +880,14 @@ class PaymentService:
                     await s.scalars(
                         select(Subscription)
                         .where(
-                            Subscription.provider == "razorpay",
+                            Subscription.provider.in_(AUTOREV_GATEWAYS),
                             Subscription.provider_ref.is_not(None),
                             Subscription.status == "cancelled",
                             Subscription.trial_ends_at.is_not(None),
                             Subscription.cancel_at_period_end.is_(False),
                             exists().where(
                                 newer.app_user_id == Subscription.app_user_id,
-                                newer.provider == "razorpay",
+                                newer.provider.in_(AUTOREV_GATEWAYS),
                                 newer.created_at > Subscription.created_at,
                             ),
                         )
@@ -895,7 +948,7 @@ class PaymentService:
                 r.orders_failed += 1
             return
         try:
-            status = await self.client(app).razorpay_status(order.autorev_subscription_id)
+            status = await self.client(app).status(order.gateway, order.autorev_subscription_id)
         except ServiceError as e:
             log.warning("reconcile: order %s, autorev status unavailable (%s)", order.id, e.message)
             r.errors += 1
@@ -924,7 +977,7 @@ class PaymentService:
         self, app: App, sub: Subscription, now: datetime, r: Reconciled
     ) -> None:
         try:
-            status = await self.client(app).razorpay_status(sub.provider_ref)
+            status = await self.client(app).status(sub.provider, sub.provider_ref)
         except ServiceError as e:
             log.warning("reconcile: subscription %s, autorev status unavailable (%s)", sub.id, e.message)
             r.errors += 1

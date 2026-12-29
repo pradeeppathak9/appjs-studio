@@ -357,6 +357,7 @@ const PROVIDERS: { value: AppFormValues["payment_provider"]; label: string }[] =
   [
     { value: "none", label: "None" },
     { value: "razorpay", label: "Razorpay" },
+    { value: "cashfree", label: "Cashfree" },
     { value: "phonepe", label: "PhonePe" },
   ];
 
@@ -486,7 +487,7 @@ function PaymentSettings(props: SectionProps) {
               </Group>
             </>
           )}
-          {v.payment_provider === "razorpay" && (
+          {(v.payment_provider === "razorpay" || v.payment_provider === "cashfree") && (
             <div data-testid="topup-settings">
               <Text size="sm" fw={500}>
                 Coin top-ups

@@ -1,6 +1,6 @@
-# Payment Workflows — Razorpay (Live) & Cashfree (Planned Multi-Gateway)
+# Payment Workflows — Razorpay & Cashfree Multi-Gateway
 
-End-to-end documentation of how recurring UPI Autopay subscriptions and one-time coin top-ups flow across **Rangpix (`restyle/`)**, **AppJs Studio (`studio/`)**, and **autorev (`autorev/`)**, plus the design for adding **Cashfree** with zero-downtime backend switching.
+End-to-end documentation of how recurring UPI Autopay subscriptions and one-time coin top-ups flow across **Rangpix (`restyle/`)**, **Mirra AI (`mirra/`)**, **AppJs Studio (`studio/`)**, and **autorev (`autorev/`)**, with zero-downtime backend switching between **Razorpay** and **Cashfree**.
 
 ---
 
@@ -84,7 +84,7 @@ sequenceDiagram
 
 ---
 
-## Part 2 — Planned Cashfree UPI Autopay & Multi-Gateway Architecture
+## Part 2 — Cashfree UPI Autopay & Multi-Gateway Architecture *(Implemented)*
 
 Design goal: allow switching an app's gateway between **Razorpay** and **Cashfree** from Studio's backend settings without breaking existing Razorpay subscribers or older live Android builds.
 
@@ -119,17 +119,15 @@ Use **Cashfree `ON_DEMAND` Subscriptions** (API version `2025-01-01` / `2026-01-
   - Replace hardcoded `"razorpay"` checks with `AUTOREV_GATEWAYS = ("razorpay", "cashfree")` across `payments.py`, `topups.py`, and `google_play.py`, dispatching every status/revoke/reconcile call by the record's stored `gateway`/`provider`.
   - Add `CashfreeCheckout` (`environment`, `subscription_id`, `subscription_session_id`, optional `upi_links`) and `CashfreePayment` (`environment`, `order_id`, `payment_session_id`, optional `upi_links`) to `PaymentOrderOut` / `TopUpOut` and `studio/docs/APPS_API.md`.
 
-#### 3. `restyle/` — Rangpix Android (`0.1.13+`)
-- **Non-S2S Standard SDK Flow (works on any newly created Cashfree account):**
-  - Add Cashfree Android SDK (`com.cashfree.pg:api`), `<meta-data android:name="cashfree_subscription_flow_enable" android:value="true" />` in `AndroidManifest.xml`, and ProGuard keep rules.
-  - Add `CashfreeCheckout.kt` using `CFSubscriptionCheckoutPayment` (for plans) and `CFDropCheckoutPayment` (for top-ups) — opens Cashfree's UPI sheet directly (hiding Rangpix's own `UpiPicker` row when Cashfree is active in standard SDK mode so users don't pick their UPI app twice), launches PhonePe/GPay/Paytm via Android UPI Intent, and returns to Rangpix's existing `PayingOverlay` + Studio polling loop.
-  - Optional future upgrade: if Cashfree Seamless / S2S UPI is enabled later, `CashfreeCheckout.kt` can launch `cashfree.upiLinks` directly via `UpiApps.payIntent` with zero schema changes.
+#### 3. Android (`mirra/` implemented; `restyle/` ready to port)
+- **Non-S2S Standard SDK Flow (works on any Cashfree account):**
+  - Cashfree Android SDK (`com.cashfree.pg:api:2.8.1`), `<meta-data android:name="cashfree_subscription_flow_enable" android:value="true" />` in `AndroidManifest.xml`, and ProGuard keep rules.
+  - `CashfreeCheckout.kt` using `CFSubscriptionCheckoutPayment` (for plans) and `CFWebCheckoutPayment` (for one-time top-ups) — opens Cashfree's UPI sheet directly (hiding the Razorpay `UpiPicker` row when Cashfree is active so users don't pick their UPI app twice), launches PhonePe/GPay/Paytm via Android UPI Intent, and returns to `PayingOverlay` + Studio polling loop.
 - **ViewModel & API:**
-  - Send `X-App-Features: inputs,video_output,cashfree` in `Api.kt`.
-  - Accept `setOf("razorpay", "cashfree")` for `upiDirect` and `setOf("razorpay", "cashfree", "google_play")` for `PAID` in `AppViewModel.kt`.
+  - Sends `X-App-Features: inputs,video_output,cashfree` in `Api.kt`.
+  - Accepts `setOf("razorpay", "cashfree")` for `upiDirect` and `setOf("razorpay", "cashfree", "google_play")` for `PAID` in `AppViewModel.kt`.
 
-### Rollout Sequence
-1. **Phase 1 (`autorev`):** Implement Cashfree models, client, billing, router, Celery tasks, `FakeCashfree` tests, and verify in Cashfree Sandbox.
-2. **Phase 2 (`studio`):** Migration `0020`, multi-gateway routing, `X-App-Features: cashfree` fallback, `respx` tests proving mixed Razorpay + Cashfree coexistence, deploy Studio.
-3. **Phase 3 (`restyle` `0.1.13`):** Implement `CashfreeCheckout.kt` + `GatewayCheckout` dispatch, test both gateways on a physical device, publish `0.1.13` to Play Store.
-4. **Phase 4 (Live Switchover):** Add Cashfree Live keys & webhook in `autorev` (keep Razorpay enabled), flip `Payments → Provider = Cashfree` in Studio Console, and monitor. Rollback to Razorpay is a single toggle in Studio Console.
+### Rollout & Go-Live Sequence
+1. **Deploy `autorev`:** Apply `autorev/backend/migrations/012_cashfree.sql`, set `AUTOREV_GATEWAYS=razorpay,cashfree` in `autorev/.env`, and deploy via `fab autorev`.
+2. **Deploy `studio`:** Deploy via `fab studio` (runs Alembic migration `0020_cashfree_gateway.py`).
+3. **Register & Configure App:** Create/enable Cashfree on the app in `autorev` Console (enter Cashfree Client ID, Client Secret, optional Webhook Secret, Environment `SANDBOX`/`PRODUCTION`; map `/api/v1/{app_id}/cashfree/webhook` under Cashfree Dashboard → Webhooks → Subscriptions & PG Orders), then select **Cashfree** in Studio → App Settings → Payments and click **Test Connection**. Rollback to Razorpay is a single toggle in Studio Console.

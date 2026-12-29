@@ -82,7 +82,7 @@ class AppFields(BaseModel):
     require_login: bool = False
     # payments: the gateway, and the autorev app it bills through (gateway keys and test/live mode are
     # set in autorev). The API key and webhook secret are write-only like msg91_auth_key.
-    payment_provider: str = Field("none", pattern="^(none|razorpay|phonepe)$")
+    payment_provider: str = Field("none", pattern="^(none|razorpay|phonepe|cashfree)$")
     autorev_app_id: str | None = Field(None, max_length=64)
     autorev_api_key: str | None = Field(None, max_length=200)
     autorev_webhook_secret: str | None = Field(None, max_length=200)

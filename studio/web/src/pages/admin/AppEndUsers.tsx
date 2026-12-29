@@ -421,7 +421,7 @@ function who(u: AppUserAdmin): string {
   return u.name || u.email || u.phone || "Unnamed user";
 }
 
-const PROVIDERS: Record<string, string> = { manual: "Given by an admin", trial: "Free trial (withdrawn)", razorpay: "Razorpay", phonepe: "PhonePe" };
+const PROVIDERS: Record<string, string> = { manual: "Given by an admin", trial: "Free trial (withdrawn)", razorpay: "Razorpay", phonepe: "PhonePe", cashfree: "Cashfree" };
 
 /** Which payment-gateway subscription pays for this one: shown, and editable by admins. */
 function GatewayLink({ app, userId, sub }: { app: AppDetail; userId: string; sub: SubscriptionAdmin }) {
@@ -437,7 +437,7 @@ function GatewayLink({ app, userId, sub }: { app: AppDetail; userId: string; sub
         api.PUT("/v1/admin/apps/{app_id}/users/{user_id}/subscriptions/{subscription_id}/link", {
           params: { path: { app_id: app.id, user_id: userId, subscription_id: sub.id } },
           body: {
-            provider: v.provider as "manual" | "razorpay" | "phonepe",
+            provider: v.provider as "manual" | "razorpay" | "phonepe" | "cashfree",
             provider_ref: v.provider === "manual" ? null : v.provider_ref.trim(),
           },
         }),

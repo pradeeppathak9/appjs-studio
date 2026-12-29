@@ -397,7 +397,7 @@ class AppOut(BaseModel):
     )
     signup_credits: int
     require_login: bool
-    payment_provider: Literal["none", "razorpay", "phonepe"]
+    payment_provider: Literal["none", "razorpay", "phonepe", "cashfree"]
     autorev_app_id: str | None = Field(None, description="the autorev app this app's payments go through")
     autorev_api_key_set: bool = Field(False, description="the autorev API key is saved (write-only)")
     autorev_webhook_secret_set: bool = Field(
@@ -514,7 +514,7 @@ class TopUpOfferOut(BaseModel):
 
 
 class PaymentConfig(BaseModel):
-    provider: Literal["none", "razorpay", "phonepe"] = Field(
+    provider: Literal["none", "razorpay", "phonepe", "cashfree"] = Field(
         description="the gateway purchases go through (POST /v1/app/subscriptions); none = payments "
         "not available yet. Checkout details (e.g. the Razorpay key id) come with each checkout."
     )
@@ -699,11 +699,15 @@ class CreditEntryPage(BaseModel):
 
 
 # Razorpay subscription ids look like sub_00000000000001; PhonePe's are merchant-chosen ids.
-PROVIDER_REF_PATTERNS = {"razorpay": r"^sub_[A-Za-z0-9]{6,40}$", "phonepe": r"^[A-Za-z0-9_.:-]{1,64}$"}
+PROVIDER_REF_PATTERNS = {
+    "razorpay": r"^sub_[A-Za-z0-9]{6,40}$",
+    "phonepe": r"^[A-Za-z0-9_.:-]{1,64}$",
+    "cashfree": r"^[A-Za-z0-9_.:-]{1,64}$",
+}
 
 
 class SubscriptionLinkIn(BaseModel):
-    provider: Literal["manual", "razorpay", "phonepe"]
+    provider: Literal["manual", "razorpay", "phonepe", "cashfree"]
     provider_ref: str | None = Field(None, max_length=255)
 
     @model_validator(mode="after")
@@ -791,6 +795,20 @@ class RazorpayCheckout(BaseModel):
     method: Literal["upi", "card"]
 
 
+class CashfreeCheckout(BaseModel):
+    """Open Cashfree Subscription Checkout SDK with `environment`, `subscription_id`,
+    and `subscription_session_id`."""
+
+    environment: Literal["SANDBOX", "PRODUCTION"]
+    subscription_id: str
+    subscription_session_id: str
+    amount: int
+    currency: str
+    name: str
+    email: str
+    phone: str = Field(description="10 digits")
+
+
 class PaymentOrderOut(BaseModel):
     id: UUID
     status: Literal["pending", "active", "failed", "cancelled"] = Field(
@@ -805,6 +823,7 @@ class PaymentOrderOut(BaseModel):
     )
     error: str | None = None
     razorpay: RazorpayCheckout | None = Field(None, description="with gateway razorpay, while pending")
+    cashfree: CashfreeCheckout | None = Field(None, description="with gateway cashfree, while pending")
     created_at: datetime
 
 
@@ -830,6 +849,19 @@ class RazorpayPayment(BaseModel):
     phone: str = Field(description="10 digits, as Razorpay Checkout's prefill.contact")
 
 
+class CashfreePayment(BaseModel):
+    """Open Cashfree Web/Drop Checkout SDK with these (`environment`, `order_id`, `payment_session_id`)."""
+
+    environment: Literal["SANDBOX", "PRODUCTION"]
+    order_id: str
+    payment_session_id: str
+    amount: int
+    currency: str
+    name: str
+    email: str
+    phone: str
+
+
 class TopUpOut(BaseModel):
     id: UUID
     status: Literal["pending", "paid", "failed", "cancelled"] = Field(
@@ -840,6 +872,7 @@ class TopUpOut(BaseModel):
     currency: str
     error: str | None = None
     razorpay: RazorpayPayment | None = Field(None, description="only in the answer that starts it")
+    cashfree: CashfreePayment | None = Field(None, description="only in the answer that starts it")
     created_at: datetime
 
 

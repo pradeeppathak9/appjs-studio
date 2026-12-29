@@ -391,7 +391,7 @@ class GooglePlayBilling:
                 select(Subscription.id).where(
                     Subscription.app_user_id == user.id,
                     Subscription.status == "active",
-                    Subscription.provider == "razorpay",
+                    Subscription.provider.in_(("razorpay", "cashfree")),
                     Subscription.cancel_at_period_end.is_(False),
                 )
             )

@@ -288,7 +288,9 @@ class App(Base):
     __tablename__ = "apps"
     __table_args__ = (
         CheckConstraint("status IN ('active','disabled')", name="status"),
-        CheckConstraint("payment_provider IN ('none','razorpay','phonepe')", name="payment_provider"),
+        CheckConstraint(
+            "payment_provider IN ('none','razorpay','phonepe','cashfree')", name="payment_provider"
+        ),
         CheckConstraint("phone_provider IN ('msg91','firebase')", name="phone_provider"),
     )
 
@@ -603,6 +605,7 @@ class CreditTopUp(Base):
     app_user_id: Mapped[UUID] = mapped_column(
         PgUUID(as_uuid=True), ForeignKey("app_users.id", ondelete="CASCADE")
     )
+    gateway: Mapped[str] = mapped_column(String(32), server_default="razorpay")
     credits: Mapped[int] = mapped_column(Integer)
     amount_minor: Mapped[int] = mapped_column(Integer)
     currency: Mapped[str] = mapped_column(String(3))

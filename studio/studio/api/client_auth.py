@@ -113,9 +113,16 @@ async def sign_in_out(state: AppState, r: SignIn) -> SignInOut:
 
 
 @router.get("", response_model=AppClientConfig)
-async def app_config(a: AppPrincipal = Depends(app_key)):
+async def app_config(request: Request, a: AppPrincipal = Depends(app_key)):
     """Call on start: which sign-in buttons to show, and whether sign-in is needed for templates."""
     app = a.app
+    features = {f.strip().lower() for f in request.headers.get("x-app-features", "").split(",") if f.strip()}
+    provider = app.payment_provider if app.autorev_app_id and app.autorev_api_key_enc else "none"
+    # Older mobile builds (e.g. Rangpix 0.1.11/0.1.12) only understand Razorpay;
+    # gate Cashfree on X-App-Features.
+    if provider == "cashfree" and "cashfree" not in features:
+        provider = "none"
+    offer = topup_offer(app) if provider != "none" else None
     return AppClientConfig(
         app=AppInfo(slug=app.slug, name=app.name, description=app.description, platform=app.platform),
         sign_in=SignInMethods(
@@ -129,12 +136,11 @@ async def app_config(a: AppPrincipal = Depends(app_key)):
         ),
         require_login=app.require_login,
         payments=PaymentConfig(
-            # "none" until the app is connected to autorev: the client then shows "coming soon"
-            provider=app.payment_provider if app.autorev_app_id and app.autorev_api_key_enc else "none",
+            provider=provider,
             google_play=bool(
                 app.google_play_enabled and app.google_play_package and app.google_play_service_account_enc
             ),
-            topup=TopUpOfferOut(**asdict(offer)) if (offer := topup_offer(app)) else None,
+            topup=TopUpOfferOut(**asdict(offer)) if offer else None,
         ),
     )
 

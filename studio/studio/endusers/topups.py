@@ -44,7 +44,11 @@ class TopUpOffer:
 
 def topup_offer(app: App) -> TopUpOffer | None:
     """The app's top-ups, or None when it sells none (switched off, or it can't take payments)."""
-    if app.payment_provider != "razorpay" or not app.autorev_app_id or not app.autorev_api_key_enc:
+    if (
+        app.payment_provider not in ("razorpay", "cashfree")
+        or not app.autorev_app_id
+        or not app.autorev_api_key_enc
+    ):
         return None
     if app.topup_step <= 0 or app.topup_max < app.topup_step:
         return None
@@ -66,8 +70,8 @@ class CreditTopUps:
         name: str | None = None,
         email: str | None = None,
         phone: str | None = None,
-    ) -> tuple[CreditTopUp, dict]:
-        """Start buying `credits`. Returns the top-up and what Razorpay Checkout opens with."""
+    ) -> tuple[CreditTopUp, dict | None, dict | None]:
+        """Start buying `credits`. Returns `(topup, razorpay_dict, cashfree_dict)`."""
         from studio.endusers.payments import GatewayError, PaymentsUnavailable, payer_details
 
         offer = topup_offer(app)
@@ -77,6 +81,7 @@ class CreditTopUps:
             raise ValidationFailed(
                 f"choose a multiple of {offer.step} coins, from {offer.step} to {offer.max}", "credits"
             )
+        gateway = app.payment_provider
         name, email, mobile = payer_details(user, name, email, phone)
         client = self.payments.client(app)
         async with self.db.begin() as s:
@@ -84,6 +89,7 @@ class CreditTopUps:
                 id=uuid.uuid4(),
                 app_id=app.id,
                 app_user_id=user.id,
+                gateway=gateway,
                 credits=credits,
                 amount_minor=credits * offer.credit_price_minor,
                 currency=offer.currency,
@@ -91,14 +97,14 @@ class CreditTopUps:
             )
             s.add(topup)
         try:
-            setup = await client.razorpay_payment(
+            setup = await client.payment(
+                gateway,
                 {
                     "name": name,
                     "email": email,
                     "phone_number": mobile,
                     "amount": topup.amount_minor,
                     "external_ref": f"{REF_PREFIX}{topup.id}",
-                    # shown on the Razorpay dashboard with the order and its payment
                     "notes": {
                         "app": app.slug,
                         "app_name": app.name[:256],
@@ -106,25 +112,53 @@ class CreditTopUps:
                         "studio_topup": str(topup.id),
                         "studio_user": str(user.id),
                     },
-                }
+                },
             )
-            if not all(setup.get(k) for k in ("payment_id", "razorpay_key_id", "razorpay_order_id")):
-                raise GatewayError("the payment service returned no checkout details")
+            if gateway == "cashfree":
+                if not all(setup.get(k) for k in ("payment_id", "payment_session_id", "order_id")):
+                    raise GatewayError("the payment service returned no checkout details")
+            else:
+                if not all(setup.get(k) for k in ("payment_id", "razorpay_key_id", "razorpay_order_id")):
+                    raise GatewayError("the payment service returned no checkout details")
         except ServiceError as e:
             await self._set(topup.id, status="failed", error=e.message)
             raise
+        if gateway == "cashfree":
+            topup = await self._set(
+                topup.id,
+                autorev_payment_id=setup["payment_id"],
+                gateway_order_id=setup.get("cf_order_id") or setup["order_id"],
+            )
+            return (
+                topup,
+                None,
+                {
+                    "environment": (setup.get("environment") or "SANDBOX").upper(),
+                    "order_id": setup["order_id"],
+                    "payment_session_id": setup["payment_session_id"],
+                    "amount": topup.amount_minor,
+                    "currency": topup.currency,
+                    "name": name,
+                    "email": email,
+                    "phone": mobile,
+                },
+            )
         topup = await self._set(
             topup.id, autorev_payment_id=setup["payment_id"], gateway_order_id=setup["razorpay_order_id"]
         )
-        return topup, {
-            "key_id": setup["razorpay_key_id"],
-            "order_id": setup["razorpay_order_id"],
-            "amount": topup.amount_minor,
-            "currency": topup.currency,
-            "name": name,
-            "email": email,
-            "phone": mobile,
-        }
+        return (
+            topup,
+            {
+                "key_id": setup["razorpay_key_id"],
+                "order_id": setup["razorpay_order_id"],
+                "amount": topup.amount_minor,
+                "currency": topup.currency,
+                "name": name,
+                "email": email,
+                "phone": mobile,
+            },
+            None,
+        )
 
     async def _set(self, topup_id: UUID, **values) -> CreditTopUp:
         async with self.db.begin() as s:
@@ -142,8 +176,9 @@ class CreditTopUps:
             raise NotFoundError("top-up not found")
         if topup.status in ("pending", "cancelled") and topup.autorev_payment_id:
             try:
+                gw = topup.gateway or "razorpay"
                 await self.apply(
-                    app, await self.payments.client(app).razorpay_payment_status(topup.autorev_payment_id)
+                    app, await self.payments.client(app).payment_status(gw, topup.autorev_payment_id)
                 )
             except ServiceError as e:
                 log.info("top-up %s: autorev status unavailable (%s)", topup.id, e.message)
@@ -220,7 +255,8 @@ class CreditTopUps:
             try:
                 if topup.autorev_payment_id:
                     client = self.payments.client(app)
-                    status = await client.razorpay_payment_status(topup.autorev_payment_id)
+                    gw = topup.gateway or "razorpay"
+                    status = await client.payment_status(gw, topup.autorev_payment_id)
                     if await self.apply(app, status):
                         r.topups_paid += 1
                 if topup.created_at < now - timedelta(hours=cfg.payment_order_ttl_h):
