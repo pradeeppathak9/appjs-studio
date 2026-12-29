@@ -103,6 +103,7 @@ def _rsync_repo(conn: Connection, cfg: dict) -> None:
         "--include '.env.example' --exclude '.env' --exclude '.env.*' "
         "--exclude 'node_modules' --exclude '.venv' --exclude '__pycache__' "
         "--exclude '.pytest_cache' --exclude 'studio/data' --exclude 'studio/deploy/data' "
+        "--exclude 'studio/deploy/logs' --exclude 'autorev/logs' "
         "--exclude 'restyle/build' --exclude 'restyle/app/build' --exclude 'restyle/.gradle' "
         "--exclude 'backups' "
         f"./ {shlex.quote(dest)}"
@@ -227,9 +228,12 @@ def bootstrap(c, target="prod", sync_local=None):
                 hide=True,
             ).stdout.strip()
             print(f"{env_file}: {'created from ' + example if created else 'already there, left alone'}")
-        # The Studio image's app user (uid 10001) writes uploads and results here.
-        conn.run("mkdir -p studio/deploy/data")
-        conn.run("docker run --rm -v \"$PWD/studio/deploy/data:/data\" alpine chown -R 10001:10001 /data")
+        # The Studio image's app user (uid 10001) writes uploads, results and logs here.
+        conn.run("mkdir -p studio/deploy/data studio/deploy/logs")
+        conn.run(
+            "docker run --rm -v \"$PWD/studio/deploy/data:/data\" -v \"$PWD/studio/deploy/logs:/logs\" "
+            "alpine chown -R 10001:10001 /data /logs"
+        )
 
     print(
         "\nNext, on the server:\n"
@@ -293,6 +297,7 @@ def studio(c, target="prod", tag="", pull=True, build=True):
                 conn.run(f"docker build -t {name}:{shlex.quote(tag)} -t {name}:latest {context}")
     env = {"TAG": tag} if tag else {}
     with conn.cd(_repo(cfg, "studio/deploy")):
+        conn.run("mkdir -p logs && docker run --rm -v \"$PWD/logs:/logs\" alpine chown -R 10001:10001 /logs")
         conn.run(f"{STUDIO_COMPOSE} up -d --remove-orphans", env=env)  # migrate runs before api/worker
         conn.run(f"{STUDIO_COMPOSE} ps", env=env)
     if tag:
@@ -314,6 +319,7 @@ def autorev(c, target="prod", workers=True, pull=True):
     _require_env(conn, cfg, "autorev/.env")
     _autorev_preflight(conn, cfg)
     with conn.cd(_repo(cfg, "autorev")):
+        conn.run("mkdir -p logs")
         conn.run("docker compose up -d --build --remove-orphans")
         if workers:
             conn.run(f"{AUTOREV_WORKERS_COMPOSE} up -d --build --remove-orphans")

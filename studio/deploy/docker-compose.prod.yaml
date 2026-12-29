@@ -17,10 +17,18 @@ x-app: &app
   environment:
     DATABASE_URL: postgresql://studio:${STUDIO_DB_PASSWORD:?set STUDIO_DB_PASSWORD (same as infra)}@postgres:5432/appjs
     DATA_DIR: /app/data
+    LOG_DIR: /app/logs
+    LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-7}
     COOKIE_SECURE: ${COOKIE_SECURE:-true}
   volumes:
     - ./data:/app/data # uploads, inputs and generated images: back this up with the database
-  user: "10001:10001" # the image's app user; ./data must belong to it (see README)
+    - ./logs:/app/logs # daily rotating logs (7-day TTL)
+  user: "10001:10001" # the image's app user; ./data and ./logs must belong to it (see README)
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
   networks: [default, appjs]
   restart: unless-stopped
 
@@ -36,6 +44,8 @@ services:
     environment:
       DATABASE_URL: postgresql://studio:${STUDIO_DB_PASSWORD:?set STUDIO_DB_PASSWORD (same as infra)}@postgres:5432/appjs
       DATA_DIR: /app/data
+      LOG_DIR: /app/logs
+      LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-7}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       WORKER_ENABLED: "false"
       FORWARDED_ALLOW_IPS: "*"

@@ -7,4 +7,7 @@
 .vscode/
 # database dumps downloaded by `fab backup`
 backups/
+# server rotating log directories
+autorev/logs/
+studio/deploy/logs/
 __pycache__/

@@ -129,6 +129,8 @@ class Settings(BaseSettings):
 
     # Server
     log_prompts: bool = False
+    log_dir: Path | None = None
+    log_retention_days: int = 7
     host: str = "0.0.0.0"
     port: int = 8000
     log_level: str = "INFO"

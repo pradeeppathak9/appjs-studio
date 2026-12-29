@@ -19,16 +19,22 @@ from studio.config import Settings
 from studio.logging import configure_logging
 
 
-def _settings() -> Settings:
+def _settings(service: str = "studio") -> Settings:
     s = Settings()
-    configure_logging(s.log_level, s.log_prompts)
+    configure_logging(
+        s.log_level,
+        s.log_prompts,
+        log_dir=s.log_dir,
+        service=service,
+        retention_days=s.log_retention_days,
+    )
     return s
 
 
 def cmd_serve(args) -> None:
     import uvicorn
 
-    s = _settings()
+    s = _settings("api")
     uvicorn.run(
         "studio.main:create_app",
         factory=True,
@@ -43,7 +49,7 @@ def cmd_serve(args) -> None:
 def cmd_worker(args) -> None:
     from studio.main import build_state, close_state, make_worker
 
-    s = _settings()
+    s = _settings("worker")
 
     async def run():
         state = await build_state(s)
