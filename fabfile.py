@@ -105,7 +105,7 @@ def _rsync_repo(conn: Connection, cfg: dict) -> None:
         "--exclude '.pytest_cache' --exclude 'studio/data' --exclude 'studio/deploy/data' "
         "--exclude 'studio/deploy/logs' --exclude 'autorev/logs' "
         "--exclude 'restyle/build' --exclude 'restyle/app/build' --exclude 'restyle/.gradle' "
-        "--exclude 'mirra/build' --exclude 'mirra/app/build' --exclude 'mirra/.gradle' --exclude 'mirra/local.properties' "
+        "--exclude 'mirra-android/build' --exclude 'mirra-android/app/build' --exclude 'mirra-android/.gradle' --exclude 'mirra-android/local.properties' "
         "--exclude 'backups' "
         f"./ {shlex.quote(dest)}"
     )

@@ -11,9 +11,9 @@ backups/
 autorev/logs/
 studio/deploy/logs/
 # Mirra Android local secrets and build outputs
-mirra/local.properties
-mirra/build/
-mirra/app/build/
-mirra/.gradle/
+mirra-android/local.properties
+mirra-android/build/
+mirra-android/app/build/
+mirra-android/.gradle/
 __pycache__/
 .agent/skills/cashfree-skills/
