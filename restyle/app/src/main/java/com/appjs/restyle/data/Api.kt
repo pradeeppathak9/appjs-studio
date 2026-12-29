@@ -193,6 +193,7 @@ class ApiClient(
         photos: List<Pair<String, Bitmap>>,
         options: Map<String, String>,
         video: Boolean = false,
+        aspectRatio: String? = null,
         onCharged: (credits: Int) -> Unit = {},
     ): Generated {
         val form = withContext(Dispatchers.Default) {
@@ -202,6 +203,7 @@ class ApiClient(
                     addFormDataPart(slot, "$slot.jpg", jpeg.toRequestBody("image/jpeg".toMediaType()))
                 }
                 if (options.isNotEmpty()) addFormDataPart("variables", JSONObject(options).toString())
+                if (!video && !aspectRatio.isNullOrBlank()) addFormDataPart("aspect_ratio", aspectRatio)
             }.build()
         }
         var job = JSONObject(send(request("/v1/app/templates/$templateSlug/generations").post(form).build()))

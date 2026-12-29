@@ -646,7 +646,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // the server charged the run: show its new balance now, not after the image is ready
                 val generated = generator.generate(sent, t, r, options) { left -> credits = left }
                 val result = generated.image
-                val original = if (t.video) main else ImageUtils.cropToRatio(main, r)
+                val original = main
                 val c = store.addCreation(original, result, generated.jobId, t, r, user?.id, generated.media)
                 creations.add(0, c)
                 current = c
