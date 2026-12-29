@@ -64,7 +64,9 @@ object ImageUtils {
             Rect((src.width - w) / 2, 0, (src.width - w) / 2 + w, src.height)
         } else {
             val h = (src.width / target).roundToInt()
-            Rect(0, (src.height - h) / 2, src.width, (src.height - h) / 2 + h)
+            // Top-biased portrait crop preserves heads/faces when tall photos are cropped to 1:1 or 4:5
+            val top = ((src.height - h) * 0.15f).roundToInt().coerceIn(0, (src.height - h).coerceAtLeast(0))
+            Rect(0, top, src.width, top + h)
         }
         val out = Bitmap.createBitmap(rect.width(), rect.height(), Bitmap.Config.ARGB_8888)
         Canvas(out).drawBitmap(src, rect, Rect(0, 0, rect.width(), rect.height()), Paint(Paint.FILTER_BITMAP_FLAG))
