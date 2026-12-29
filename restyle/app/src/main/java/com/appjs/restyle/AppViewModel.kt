@@ -261,18 +261,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var makingGif by mutableStateOf(false)
         private set
 
+    private var loadingConfigAndPlans = false
+
     init {
         Covers.fetch = api::cover
         Covers.dir = File(app.cacheDir, "covers")
         viewModelScope.launch {
-            runCatching { api.config() }.onSuccess { config = it }.onFailure { messageFor(it) }
+            ensureConfigAndPlans()
+            if (isLoggedIn) refresh()
+        }
+    }
+
+    /** Retry loading app config and plans whenever either is missing (e.g. cold start happened offline). */
+    fun ensureBillingLoaded() {
+        if (config != null && plans.isNotEmpty()) return
+        if (loadingConfigAndPlans) return
+        viewModelScope.launch { ensureConfigAndPlans() }
+    }
+
+    private suspend fun ensureConfigAndPlans() {
+        if (loadingConfigAndPlans) return
+        loadingConfigAndPlans = true
+        try {
+            val hadConfig = config != null
+            if (config == null) {
+                runCatching { api.config() }.onSuccess { config = it }
+            }
             configLoaded = true
-            if (paymentsEnabled && config?.paymentProvider == "razorpay") {
+            val configJustLoaded = !hadConfig && config != null
+            if (configJustLoaded && paymentsEnabled && config?.paymentProvider == "razorpay") {
                 runCatching { RazorpayCheckout.preload(getApplication()) }
             }
-            if (isLoggedIn) refresh()
-            loadPlans()
-            if (isLoggedIn && paymentsEnabled && config?.paymentProvider == "razorpay") checkPendingOrder()
+            if (plans.isEmpty() || configJustLoaded) {
+                loadPlans()
+            }
+            if (configJustLoaded && isLoggedIn && paymentsEnabled && config?.paymentProvider == "razorpay") {
+                checkPendingOrder()
+            }
+        } finally {
+            loadingConfigAndPlans = false
         }
     }
 
@@ -286,8 +313,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Reload the account (balance, plan) and the styles. Call on start and when the app resumes. */
     fun refresh() {
-        if (!isLoggedIn) return
         viewModelScope.launch {
+            if (config == null || plans.isEmpty()) ensureConfigAndPlans()
+            if (!isLoggedIn) return@launch
             if (playEnabled) syncPlayPurchases()
             if (!paying) reportOrder()
             runCatching { api.me() }.onSuccess(::apply).onFailure(::handleBackground)
