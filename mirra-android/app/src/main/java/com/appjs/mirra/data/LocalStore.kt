@@ -272,7 +272,7 @@ class LocalStore(private val context: Context) {
     private class Output(val file: File, val name: String, val type: String)
 
     private fun output(c: Creation, asGif: Boolean): Output {
-        val name = "Mirra AI_${c.createdAt}"
+        val name = "Drapix_${c.createdAt}"
         return when {
             c.videoPath != null -> Output(File(c.videoPath), "$name.mp4", "video/mp4")
             asGif && c.gifPath != null -> Output(File(c.gifPath), "$name.gif", "image/gif")
@@ -288,7 +288,7 @@ class LocalStore(private val context: Context) {
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, out.name)
                 put(MediaStore.MediaColumns.MIME_TYPE, out.type)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, (if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES) + "/Mirra AI")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, (if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES) + "/Drapix")
             }
             val resolver = context.contentResolver
             val album = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
@@ -416,10 +416,10 @@ class LocalStore(private val context: Context) {
                 typeface = Typeface.create(Typeface.SERIF, Typeface.NORMAL)
                 textAlign = Paint.Align.CENTER
             }
-            canvas.drawText("Styled with Mirra AI", w / 2f, h - 44f, footerPaint)
+            canvas.drawText("Styled with Drapix", w / 2f, h - 44f, footerPaint)
 
             val shareDir = File(context.cacheDir, "share").apply { mkdirs() }
-            val file = File(shareDir, "Mirra_Compare_${System.currentTimeMillis()}.jpg")
+            val file = File(shareDir, "Drapix_Compare_${System.currentTimeMillis()}.jpg")
             file.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 92, it) }
             bmpA.recycle()
             bmpB.recycle()

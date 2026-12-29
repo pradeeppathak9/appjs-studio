@@ -42,6 +42,10 @@ class ApiClient(
             .header("X-Device-Id", deviceId)
             .header("X-App-Features", FEATURES)
             .header("Accept", "application/json")
+        val country = java.util.Locale.getDefault().country.uppercase()
+        if (country.length == 2 && country.all { it in 'A'..'Z' }) {
+            b.header("X-App-Country", country)
+        }
         token()?.let { b.header("Authorization", "Bearer $it") }
         return b
     }

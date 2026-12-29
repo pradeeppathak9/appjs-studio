@@ -450,7 +450,7 @@ private fun PhotoSlots(slots: List<PhotoSlot>, photo: (Int) -> Bitmap?, onTap: (
         ) {
             listOf(
                 Triple(0, "You", "My Model"),
-                Triple(1, "Outfit", "Myntra · Zara · Pinterest"),
+                Triple(1, "Outfit", "Any photo or screenshot"),
             ).forEachIndexed { idx, (slotIndex, title, hint) ->
                 if (idx == 1) {
                     Text("+", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MColors.Brand)
@@ -930,7 +930,7 @@ fun ResultScreen(
                             saving = false
                             Toast.makeText(
                                 context,
-                                if (!ok) "Couldn't save it" else if (c.videoPath != null) "Saved to Movies/Mirra AI" else "Saved to Pictures/Mirra AI",
+                                if (!ok) "Couldn't save it" else if (c.videoPath != null) "Saved to Movies/Drapix" else "Saved to Pictures/Drapix",
                                 Toast.LENGTH_SHORT,
                             ).show()
                         }

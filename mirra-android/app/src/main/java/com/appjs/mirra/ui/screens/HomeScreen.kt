@@ -245,7 +245,7 @@ private fun TryOnTab(
         item(span = StaggeredGridItemSpan.FullLine) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text("Mirra AI", style = MaterialTheme.typography.headlineSmall, color = MColors.Ink)
+                    Text("Drapix", style = MaterialTheme.typography.headlineSmall, color = MColors.Ink)
                     Text("Try it on before you buy.", fontSize = 12.sp, color = MColors.Muted)
                 }
                 RoundButton(
@@ -454,7 +454,7 @@ private fun TryAnyOutfitHeroCard(hero: StyleTemplate, onClick: () -> Unit) {
                     color = MColors.HeroInk,
                 )
                 Text(
-                    "Upload or share any screenshot from Myntra, Ajio, Zara or Pinterest.",
+                    "Upload or share any outfit photo or screenshot.",
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
                     color = MColors.HeroMuted,
@@ -1092,7 +1092,7 @@ private fun WelcomeSetupScreen(vm: AppViewModel) {
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Column {
-                Text("Mirra AI", style = MaterialTheme.typography.headlineSmall, color = MColors.Ink)
+                Text("Drapix", style = MaterialTheme.typography.headlineSmall, color = MColors.Ink)
                 Text("Try it on before you buy.", fontSize = 12.sp, color = MColors.Muted)
             }
             TextButton(onClick = {
@@ -1164,7 +1164,7 @@ private fun WelcomeSetupScreen(vm: AppViewModel) {
         Box(Modifier.weight(1f))
 
         PrimaryButton(
-            text = "Enter Mirra AI",
+            text = "Enter Drapix",
             onClick = {
                 vm.selectStylePreference(pickedPref)
                 vm.completeOnboarding()

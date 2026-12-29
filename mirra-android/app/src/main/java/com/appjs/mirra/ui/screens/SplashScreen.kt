@@ -47,7 +47,7 @@ fun SplashScreen(ready: Boolean, onDone: () -> Unit) {
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             AppMark(92.dp)
-            Text("Mirra AI", fontFamily = Display, fontSize = 30.sp, fontWeight = FontWeight.SemiBold, color = MColors.Ink)
+            Text("Drapix", fontFamily = Display, fontSize = 30.sp, fontWeight = FontWeight.SemiBold, color = MColors.Ink)
             Text("Try it on before you buy.", fontSize = 13.sp, color = MColors.Muted, letterSpacing = 0.4.sp)
         }
     }

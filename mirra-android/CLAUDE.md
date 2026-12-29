@@ -1,4 +1,4 @@
-# Mirra AI (`mirra-android/`) — Android Virtual Try-On & Fashion Lookbook App
+# Drapix (`mirra-android/`) — Android Virtual Try-On & Fashion Lookbook App
 
 Consumer AI fashion mirror & virtual try-on Android app (`com.appjs.mirra`) talking to AppJs Studio (`slug: mirra-ai`).
 
@@ -8,9 +8,9 @@ Consumer AI fashion mirror & virtual try-on Android app (`com.appjs.mirra`) talk
 - **Launcher Icon:** Cut-paper geometric vector `M` adaptive icon (`ic_launcher_background.xml` `#F6DFD2`, `ic_launcher_foreground.xml`, `ic_launcher_monochrome.xml`) matching Rangpix's vector design system.
 - **Key features:**
   - **My Model:** Users save 1 portrait photo once (`LocalStore.myModelPath`); auto-attached to slot 0 across all try-ons and lookbooks.
-  - **Try Any Outfit:** 2-slot Studio template (`try-on` tag) accepting `Your photo` + any outfit screenshot; also wired to Android `ACTION_SEND` (`image/*`) so users can tap **Share → Mirra AI** directly from shopping apps or gallery.
+  - **Try Any Outfit:** 2-slot Studio template (`try-on` tag) accepting `Your photo` + any outfit screenshot; also wired to Android `ACTION_SEND` (`image/*`) so users can tap **Share → Drapix** directly from shopping apps or gallery.
   - **Women / Men / All Lookbooks:** Filtered dynamically by Studio tags (`women`, `men`) and occasion category (`Wedding`, `Ethnic`, `Office`, `Party`, `Casual`).
-  - **Wardrobe & A vs B Compare:** Pick any 2 saved try-ons in Wardrobe to export & share a side-by-side `"Which look? A or B · Mirra AI"` poll card.
+  - **Wardrobe & A vs B Compare:** Pick any 2 saved try-ons in Wardrobe to export & share a side-by-side `"Which look? A or B · Drapix"` poll card.
   - **Auth & Billing:** Google-only sign-in (`GoogleAuth.kt` via Credential Manager), AppJs Studio `/v1/app/*` session auth (`X-App-Features: inputs,video_output,cashfree`), coins wallet (`creditsLabel`), **Cashfree PG SDK `2.8.1`** (`CashfreeCheckout.kt` for `ON_DEMAND` UPI Autopay subscriptions & one-time coin top-ups), and Google Play Billing.
 - **Play Store listing & assets:** `mirra-android/play-store/listing.md` and `mirra-android/play-store/assets/` (`icon-512.png`, `feature-graphic-1024x500.png`).
 

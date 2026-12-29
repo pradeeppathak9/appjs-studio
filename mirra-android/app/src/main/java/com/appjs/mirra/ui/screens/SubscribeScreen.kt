@@ -169,7 +169,7 @@ fun SubscribeScreen(
                                 val n = imageCount(selected.creditsPerMonth, forTemplate)
                                 if (n > 0) "Get $n images today" else "Unlock ${creditsLabel(selected.creditsPerMonth)} today"
                             }
-                            trial -> "${selected.trialDays} days of Mirra AI for ${selected.trialPrice}"
+                            trial -> "${selected.trialDays} days of Drapix for ${selected.trialPrice}"
                             else -> "Get coins to create"
                         },
                         style = MaterialTheme.typography.displaySmall,
@@ -340,7 +340,7 @@ fun SubscribeScreen(
                 if (vm.playEnabled) {
                     "Paid through Google Play. Renews automatically; cancel anytime from your profile."
                 } else if (vm.upiDirect) {
-                    "UPI Autopay. Cancel anytime from your UPI app or in Mirra AI."
+                    "UPI Autopay. Cancel anytime from your UPI app or in Drapix."
                 } else {
                     "Paid plans are coming soon to the app."
                 },

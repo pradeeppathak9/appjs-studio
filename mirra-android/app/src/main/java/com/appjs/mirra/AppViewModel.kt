@@ -178,8 +178,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * [upiDirect] build has no method to choose, so it shows only the email / mobile, above the button.
      */
     val showPayDetails get() = razorpayPicked
-    /** The user picked Razorpay on Play's choice screen but Razorpay needs details the account lacks. */
+    /** The user picked alternative billing (Cashfree/Razorpay) on Play's choice screen. */
     private var razorpayPicked by mutableStateOf(false)
+    /** External transaction token returned by Play User Choice Billing while collecting payer phone. */
+    private var pendingPlayToken: String? = null
     /** "upi" (UPI Autopay) or "card". */
     var payMethod by mutableStateOf("upi")
     /** UPI apps on this phone: the payer picks one to pay in ([upiDirect]). */
@@ -528,6 +530,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         cancelAtPeriodEnd = false
         payerPhone = ""
         razorpayPicked = false
+        pendingPlayToken = null
         notice = null
         accountLoaded = false
         photos.clear()
@@ -895,6 +898,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (playEnabled) {
+            if (razorpayPicked && pendingPlayToken != null) {
+                viewModelScope.launch {
+                    paying = true
+                    try {
+                        payWithRazorpay(activity, p, onDone, pendingPlayToken, skipTrial = skipTrial)
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        handleBackground(e)
+                        error = messageFor(e)
+                    } finally {
+                        paying = false
+                    }
+                }
+                return
+            }
             val offer = playOffers[p.id]
             val accountId = user?.id
             if (offer == null || accountId == null) {
@@ -909,6 +927,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         is PlayOutcome.Purchased -> sendPlayPurchases(outcome.purchases, p, onDone)
                         is PlayOutcome.ChoseRazorpay -> {
                             razorpayPicked = true
+                            pendingPlayToken = outcome.externalTransactionToken
                             payWithRazorpay(activity, p, onDone, outcome.externalTransactionToken, skipTrial = skipTrial)
                         }
                         PlayOutcome.Cancelled -> notice = "Payment cancelled. Nothing was charged."
@@ -982,7 +1001,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     if (outcome == CheckoutOutcome.NotStarted) {
                         payingStatus = null
-                        outcome = RazorpayCheckout.open(activity, rzp, "Mirra AI · ${p.title} plan")
+                        outcome = RazorpayCheckout.open(activity, rzp, "Drapix · ${p.title} plan")
                     }
                     payingStatus = "Confirming payment…" to "Checking with your bank"
                     pollWhile(waitFor(outcome), { it.status == "pending" }) { api.order(order.id) }
@@ -992,6 +1011,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             when {
                 latest.status == "active" -> {
                     razorpayPicked = false
+                    pendingPlayToken = null
                     runCatching { api.me() }.onSuccess(::apply)
                     notice = "You're on the ${p.title} plan. You have ${creditsLabel(credits)}."
                     onDone()
@@ -1088,7 +1108,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     } else {
                         if (outcome == CheckoutOutcome.NotStarted) {
                             payingStatus = null
-                            outcome = RazorpayCheckout.open(activity, rzp, "Mirra AI · ${creditsLabel(credits)}")
+                            outcome = RazorpayCheckout.open(activity, rzp, "Drapix · ${creditsLabel(credits)}")
                         }
                         payingStatus = "Confirming payment…" to "Adding coins to your balance"
                         pollWhile(waitFor(outcome), { it.status == "pending" }) { api.topUp(topUp.id) }
@@ -1284,14 +1304,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         e.code == "invalid_token" -> "We couldn't verify your sign-in. Try again."
         e.code == "trial_used" -> "You've already used your free trial."
         e.code == "insufficient_credits" -> "You need more coins for this style."
-        e.code == "app_update_required" -> "Update Mirra AI on Google Play to use this style."
+        e.code == "app_update_required" -> "Update Drapix on Google Play to use this style."
         e.code == "content_policy" -> "This photo can't be styled. Try a different one. Your coins were refunded."
         e.code == "provider_unavailable" && e.status == 503 ->
             "This style isn't available right now. Your coins weren't used."
         e.status == 200 -> "The image couldn't be made (${e.code}). Your coins were refunded."
         e.code == "unauthenticated" && store.token != null -> "Your session ended. Sign in again."
         e.code == "account_blocked" -> "This account is blocked. Contact support."
-        e.code == "app_disabled" -> "Mirra AI is under maintenance. Try again later."
+        e.code == "app_disabled" -> "Drapix is under maintenance. Try again later."
         e.code == "payments_unavailable" -> "Payments aren't available right now. Try again later."
         e.code == "payment_gateway_error" -> "The payment service isn't responding. Try again in a moment."
         e.code == "invalid_purchase" -> "Google Play doesn't recognise this purchase. Contact support."

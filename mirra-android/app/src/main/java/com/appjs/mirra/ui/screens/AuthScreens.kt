@@ -121,7 +121,7 @@ fun LoginScreen(vm: AppViewModel, onSignedIn: () -> Unit, onOtpSent: () -> Unit)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AppMark(44.dp)
                 Column {
-                    Text("Mirra AI", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MColors.Ink)
+                    Text("Drapix", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MColors.Ink)
                     Text("Try it on before you buy.", fontSize = 12.sp, color = MColors.Muted)
                 }
             }
