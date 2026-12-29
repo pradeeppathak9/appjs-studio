@@ -115,3 +115,36 @@ def test_razorpay_summary_aggregates_window_and_all_time(client, db):
         headers=headers,
     )
     assert r_bad.status_code == 400
+
+    # State counts + date filtering on Razorpay Subscriptions & Payments
+    r_sub_counts = client.get(
+        f"/api/apps/{APP_ID}/razorpay-subscriptions/state-counts",
+        params={"start_date": "2026-12-29", "end_date": "2026-12-29"},
+        headers=headers,
+    )
+    assert r_sub_counts.status_code == 200
+    assert r_sub_counts.json() == {"ACTIVE": 1, "FAILED": 1, "EXPIRED": 1}
+
+    r_subs_day1 = client.get(
+        f"/api/apps/{APP_ID}/razorpay-subscriptions",
+        params={"start_date": "2026-12-28", "end_date": "2026-12-28"},
+        headers=headers,
+    )
+    assert r_subs_day1.status_code == 200
+    assert [s["id"] for s in r_subs_day1.json()] == ["sub_active_day1"]
+
+    r_txn_counts = client.get(
+        f"/api/apps/{APP_ID}/razorpay-transactions/state-counts",
+        params={"start_date": "2026-12-29", "end_date": "2026-12-29"},
+        headers=headers,
+    )
+    assert r_txn_counts.status_code == 200
+    assert r_txn_counts.json() == {"SUCCESS": 2, "FAILED": 1, "PAID": 1, "PENDING": 1}
+
+    r_txns_day1 = client.get(
+        f"/api/apps/{APP_ID}/razorpay-transactions",
+        params={"start_date": "2026-12-28", "end_date": "2026-12-28"},
+        headers=headers,
+    )
+    assert r_txns_day1.status_code == 200
+    assert [t["id"] for t in r_txns_day1.json()] == ["pay_setup_1"]

@@ -2,26 +2,32 @@ import { Alert, Box, Paper, Stack, Table } from "@mantine/core";
 import { IconReceipt } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import { errorMessage } from "../../../api/client";
-import { paths, usePagedList } from "../../../api/dashboard";
+import { paths, usePagedList, useStateCounts } from "../../../api/dashboard";
 import type { RazorpayTransaction } from "../../../api/types";
-import { Mono, PageTitle, Pager, StateBadge, StatePills, TableCard, Th, TwoLines } from "../../../components/data";
+import { DateRangeFilter, Mono, PageTitle, Pager, StateBadge, StatePills, TableCard, Th, TwoLines } from "../../../components/data";
 import { EmptyState, ListSkeleton } from "../../../components/ui";
 import { useAppContext } from "../../../lib/appContext";
+import { isInvalid, presetRange, rangeParams } from "../../../lib/dateRange";
 import { fmtDateTime, rupeesShort } from "../../../lib/format";
 import { RAZORPAY_PAYMENT_KINDS, RAZORPAY_PAYMENT_STATES } from "../../../lib/states";
 
 export function RazorpayPaymentsPage() {
   const { app } = useAppContext();
   const [state, setState] = useState("");
-  const filters = useMemo(() => ({ state: state || null }), [state]);
+  const [range, setRange] = useState(() => presetRange(0));
+  const invalid = isInvalid(range);
+  const countParams = useMemo(() => rangeParams(range), [range]);
+  const filters = useMemo(() => ({ ...countParams, state: state || null }), [countParams, state]);
+  const counts = useStateCounts(app.id, "razorpay-transactions", countParams, !invalid);
   const list = usePagedList<RazorpayTransaction>(paths.razorpayTransactions(app.id), filters);
 
   return (
     <Stack gap={0}>
       <PageTitle title="Payments" description={`Razorpay · ${app.razorpay_environment}`} />
-      <Box mb="md">
-        <StatePills states={RAZORPAY_PAYMENT_STATES} value={state} onChange={setState} />
-      </Box>
+      <Stack gap="sm" mb="md">
+        <StatePills states={RAZORPAY_PAYMENT_STATES} value={state} onChange={setState} counts={counts.data} />
+        <DateRangeFilter value={range} onChange={setRange} />
+      </Stack>
 
       {list.isError ? (
         <Alert color="red">{errorMessage(list.error)}</Alert>

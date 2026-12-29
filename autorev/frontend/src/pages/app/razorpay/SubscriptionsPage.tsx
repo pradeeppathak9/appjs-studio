@@ -2,11 +2,12 @@ import { Alert, Box, Divider, Drawer, Group, Loader, Paper, Stack, Table, Text, 
 import { IconRepeat } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import { errorMessage } from "../../../api/client";
-import { paths, usePagedList, useRazorpaySubscriptionTransactions } from "../../../api/dashboard";
+import { paths, usePagedList, useRazorpaySubscriptionTransactions, useStateCounts } from "../../../api/dashboard";
 import type { RazorpaySubscription } from "../../../api/types";
-import { Fields, Mono, PageTitle, Pager, SearchBox, StateBadge, StatePills, TableCard, Th, TwoLines } from "../../../components/data";
+import { DateRangeFilter, Fields, Mono, PageTitle, Pager, SearchBox, StateBadge, StatePills, TableCard, Th, TwoLines } from "../../../components/data";
 import { EmptyState, ListSkeleton } from "../../../components/ui";
 import { useAppContext } from "../../../lib/appContext";
+import { isInvalid, presetRange, rangeParams } from "../../../lib/dateRange";
 import { fmtDate, fmtDateTime, humanize, rupeesShort } from "../../../lib/format";
 import { RAZORPAY_PAYMENT_KINDS, RAZORPAY_SUBSCRIPTION_STATES } from "../../../lib/states";
 
@@ -123,19 +124,24 @@ export function RazorpaySubscriptionsPage() {
   const { app } = useAppContext();
   const [state, setState] = useState("");
   const [search, setSearch] = useState("");
+  const [range, setRange] = useState(() => presetRange(0));
   const [selected, setSelected] = useState<RazorpaySubscription | null>(null);
-  const filters = useMemo(() => ({ state: state || null, search: search || null }), [state, search]);
+  const invalid = isInvalid(range);
+  const countParams = useMemo(() => ({ search: search || null, ...rangeParams(range) }), [search, range]);
+  const filters = useMemo(() => ({ ...countParams, state: state || null }), [countParams, state]);
+  const counts = useStateCounts(app.id, "razorpay-subscriptions", countParams, !invalid);
   const list = usePagedList<RazorpaySubscription>(paths.razorpaySubscriptions(app.id), filters);
 
   return (
     <Stack gap={0}>
       <PageTitle title="Subscriptions" description={`Razorpay · ${app.razorpay_environment}`} />
-      <Box mb="md">
-        <StatePills states={RAZORPAY_SUBSCRIPTION_STATES} value={state} onChange={setState} />
-        <Text size="xs" c="dimmed" mt={6}>
+      <Stack gap="sm" mb="md">
+        <StatePills states={RAZORPAY_SUBSCRIPTION_STATES} value={state} onChange={setState} counts={counts.data} />
+        <DateRangeFilter value={range} onChange={setRange} />
+        <Text size="xs" c="dimmed">
           Unpaid checkouts expire after 1 hour (listed only under Expired); failed attempts move to Failed after 15 minutes.
         </Text>
-      </Box>
+      </Stack>
       <Group mb="md">
         <SearchBox placeholder="Search by phone or email" applied={search} onApply={setSearch} />
       </Group>

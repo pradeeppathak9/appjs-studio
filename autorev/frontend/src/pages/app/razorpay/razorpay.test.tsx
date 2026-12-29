@@ -70,6 +70,7 @@ test("Razorpay subscriptions pagination and details drawer", async () => {
     "/api/auth/me": ME,
     "/api/apps": [APP],
     "/api/apps/app1": APP,
+    "/api/apps/app1/razorpay-subscriptions/state-counts": { ACTIVE: 51, FAILED: 2 },
     "/api/apps/app1/razorpay-subscriptions": (u: URL) =>
       u.pathname.endsWith("/transactions")
         ? [{ id: "tx_1", subscription_id: "rsub_1", kind: "RENEWAL", phone_number: SUB.phone_number, email: SUB.email, amount: 9900, state: "SUCCESS", razorpay_order_id: "order_2", razorpay_payment_id: "pay_1", created_at: "2026-11-08T10:00:00+05:30" },
@@ -80,6 +81,8 @@ test("Razorpay subscriptions pagination and details drawer", async () => {
   });
   renderAt("/apps/app1/rz-subscriptions", <App />);
   expect(await screen.findByText("jane0@example.com")).toBeInTheDocument();
+  expect(await screen.findByRole("radio", { name: /All.*53/ })).toBeInTheDocument();
+  expect(screen.getByRole("radio", { name: /Active.*51/ })).toBeInTheDocument();
   expect(screen.getByText("Page 1")).toBeInTheDocument();
   expect(screen.getByRole("row", { name: /jane0@example.com.*9876543210.*₹99 \/ month.*UPI Autopay.*₹49.*Active/ })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: /Next/ }));
@@ -104,11 +107,12 @@ test("Razorpay subscriptions pagination and details drawer", async () => {
   await waitFor(() => expect(calls(fetch, "/razorpay-subscriptions").at(-1)?.searchParams.get("search")).toBe("jane@"));
 });
 
-test("Razorpay payments tab renders one-time top-ups and falls back to order ID", async () => {
-  stubApi({
+test("Razorpay payments tab renders one-time top-ups, pill counts, date filter, and order ID fallback", async () => {
+  const fetch = stubApi({
     "/api/auth/me": ME,
     "/api/apps": [APP],
     "/api/apps/app1": APP,
+    "/api/apps/app1/razorpay-transactions/state-counts": { FAILED: 1, PAID: 1 },
     "/api/apps/app1/razorpay-transactions": [
       {
         id: "p_fail_1",
@@ -138,7 +142,17 @@ test("Razorpay payments tab renders one-time top-ups and falls back to order ID"
   });
   renderAt("/apps/app1/rz-payments", <App />);
   expect(await screen.findByText("shaik@example.com")).toBeInTheDocument();
+  expect(await screen.findByRole("radio", { name: /All.*2/ })).toBeInTheDocument();
   expect(screen.getAllByText("One-time")).toHaveLength(2);
   expect(screen.getByText("order_topup_1")).toBeInTheDocument();
   expect(screen.getByText("pay_topup_2")).toBeInTheDocument();
+
+  // Clicking the DateRangeFilter "All" preset removes start_date/end_date bounds
+  const dateGroup = screen.getByRole("radiogroup", { name: "Date range" });
+  await userEvent.click(within(dateGroup).getByText("All"));
+  await waitFor(() => {
+    const last = calls(fetch, "/razorpay-transactions").filter((u) => !u.pathname.endsWith("/state-counts")).at(-1);
+    expect(last?.searchParams.has("start_date")).toBe(false);
+    expect(last?.searchParams.has("end_date")).toBe(false);
+  });
 });

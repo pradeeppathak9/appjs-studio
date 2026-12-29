@@ -718,14 +718,40 @@ def list_scheduled_attempts(
 
 # ── Razorpay Subscriptions ──────────────────────────────────────────────────────
 
+def _apply_razorpay_sub_filters(
+    q,
+    *,
+    phone_number: str | None = None,
+    search: str | None = None,
+    start_date: date | None = None,
+    end_date: date | None = None,
+):
+    if phone_number:
+        q = q.filter(RazorpaySubscription.phone_number == phone_number)
+    if search:
+        q = q.filter(or_(
+            RazorpaySubscription.phone_number.contains(search, autoescape=True),
+            RazorpaySubscription.email.icontains(search, autoescape=True),
+        ))
+    if start_date:
+        q = q.filter(RazorpaySubscription.created_at >= _ist_midnight(start_date))
+    if end_date:
+        q = q.filter(RazorpaySubscription.created_at < _ist_midnight(end_date + timedelta(days=1)))
+    return q
+
+
 @router.get("/razorpay-subscriptions", response_model=list[RazorpaySubscriptionResponse])
 def list_razorpay_subscriptions(
     app_id: str,
+    response: Response,
     state: str | None = Query(None),
     phone_number: str | None = Query(None),
     search: str | None = Query(None, description="part of a phone number or email"),
+    start_date: date | None = Query(None),
+    end_date: date | None = Query(None),
     limit: int = Query(50, le=200),
     offset: int = Query(0),
+    with_count: bool = Query(True, description="Set false when paging to skip the count(*)"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -736,14 +762,33 @@ def list_razorpay_subscriptions(
     elif not search and not phone_number:
         # checkouts nobody paid would bury the real subscriptions; state=EXPIRED lists them
         q = q.filter(RazorpaySubscription.state != "EXPIRED")
-    if phone_number:
-        q = q.filter(RazorpaySubscription.phone_number == phone_number)
-    if search:
-        q = q.filter(or_(
-            RazorpaySubscription.phone_number.contains(search, autoescape=True),
-            RazorpaySubscription.email.icontains(search, autoescape=True),
-        ))
+    q = _apply_razorpay_sub_filters(
+        q, phone_number=phone_number, search=search, start_date=start_date, end_date=end_date
+    )
+    if with_count:
+        response.headers["X-Total-Count"] = str(q.order_by(None).count())
     return q.order_by(RazorpaySubscription.created_at.desc()).offset(offset).limit(limit).all()
+
+
+@router.get("/razorpay-subscriptions/state-counts")
+def razorpay_subscription_state_counts(
+    app_id: str,
+    phone_number: str | None = Query(None),
+    search: str | None = Query(None),
+    start_date: date | None = Query(None),
+    end_date: date | None = Query(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, int]:
+    """Per-state row counts for the Razorpay Subscriptions filter pills (all states, incl. EXPIRED)."""
+    _get_app(app_id, current_user, db)
+    q = db.query(RazorpaySubscription.state, func.count(RazorpaySubscription.id)).filter(
+        RazorpaySubscription.app_id == app_id
+    )
+    q = _apply_razorpay_sub_filters(
+        q, phone_number=phone_number, search=search, start_date=start_date, end_date=end_date
+    )
+    return {state: int(count) for state, count in q.group_by(RazorpaySubscription.state).all()}
 
 
 @router.get("/razorpay-subscriptions/{subscription_id}", response_model=RazorpaySubscriptionResponse)
@@ -766,9 +811,7 @@ def get_razorpay_subscription(
 
 # ── Razorpay Transactions ────────────────────────────────────────────────────────
 
-def _razorpay_payments(db: Session, app_id: str, *, state=None, subscription_id=None, limit=None, offset=0):
-    """Everything an app's subscriptions paid, newest first: the renewals, and each
-    subscription's first payment, which is kept on the subscription and always collected."""
+def _razorpay_payments_subquery(app_id: str, *, subscription_id=None):
     renewals = (
         select(
             RazorpayTransaction.id,
@@ -810,14 +853,32 @@ def _razorpay_payments(db: Session, app_id: str, *, state=None, subscription_id=
             RazorpayPayment.razorpay_payment_id,
             func.coalesce(RazorpayPayment.paid_at, RazorpayPayment.created_at).label("created_at"),
         ).where(RazorpayPayment.app_id == app_id)
-        both = union_all(renewals, first, one_time).subquery()
-    else:
-        both = union_all(renewals, first).subquery()
+        return union_all(renewals, first, one_time).subquery()
+    return union_all(renewals, first).subquery()
+
+
+def _razorpay_payments(
+    db: Session,
+    app_id: str,
+    *,
+    state=None,
+    subscription_id=None,
+    start_date: date | None = None,
+    end_date: date | None = None,
+    limit=None,
+    offset=0,
+):
+    """Everything an app's subscriptions and one-time top-ups paid, newest first."""
+    both = _razorpay_payments_subquery(app_id, subscription_id=subscription_id)
     q = select(both)
     if state:
         q = q.where(both.c.state == state)
     if subscription_id:
         q = q.where(both.c.subscription_id == subscription_id)
+    if start_date:
+        q = q.where(both.c.created_at >= _ist_midnight(start_date))
+    if end_date:
+        q = q.where(both.c.created_at < _ist_midnight(end_date + timedelta(days=1)))
     q = q.order_by(both.c.created_at.desc(), both.c.id).offset(offset).limit(limit)
     return [dict(row) for row in db.execute(q).mappings()]
 
@@ -827,6 +888,8 @@ def list_razorpay_transactions(
     app_id: str,
     state: str | None = Query(None),
     subscription_id: str | None = Query(None),
+    start_date: date | None = Query(None),
+    end_date: date | None = Query(None),
     limit: int = Query(50, le=200),
     offset: int = Query(0),
     db: Session = Depends(get_db),
@@ -834,8 +897,38 @@ def list_razorpay_transactions(
 ):
     _get_app(app_id, current_user, db)
     return _razorpay_payments(
-        db, app_id, state=state, subscription_id=subscription_id, limit=limit, offset=offset
+        db,
+        app_id,
+        state=state,
+        subscription_id=subscription_id,
+        start_date=start_date,
+        end_date=end_date,
+        limit=limit,
+        offset=offset,
     )
+
+
+@router.get("/razorpay-transactions/state-counts")
+def razorpay_transaction_state_counts(
+    app_id: str,
+    subscription_id: str | None = Query(None),
+    start_date: date | None = Query(None),
+    end_date: date | None = Query(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, int]:
+    """Per-state row counts for the Razorpay Payments filter pills."""
+    _get_app(app_id, current_user, db)
+    both = _razorpay_payments_subquery(app_id, subscription_id=subscription_id)
+    q = select(both.c.state, func.count())
+    if subscription_id:
+        q = q.where(both.c.subscription_id == subscription_id)
+    if start_date:
+        q = q.where(both.c.created_at >= _ist_midnight(start_date))
+    if end_date:
+        q = q.where(both.c.created_at < _ist_midnight(end_date + timedelta(days=1)))
+    rows = db.execute(q.group_by(both.c.state)).all()
+    return {state: int(count) for state, count in rows}
 
 
 @router.get(

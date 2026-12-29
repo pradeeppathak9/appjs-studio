@@ -34,10 +34,16 @@ export function useRazorpaySummary(appId: string, range: DateRange, enabled = tr
 }
 
 /** Per-state counts for the filter pills. They leave out the state filter, so picking one pill keeps the others. */
-export function useStateCounts(appId: string, kind: "subscriptions" | "scheduled", params: Query) {
+export function useStateCounts(
+  appId: string,
+  kind: "subscriptions" | "scheduled" | "razorpay-subscriptions" | "razorpay-transactions",
+  params: Query,
+  enabled = true,
+) {
   return useQuery({
     queryKey: ["state-counts", appId, kind, params],
     queryFn: () => request<Record<string, number>>(`${base(appId)}/${kind}/state-counts`, { query: params }),
+    enabled,
     placeholderData: keepPreviousData,
   });
 }
