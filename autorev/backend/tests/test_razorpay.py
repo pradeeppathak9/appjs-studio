@@ -90,8 +90,9 @@ def test_paid_trial_authorises_the_trial_price_and_collects_the_plan_price_after
     sub_id = set_up(client, rzp, **{k: TRIAL[k] for k in ("amount", "max_amount", "first_amount", "trial_days")})
     order = rzp.sent("POST", "/orders")[0]
     assert order["amount"] == 4900 and order["token"]["max_amount"] == 49900
+    assert order["token"]["frequency"] == "as_presented"
     sub = db.get(RazorpaySubscription, sub_id)
-    assert (sub.amount, sub.trail_days) == (49900, 7)
+    assert (sub.amount, sub.trail_days, sub.frequency) == (49900, 7, "MONTHLY")
     sub.created_at = NOW
     db.commit()
     rzp.routes["GET /orders/order_auth"] = {"id": "order_auth", "status": "paid"}

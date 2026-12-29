@@ -199,7 +199,12 @@ def setup_subscription(
         "expire_at": now_s + ten_years_s,
     }
     if body.method == "upi":
-        token_params["frequency"] = billing.UPI_TOKEN_FREQUENCY[body.frequency]
+        # NPCI allows only one debit per cycle on fixed-frequency UPI mandates (e.g. monthly).
+        # A paid trial debits first_amount at setup and collects amount days later in the same
+        # cycle, so trial mandates must register as_presented while autorev schedules the cycle.
+        token_params["frequency"] = (
+            "as_presented" if trail_days > 0 else billing.UPI_TOKEN_FREQUENCY[body.frequency]
+        )
 
     sub = RazorpaySubscription(
         id=subscription_id,

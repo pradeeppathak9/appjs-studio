@@ -540,11 +540,17 @@ def start_collection(db: Session, handler: RazorpayAPIHandler, sub: RazorpaySubs
         )
     except RazorpayException as e:
         txn.state = "FAILED"
-        txn.response_payload = {"error": str(e), "stage": "order"}
+        txn.response_payload = {
+            "error": str(e),
+            "stage": "order",
+            "code": e.code,
+            "status_code": e.status_code,
+            "response": e.response_body,
+        }
         sub.last_payment_status = "FAILED"
         db.add(txn)
         db.commit()
-        logger.warning(f"razorpay charge order failed for {sub.id}: {e}")
+        logger.warning(f"razorpay charge order failed for {sub.id}: {e} ({e.response_body})")
         return txn
 
     txn.razorpay_order_id = order.get("id")
@@ -564,10 +570,16 @@ def start_collection(db: Session, handler: RazorpayAPIHandler, sub: RazorpaySubs
         )
     except RazorpayException as e:
         txn.state = "FAILED"
-        txn.response_payload = {"error": str(e), "stage": "charge"}
+        txn.response_payload = {
+            "error": str(e),
+            "stage": "charge",
+            "code": e.code,
+            "status_code": e.status_code,
+            "response": e.response_body,
+        }
         sub.last_payment_status = "FAILED"
         db.commit()
-        logger.warning(f"razorpay charge failed for {sub.id}: {e}")
+        logger.warning(f"razorpay charge failed for {sub.id}: {e} ({e.response_body})")
         return txn
 
     # The recurring-payment API answers {"razorpay_payment_id": ...}, not a payment entity.
