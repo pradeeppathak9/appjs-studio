@@ -3,6 +3,7 @@ const COLORS: Record<string, string> = {
   ACTIVE: "green",
   COMPLETED: "green",
   SUCCESS: "green",
+  PAID: "green",
   INITIATED: "blue",
   ACTIVATION_IN_PROGRESS: "blue",
   INTEROP_IN_PROGRESS: "blue",

@@ -328,4 +328,29 @@ class SummaryResponse(SummaryPeriod):
     window_end: date | None = None
 
 
+class RazorpaySummaryResponse(BaseModel):
+    """Summary counters for a Razorpay app over a date window (or all time)."""
+    subscriptions_total: int
+    subscriptions_by_state: dict[str, int]
+    transactions_total: int
+    transactions_by_state: dict[str, int]
+    transactions_value_by_state_paise: dict[str, int] = {}
+    one_time_total: int
+    one_time_by_state: dict[str, int]
+    one_time_value_by_state_paise: dict[str, int] = {}
+    revenue_collected_paise: int
+    setup_revenue_collected_paise: int
+    setup_count: int
+    renewal_revenue_collected_paise: int
+    renewal_count: int
+    one_time_revenue_collected_paise: int
+    one_time_paid_count: int
+    upcoming_renewals_count: int
+    upcoming_renewals_value_paise: int
+    upcoming_renewals_all_count: int
+    upcoming_renewals_all_value_paise: int
+    window_start: date | None = None
+    window_end: date | None = None
+
+
 SetupResponse.model_rebuild()  # resolves the forward reference to UserResponse

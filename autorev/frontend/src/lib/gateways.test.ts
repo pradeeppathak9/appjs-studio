@@ -22,10 +22,10 @@ describe("app sidebar", () => {
     expect(appLanding(app)).toBe("");
   });
 
-  test("Razorpay only lands on its subscriptions", () => {
+  test("Razorpay only lands on its summary", () => {
     const app = { ...base, razorpay_enabled: true };
-    expect(appTabsFor(app).map((t) => t.path)).toEqual(["rz-subscriptions", "rz-payments", "integration-guide", "settings"]);
-    expect(appLanding(app)).toBe("rz-subscriptions");
+    expect(appTabsFor(app).map((t) => t.path)).toEqual(["rz-summary", "rz-subscriptions", "rz-payments", "integration-guide", "settings"]);
+    expect(appLanding(app)).toBe("rz-summary");
   });
 
   test("no gateway lands on settings", () => {

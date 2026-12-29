@@ -5,6 +5,7 @@ import { rangeParams } from "../lib/dateRange";
 import { request, requestPage, type Query } from "./client";
 import type {
   PhoneStatus,
+  RazorpaySummary,
   RazorpayTransaction,
   ScheduledTransaction,
   Subscription,
@@ -18,6 +19,15 @@ export function useSummary(appId: string, range: DateRange, enabled = true) {
   return useQuery({
     queryKey: ["summary", appId, range],
     queryFn: () => request<Summary>(`${base(appId)}/summary`, { query: rangeParams(range) }),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useRazorpaySummary(appId: string, range: DateRange, enabled = true) {
+  return useQuery({
+    queryKey: ["rz-summary", appId, range],
+    queryFn: () => request<RazorpaySummary>(`${base(appId)}/razorpay-summary`, { query: rangeParams(range) }),
     enabled,
     placeholderData: keepPreviousData,
   });

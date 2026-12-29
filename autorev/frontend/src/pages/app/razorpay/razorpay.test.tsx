@@ -22,7 +22,50 @@ beforeEach(() => {
   localStorage.setItem("token", "tok");
 });
 
-test("Razorpay-only apps land on subscriptions; with no count, Next follows a full page", async () => {
+test("Razorpay-only apps land on summary with KPIs and breakdowns", async () => {
+  const fetch = stubApi({
+    "/api/auth/me": ME,
+    "/api/apps": [APP],
+    "/api/apps/app1": APP,
+    "/api/apps/app1/razorpay-summary": {
+      subscriptions_total: 4,
+      subscriptions_by_state: { ACTIVE: 2, FAILED: 1, EXPIRED: 1 },
+      transactions_total: 2,
+      transactions_by_state: { SUCCESS: 1, FAILED: 1 },
+      transactions_value_by_state_paise: { SUCCESS: 49900, FAILED: 49900 },
+      one_time_total: 1,
+      one_time_by_state: { PAID: 1 },
+      one_time_value_by_state_paise: { PAID: 10000 },
+      revenue_collected_paise: 61700,
+      setup_revenue_collected_paise: 1800,
+      setup_count: 2,
+      renewal_revenue_collected_paise: 49900,
+      renewal_count: 1,
+      one_time_revenue_collected_paise: 10000,
+      one_time_paid_count: 1,
+      upcoming_renewals_count: 1,
+      upcoming_renewals_value_paise: 49900,
+      upcoming_renewals_all_count: 2,
+      upcoming_renewals_all_value_paise: 99800,
+      window_start: "2026-12-29",
+      window_end: "2026-12-29",
+    },
+  });
+  renderAt("/apps/app1", <App />);
+  expect(await screen.findByText("Total subscriptions")).toBeInTheDocument();
+  expect(screen.getByText("Revenue collected")).toBeInTheDocument();
+  expect(screen.getByText("Upcoming renewals")).toBeInTheDocument();
+  expect(screen.getByText("₹617")).toBeInTheDocument();
+  expect(screen.getByText("2 setups · ₹18")).toBeInTheDocument();
+  expect(screen.getByText("1 renewals · ₹499")).toBeInTheDocument();
+  expect(screen.getByText("1 top-ups · ₹100")).toBeInTheDocument();
+  expect(screen.getByText("Subscriptions by state")).toBeInTheDocument();
+  expect(screen.getByText("Renewals by state")).toBeInTheDocument();
+  expect(screen.getByText("One-time payments by state")).toBeInTheDocument();
+  expect(calls(fetch, "/razorpay-summary").length).toBeGreaterThanOrEqual(1);
+});
+
+test("Razorpay subscriptions pagination and details drawer", async () => {
   const fetch = stubApi({
     "/api/auth/me": ME,
     "/api/apps": [APP],
@@ -35,7 +78,7 @@ test("Razorpay-only apps land on subscriptions; with no count, Next follows a fu
           ? Array.from({ length: 50 }, (_, i) => ({ ...SUB, id: `rsub_${i}`, email: `jane${i}@example.com` }))
           : [SUB],
   });
-  renderAt("/apps/app1", <App />);
+  renderAt("/apps/app1/rz-subscriptions", <App />);
   expect(await screen.findByText("jane0@example.com")).toBeInTheDocument();
   expect(screen.getByText("Page 1")).toBeInTheDocument();
   expect(screen.getByRole("row", { name: /jane0@example.com.*9876543210.*₹99 \/ month.*UPI Autopay.*₹49.*Active/ })).toBeInTheDocument();

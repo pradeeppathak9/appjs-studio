@@ -14,6 +14,30 @@ export type SubscriptionTransaction = S["SubscriptionTransactionResponse"];
 export type RazorpaySubscription = S["RazorpaySubscriptionResponse"];
 export type RazorpayTransaction = S["RazorpayTransactionResponse"];
 
+export type RazorpaySummary = {
+  subscriptions_total: number;
+  subscriptions_by_state: Record<string, number>;
+  transactions_total: number;
+  transactions_by_state: Record<string, number>;
+  transactions_value_by_state_paise: Record<string, number>;
+  one_time_total: number;
+  one_time_by_state: Record<string, number>;
+  one_time_value_by_state_paise: Record<string, number>;
+  revenue_collected_paise: number;
+  setup_revenue_collected_paise: number;
+  setup_count: number;
+  renewal_revenue_collected_paise: number;
+  renewal_count: number;
+  one_time_revenue_collected_paise: number;
+  one_time_paid_count: number;
+  upcoming_renewals_count: number;
+  upcoming_renewals_value_paise: number;
+  upcoming_renewals_all_count: number;
+  upcoming_renewals_all_value_paise: number;
+  window_start: string | null;
+  window_end: string | null;
+};
+
 /** GET /api/v1/{app}/phonepay/{phone}/status (not described in the OpenAPI schema). */
 export type PhoneStatus = {
   state: string;

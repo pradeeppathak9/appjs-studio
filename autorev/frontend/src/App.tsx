@@ -15,6 +15,7 @@ import { TransactionsPage } from "./pages/app/phonepe/TransactionsPage.js";
 import { IntegrationGuidePage } from "./pages/app/guide/IntegrationGuidePage.js";
 import { RazorpayPaymentsPage } from "./pages/app/razorpay/PaymentsPage.js";
 import { RazorpaySubscriptionsPage } from "./pages/app/razorpay/SubscriptionsPage.js";
+import { RazorpaySummaryPage } from "./pages/app/razorpay/SummaryPage.js";
 import { LoginPage } from "./pages/LoginPage.js";
 import { SetupPage } from "./pages/SetupPage.js";
 
@@ -64,6 +65,7 @@ export function App() {
           <Route path="subscriptions" element={<SubscriptionsPage />} />
           <Route path="transactions" element={<TransactionsPage />} />
           {/* Razorpay */}
+          <Route path="rz-summary" element={<RazorpaySummaryPage />} />
           <Route path="rz-subscriptions" element={<RazorpaySubscriptionsPage />} />
           <Route path="rz-payments" element={<RazorpayPaymentsPage />} />
           {/* Shared */}

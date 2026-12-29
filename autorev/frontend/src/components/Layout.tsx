@@ -63,6 +63,7 @@ function tabIcon(t: AppTab) {
   const props = { size: 18, stroke: 1.6 };
   switch (t.path) {
     case "":
+    case "rz-summary":
       return <IconChartBar {...props} />;
     case "subscriptions":
     case "rz-subscriptions":

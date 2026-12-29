@@ -41,6 +41,7 @@ export function appTabsFor(app: App): AppTab[] {
   }
   if (app.razorpay_enabled) {
     tabs.push(
+      { path: "rz-summary", label: "Summary", group: "razorpay" },
       { path: "rz-subscriptions", label: "Subscriptions", group: "razorpay" },
       { path: "rz-payments", label: "Payments", group: "razorpay" },
     );
@@ -49,9 +50,9 @@ export function appTabsFor(app: App): AppTab[] {
   return tabs;
 }
 
-/** Where /apps/:id lands: the PhonePe summary, else Razorpay subscriptions, else settings. */
+/** Where /apps/:id lands: the PhonePe summary, else Razorpay summary, else settings. */
 export function appLanding(app: App): string {
   if (app.phonepe_enabled) return "";
-  if (app.razorpay_enabled) return "rz-subscriptions";
+  if (app.razorpay_enabled) return "rz-summary";
   return "settings";
 }

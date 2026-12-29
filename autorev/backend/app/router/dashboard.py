@@ -20,6 +20,7 @@ from app.redis import redis_client
 from app.models import (
     App,
     AppUser,
+    RazorpayPayment,
     RazorpaySubscription,
     RazorpayTransaction,
     PhonePeApp,
@@ -32,6 +33,7 @@ from app.models import (
 from app.schemas import (
     SummaryPeriod,
     SummaryResponse,
+    RazorpaySummaryResponse,
     SubscriptionResponse,
     ScheduledTransactionResponse,
     SubscriptionTransactionResponse,
@@ -237,6 +239,167 @@ def get_summary(
     )
 
     response = SummaryResponse(**counters.model_dump(), window_start=start_date, window_end=end_date)
+    try:
+        redis_client.setex(cache_key, SUMMARY_CACHE_TTL_SECONDS, response.model_dump_json())
+    except Exception:
+        pass
+    return response
+
+
+def _razorpay_summary_counters(
+    app_id: str,
+    db: Session,
+    start: datetime | None = None,
+    end: datetime | None = None,
+) -> RazorpaySummaryResponse:
+    """Summary counters for a Razorpay app over [start, end) (or all time when omitted)."""
+    def scoped(q, col):
+        if start is not None:
+            q = q.filter(col >= start)
+        if end is not None:
+            q = q.filter(col < end)
+        return q
+
+    start_ms = int(start.timestamp() * 1000) if start is not None else None
+    end_ms = int(end.timestamp() * 1000) if end is not None else None
+
+    sub_rows = (
+        scoped(
+            db.query(RazorpaySubscription.state, func.count(RazorpaySubscription.id))
+            .filter(RazorpaySubscription.app_id == app_id),
+            RazorpaySubscription.created_at,
+        )
+        .group_by(RazorpaySubscription.state)
+        .all()
+    )
+    setup_revenue, setup_count = scoped(
+        db.query(
+            func.coalesce(func.sum(func.coalesce(RazorpaySubscription.first_payment_amount, 0)), 0),
+            func.count(RazorpaySubscription.id),
+        ).filter(
+            RazorpaySubscription.app_id == app_id,
+            RazorpaySubscription.first_payment_id.isnot(None),
+        ),
+        func.coalesce(RazorpaySubscription.first_paid_at, RazorpaySubscription.created_at),
+    ).one()
+
+    txn_rows = (
+        scoped(
+            db.query(
+                RazorpayTransaction.state,
+                func.count(RazorpayTransaction.id),
+                func.coalesce(func.sum(RazorpayTransaction.amount), 0),
+            )
+            .join(RazorpaySubscription, RazorpaySubscription.id == RazorpayTransaction.subscription_id)
+            .filter(RazorpaySubscription.app_id == app_id),
+            RazorpayTransaction.created_at,
+        )
+        .group_by(RazorpayTransaction.state)
+        .all()
+    )
+
+    one_time_rows = (
+        scoped(
+            db.query(
+                RazorpayPayment.state,
+                func.count(RazorpayPayment.id),
+                func.coalesce(func.sum(RazorpayPayment.amount), 0),
+            ).filter(RazorpayPayment.app_id == app_id),
+            RazorpayPayment.created_at,
+        )
+        .group_by(RazorpayPayment.state)
+        .all()
+    )
+    one_time_revenue, one_time_paid_count = scoped(
+        db.query(
+            func.coalesce(func.sum(RazorpayPayment.amount), 0),
+            func.count(RazorpayPayment.id),
+        ).filter(
+            RazorpayPayment.app_id == app_id,
+            RazorpayPayment.state == "PAID",
+        ),
+        func.coalesce(RazorpayPayment.paid_at, RazorpayPayment.created_at),
+    ).one()
+
+    upcoming_q = db.query(
+        func.count(RazorpaySubscription.id),
+        func.coalesce(func.sum(RazorpaySubscription.amount), 0),
+    ).filter(
+        RazorpaySubscription.app_id == app_id,
+        RazorpaySubscription.state == "ACTIVE",
+        RazorpaySubscription.next_payment_date.isnot(None),
+    )
+    upcoming_all_count, upcoming_all_value = upcoming_q.one()
+    upcoming_window_q = upcoming_q
+    if start_ms is not None:
+        upcoming_window_q = upcoming_window_q.filter(RazorpaySubscription.next_payment_date >= start_ms)
+    if end_ms is not None:
+        upcoming_window_q = upcoming_window_q.filter(RazorpaySubscription.next_payment_date < end_ms)
+    upcoming_count, upcoming_value = upcoming_window_q.one()
+
+    sub_by_state = {row[0]: int(row[1]) for row in sub_rows}
+    txn_by_state = {row[0]: int(row[1]) for row in txn_rows}
+    txn_val_by_state = {row[0]: int(row[2]) for row in txn_rows}
+    one_time_by_state = {row[0]: int(row[1]) for row in one_time_rows}
+    one_time_val_by_state = {row[0]: int(row[2]) for row in one_time_rows}
+
+    renewal_count = txn_by_state.get("SUCCESS", 0)
+    renewal_revenue = txn_val_by_state.get("SUCCESS", 0)
+    setup_rev_int = int(setup_revenue)
+    one_time_rev_int = int(one_time_revenue)
+
+    return RazorpaySummaryResponse(
+        subscriptions_total=sum(sub_by_state.values()),
+        subscriptions_by_state=sub_by_state,
+        transactions_total=sum(txn_by_state.values()),
+        transactions_by_state=txn_by_state,
+        transactions_value_by_state_paise=txn_val_by_state,
+        one_time_total=sum(one_time_by_state.values()),
+        one_time_by_state=one_time_by_state,
+        one_time_value_by_state_paise=one_time_val_by_state,
+        revenue_collected_paise=setup_rev_int + renewal_revenue + one_time_rev_int,
+        setup_revenue_collected_paise=setup_rev_int,
+        setup_count=int(setup_count),
+        renewal_revenue_collected_paise=renewal_revenue,
+        renewal_count=renewal_count,
+        one_time_revenue_collected_paise=one_time_rev_int,
+        one_time_paid_count=int(one_time_paid_count),
+        upcoming_renewals_count=int(upcoming_count),
+        upcoming_renewals_value_paise=int(upcoming_value),
+        upcoming_renewals_all_count=int(upcoming_all_count),
+        upcoming_renewals_all_value_paise=int(upcoming_all_value),
+    )
+
+
+@router.get("/razorpay-summary", response_model=RazorpaySummaryResponse)
+def get_razorpay_summary(
+    app_id: str,
+    start_date: date | None = Query(None, description="Window start (inclusive, IST). Omit for no lower bound."),
+    end_date: date | None = Query(None, description="Window end (inclusive, IST). Omit for no upper bound."),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Razorpay summary counters for a window. Omitting both bounds reports all time."""
+    _get_app(app_id, current_user, db)
+
+    if start_date and end_date and start_date > end_date:
+        raise HTTPException(status_code=400, detail="start_date must not be after end_date")
+
+    cache_key = f"rz-summary:v1:{app_id}:{start_date}:{end_date}"
+    try:
+        cached = redis_client.get(cache_key)
+        if cached:
+            return RazorpaySummaryResponse.model_validate_json(cached)
+    except Exception:
+        pass
+
+    counters = _razorpay_summary_counters(
+        app_id,
+        db,
+        _ist_midnight(start_date) if start_date else None,
+        _ist_midnight(end_date + timedelta(days=1)) if end_date else None,
+    )
+    response = counters.model_copy(update={"window_start": start_date, "window_end": end_date})
     try:
         redis_client.setex(cache_key, SUMMARY_CACHE_TTL_SECONDS, response.model_dump_json())
     except Exception:
