@@ -35,7 +35,7 @@ from studio.templates.features import check_features
 
 router = APIRouter(prefix="/v1/app", tags=["app clients"])
 
-APP_FORM_FIELDS = {"variables", "model"}  # clients don't set webhooks or pick versions
+APP_FORM_FIELDS = {"variables", "model", "aspect_ratio"}  # clients don't set webhooks or pick versions
 
 
 @router.get("/templates", response_model=AppCatalog)

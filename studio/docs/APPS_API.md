@@ -400,6 +400,7 @@ With **Moving cover** on as well, the template also has a `cover_gif_url`: its c
   the server downscales to 2048 anyway and strips EXIF/GPS.
 - `variables` (optional): JSON object as a string, e.g. `{"mood": "rainy"}`.
 - `model` (optional): one of `allowed_models`.
+- `aspect_ratio` (optional): requested output ratio such as `1:1`, `4:5`, or `9:16` (snapped to the model's nearest supported ratio; lets clients upload the full uncropped photo instead of cropping on-device).
 
 Response `202` with the job (see below), `status: "queued"`, plus `credits`: the signed-in user's
 balance after paying for this run (`null` without a signed-in user).

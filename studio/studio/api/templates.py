@@ -50,6 +50,10 @@ TEMPLATE_FORM_SCHEMA = {
                     "properties": {
                         "variables": {"type": "string", "description": "JSON object"},
                         "model": {"type": "string"},
+                        "aspect_ratio": {
+                            "type": "string",
+                            "description": "optional output aspect ratio (e.g. 1:1, 4:5, 9:16)",
+                        },
                         "webhook_url": {"type": "string"},
                         "version": {"type": "integer", "description": "editors only"},
                     },
@@ -61,7 +65,7 @@ TEMPLATE_FORM_SCHEMA = {
     }
 }
 
-FORM_FIELDS = {"variables", "model", "webhook_url", "version"}
+FORM_FIELDS = {"variables", "model", "aspect_ratio", "webhook_url", "version"}
 
 
 async def parse_template_form(request: Request, state: AppState, allowed=FORM_FIELDS):
@@ -103,6 +107,7 @@ async def parse_template_form(request: Request, state: AppState, allowed=FORM_FI
         "files": files,
         "variables": variables,
         "model": fields.get("model") or None,
+        "aspect_ratio": (fields.get("aspect_ratio") or "").strip() or None,
         "webhook_url": fields.get("webhook_url") or None,
         "version": version,
     }

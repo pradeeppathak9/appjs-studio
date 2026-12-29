@@ -22,13 +22,44 @@ from studio.errors import (
 )
 from studio.jobs.repository import JobRepository
 from studio.media.images import ImageTooLarge, InvalidImage, normalize_image, read_upload
-from studio.providers.base import GenerationRequest, InputImage, MediaType, UnsupportedRequestError
+from studio.providers.base import (
+    GenerationRequest,
+    InputImage,
+    MediaType,
+    UnsupportedRequestError,
+    nearest_aspect_ratio,
+)
 from studio.providers.registry import ProviderRegistry
 from studio.storage.base import AssetStore
 from studio.templates.features import check_features, required_features
 from studio.templates.models import TemplateCreate, TemplateFields, TemplateUpdate, Variable
 from studio.templates.render import placeholders, render, resolve_values
 from studio.templates.tags import tag_warnings
+
+
+def resolve_requested_aspect_ratio(
+    requested: str | None, params: dict, caps_ratios: tuple[str, ...]
+) -> str | None:
+    """Resolve the output aspect ratio for a template run.
+
+    When `requested` is omitted or `"auto"`, keeps the template's own setting (`None` for `"auto"`).
+    When a client passes an explicit `W:H` ratio (e.g. `"1:1"`, `"4:5"`, `"9:16"`), uses it directly
+    if supported by the provider, or snaps to the provider's nearest supported ratio.
+    """
+    if requested is None or requested.lower() == "auto":
+        return None if params.get("aspect_ratio", "auto") == "auto" else params["aspect_ratio"]
+    parts = requested.split(":")
+    if len(parts) != 2 or not all(p.isdigit() for p in parts):
+        raise ValidationFailed("aspect_ratio must be W:H (e.g. 4:5)", "aspect_ratio")
+    w, h = int(parts[0]), int(parts[1])
+    if w <= 0 or h <= 0:
+        raise ValidationFailed("aspect_ratio must be W:H (e.g. 4:5)", "aspect_ratio")
+    if requested in caps_ratios:
+        return requested
+    if caps_ratios:
+        return nearest_aspect_ratio(w, h, caps_ratios)
+    return requested
+
 
 VERSION_FIELDS = (
     "title",
@@ -550,6 +581,7 @@ class TemplateService:
         model: str | None,
         webhook_url: str | None,
         version: int | None,
+        aspect_ratio: str | None = None,
         device_id: str | None = None,
         app_user: AppUser | None = None,
         features: frozenset[str] | None = None,
@@ -605,7 +637,12 @@ class TemplateService:
                 refs = list(await s.scalars(select(Upload).where(Upload.id.in_(v.reference_uploads))))
 
         params = v.params
-        aspect = None if params.get("aspect_ratio", "auto") == "auto" else params["aspect_ratio"]
+        caps_ratios = (
+            provider.capabilities.image_aspect_ratios
+            if v.media_type == "image"
+            else provider.capabilities.video_aspect_ratios
+        )
+        aspect = resolve_requested_aspect_ratio(aspect_ratio, params, caps_ratios)
         probe = GenerationRequest(
             job_id="probe",
             prompt=prompt,
