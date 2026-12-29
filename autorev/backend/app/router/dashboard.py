@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 import logging
 
 from app import razorpay_billing as rzp_billing
+from app import cashfree_billing as cf_billing
 from app.api_handler.phonepe import (
     InvalidSubscriptionStateError,
     PhonePeException,
@@ -19,6 +20,10 @@ from app.api_handler.razorpay import (
     RazorpayException,
     get_handler as get_razorpay_handler,
 )
+from app.api_handler.cashfree import (
+    CashfreeException,
+    get_handler as get_cashfree_handler,
+)
 from app import webhooks
 from app.auth import get_current_user
 from app.database import get_db
@@ -26,6 +31,10 @@ from app.redis import redis_client
 from app.models import (
     App,
     AppUser,
+    CashfreeApp,
+    CashfreePayment,
+    CashfreeSubscription,
+    CashfreeTransaction,
     RazorpayApp,
     RazorpayPayment,
     RazorpaySubscription,
@@ -46,6 +55,8 @@ from app.schemas import (
     SubscriptionTransactionResponse,
     RazorpaySubscriptionResponse,
     RazorpayTransactionResponse,
+    CashfreeSubscriptionResponse,
+    CashfreeTransactionResponse,
 )
 
 logger = logging.getLogger(__name__)
@@ -1018,3 +1029,402 @@ def list_razorpay_subscription_transactions(
 ):
     _get_app(app_id, current_user, db)
     return _razorpay_payments(db, app_id, subscription_id=subscription_id)
+
+
+# ── Cashfree Summary, Subscriptions & Transactions ─────────────────────────────
+
+def _cashfree_summary_counters(
+    app_id: str,
+    db: Session,
+    start: datetime | None = None,
+    end: datetime | None = None,
+) -> RazorpaySummaryResponse:
+    def scoped(q, ts_col):
+        if start is not None:
+            q = q.filter(ts_col >= start)
+        if end is not None:
+            q = q.filter(ts_col < end)
+        return q
+
+    start_ms = int(start.timestamp() * 1000) if start is not None else None
+    end_ms = int(end.timestamp() * 1000) if end is not None else None
+
+    sub_rows = (
+        scoped(
+            db.query(CashfreeSubscription.state, func.count(CashfreeSubscription.id))
+            .filter(CashfreeSubscription.app_id == app_id),
+            CashfreeSubscription.created_at,
+        )
+        .group_by(CashfreeSubscription.state)
+        .all()
+    )
+    setup_revenue, setup_count = scoped(
+        db.query(
+            func.coalesce(func.sum(func.coalesce(CashfreeSubscription.first_payment_amount, 0)), 0),
+            func.count(CashfreeSubscription.id),
+        ).filter(
+            CashfreeSubscription.app_id == app_id,
+            CashfreeSubscription.first_payment_id.isnot(None),
+        ),
+        func.coalesce(CashfreeSubscription.first_paid_at, CashfreeSubscription.created_at),
+    ).one()
+
+    txn_rows = (
+        scoped(
+            db.query(
+                CashfreeTransaction.state,
+                func.count(CashfreeTransaction.id),
+                func.coalesce(func.sum(CashfreeTransaction.amount), 0),
+            )
+            .join(CashfreeSubscription, CashfreeSubscription.id == CashfreeTransaction.subscription_id)
+            .filter(CashfreeSubscription.app_id == app_id),
+            CashfreeTransaction.created_at,
+        )
+        .group_by(CashfreeTransaction.state)
+        .all()
+    )
+
+    one_time_rows = (
+        scoped(
+            db.query(
+                CashfreePayment.state,
+                func.count(CashfreePayment.id),
+                func.coalesce(func.sum(CashfreePayment.amount), 0),
+            ).filter(CashfreePayment.app_id == app_id),
+            CashfreePayment.created_at,
+        )
+        .group_by(CashfreePayment.state)
+        .all()
+    )
+    one_time_revenue, one_time_paid_count = scoped(
+        db.query(
+            func.coalesce(func.sum(CashfreePayment.amount), 0),
+            func.count(CashfreePayment.id),
+        ).filter(
+            CashfreePayment.app_id == app_id,
+            CashfreePayment.state == "PAID",
+        ),
+        func.coalesce(CashfreePayment.paid_at, CashfreePayment.created_at),
+    ).one()
+
+    upcoming_q = db.query(
+        func.count(CashfreeSubscription.id),
+        func.coalesce(func.sum(CashfreeSubscription.amount), 0),
+    ).filter(
+        CashfreeSubscription.app_id == app_id,
+        CashfreeSubscription.state == "ACTIVE",
+        CashfreeSubscription.next_payment_date.isnot(None),
+    )
+    upcoming_all_count, upcoming_all_value = upcoming_q.one()
+    upcoming_window_q = upcoming_q
+    if start_ms is not None:
+        upcoming_window_q = upcoming_window_q.filter(CashfreeSubscription.next_payment_date >= start_ms)
+    if end_ms is not None:
+        upcoming_window_q = upcoming_window_q.filter(CashfreeSubscription.next_payment_date < end_ms)
+    upcoming_count, upcoming_value = upcoming_window_q.one()
+
+    sub_by_state = {row[0]: int(row[1]) for row in sub_rows}
+    txn_by_state = {row[0]: int(row[1]) for row in txn_rows}
+    txn_val_by_state = {row[0]: int(row[2]) for row in txn_rows}
+    one_time_by_state = {row[0]: int(row[1]) for row in one_time_rows}
+    one_time_val_by_state = {row[0]: int(row[2]) for row in one_time_rows}
+
+    renewal_count = txn_by_state.get("SUCCESS", 0)
+    renewal_revenue = txn_val_by_state.get("SUCCESS", 0)
+    setup_rev_int = int(setup_revenue)
+    one_time_rev_int = int(one_time_revenue)
+
+    return RazorpaySummaryResponse(
+        subscriptions_total=sum(sub_by_state.values()),
+        subscriptions_by_state=sub_by_state,
+        transactions_total=sum(txn_by_state.values()),
+        transactions_by_state=txn_by_state,
+        transactions_value_by_state_paise=txn_val_by_state,
+        one_time_total=sum(one_time_by_state.values()),
+        one_time_by_state=one_time_by_state,
+        one_time_value_by_state_paise=one_time_val_by_state,
+        revenue_collected_paise=setup_rev_int + renewal_revenue + one_time_rev_int,
+        setup_revenue_collected_paise=setup_rev_int,
+        setup_count=int(setup_count),
+        renewal_revenue_collected_paise=renewal_revenue,
+        renewal_count=renewal_count,
+        one_time_revenue_collected_paise=one_time_rev_int,
+        one_time_paid_count=int(one_time_paid_count),
+        upcoming_renewals_count=int(upcoming_count),
+        upcoming_renewals_value_paise=int(upcoming_value),
+        upcoming_renewals_all_count=int(upcoming_all_count),
+        upcoming_renewals_all_value_paise=int(upcoming_all_value),
+    )
+
+
+@router.get("/cashfree-summary", response_model=RazorpaySummaryResponse)
+def get_cashfree_summary(
+    app_id: str,
+    start_date: date | None = Query(None),
+    end_date: date | None = Query(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _get_app(app_id, current_user, db)
+    if start_date and end_date and start_date > end_date:
+        raise HTTPException(status_code=400, detail="start_date must not be after end_date")
+    start = _ist_midnight(start_date) if start_date else None
+    end = _ist_midnight(end_date + timedelta(days=1)) if end_date else None
+    summary = _cashfree_summary_counters(app_id, db, start=start, end=end)
+    summary.window_start = start_date
+    summary.window_end = end_date
+    return summary
+
+
+def _apply_cashfree_sub_filters(
+    q,
+    *,
+    phone_number: str | None = None,
+    search: str | None = None,
+    start_date: date | None = None,
+    end_date: date | None = None,
+):
+    if phone_number:
+        q = q.filter(CashfreeSubscription.phone_number == phone_number)
+    if search:
+        q = q.filter(or_(
+            CashfreeSubscription.phone_number.contains(search, autoescape=True),
+            CashfreeSubscription.email.icontains(search, autoescape=True),
+        ))
+    if start_date:
+        q = q.filter(CashfreeSubscription.created_at >= _ist_midnight(start_date))
+    if end_date:
+        q = q.filter(CashfreeSubscription.created_at < _ist_midnight(end_date + timedelta(days=1)))
+    return q
+
+
+@router.get("/cashfree-subscriptions", response_model=list[CashfreeSubscriptionResponse])
+def list_cashfree_subscriptions(
+    app_id: str,
+    response: Response,
+    state: str | None = Query(None),
+    phone_number: str | None = Query(None),
+    search: str | None = Query(None),
+    start_date: date | None = Query(None),
+    end_date: date | None = Query(None),
+    limit: int = Query(50, le=200),
+    offset: int = Query(0),
+    with_count: bool = Query(True),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _get_app(app_id, current_user, db)
+    q = db.query(CashfreeSubscription).filter(CashfreeSubscription.app_id == app_id)
+    if state:
+        q = q.filter(CashfreeSubscription.state == state)
+    elif not search and not phone_number:
+        q = q.filter(CashfreeSubscription.state != "EXPIRED")
+    q = _apply_cashfree_sub_filters(
+        q, phone_number=phone_number, search=search, start_date=start_date, end_date=end_date
+    )
+    if with_count:
+        response.headers["X-Total-Count"] = str(q.order_by(None).count())
+    return q.order_by(CashfreeSubscription.created_at.desc()).offset(offset).limit(limit).all()
+
+
+@router.get("/cashfree-subscriptions/state-counts")
+def cashfree_subscription_state_counts(
+    app_id: str,
+    phone_number: str | None = Query(None),
+    search: str | None = Query(None),
+    start_date: date | None = Query(None),
+    end_date: date | None = Query(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, int]:
+    _get_app(app_id, current_user, db)
+    q = db.query(CashfreeSubscription.state, func.count(CashfreeSubscription.id)).filter(
+        CashfreeSubscription.app_id == app_id
+    )
+    q = _apply_cashfree_sub_filters(
+        q, phone_number=phone_number, search=search, start_date=start_date, end_date=end_date
+    )
+    return {state: int(count) for state, count in q.group_by(CashfreeSubscription.state).all()}
+
+
+@router.get("/cashfree-subscriptions/{subscription_id}", response_model=CashfreeSubscriptionResponse)
+def get_cashfree_subscription(
+    app_id: str,
+    subscription_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _get_app(app_id, current_user, db)
+    sub = (
+        db.query(CashfreeSubscription)
+        .filter(CashfreeSubscription.id == subscription_id, CashfreeSubscription.app_id == app_id)
+        .first()
+    )
+    if not sub:
+        raise HTTPException(status_code=404, detail="Subscription not found")
+    return sub
+
+
+class CashfreeSubscriptionRefreshResponse(BaseModel):
+    subscription: CashfreeSubscriptionResponse
+    cashfree_subscription_status: str | None = None
+
+
+@router.post(
+    "/cashfree-subscriptions/{subscription_id}/refresh",
+    response_model=CashfreeSubscriptionRefreshResponse,
+)
+def refresh_cashfree_subscription(
+    app_id: str,
+    subscription_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _get_app(app_id, current_user, db)
+    sub = (
+        db.query(CashfreeSubscription)
+        .filter(CashfreeSubscription.id == subscription_id, CashfreeSubscription.app_id == app_id)
+        .first()
+    )
+    if not sub:
+        raise HTTPException(status_code=404, detail="Subscription not found")
+    detail = db.query(CashfreeApp).filter(CashfreeApp.app_id == app_id).first()
+    handler = get_cashfree_handler(detail)
+    try:
+        sub, remote_status = cf_billing.refresh_subscription(db, handler, sub)
+    except CashfreeException as e:
+        db.rollback()
+        raise HTTPException(status_code=502, detail=f"Cashfree error: {e}")
+    return CashfreeSubscriptionRefreshResponse(subscription=sub, cashfree_subscription_status=remote_status)
+
+
+def _cashfree_payments_subquery(app_id: str, *, subscription_id=None):
+    renewals = (
+        select(
+            CashfreeTransaction.id,
+            CashfreeTransaction.subscription_id,
+            CashfreeSubscription.phone_number,
+            CashfreeSubscription.email,
+            literal("RENEWAL").label("kind"),
+            CashfreeTransaction.amount,
+            CashfreeTransaction.state,
+            cast(literal(None), String).label("cf_order_id"),
+            CashfreeTransaction.cf_payment_id,
+            CashfreeTransaction.created_at,
+        )
+        .join(CashfreeSubscription, CashfreeSubscription.id == CashfreeTransaction.subscription_id)
+        .where(CashfreeSubscription.app_id == app_id)
+    )
+    first = select(
+        CashfreeSubscription.first_payment_id.label("id"),
+        CashfreeSubscription.id.label("subscription_id"),
+        CashfreeSubscription.phone_number,
+        CashfreeSubscription.email,
+        case((CashfreeSubscription.trail_days > 0, "TRIAL"), else_="FIRST").label("kind"),
+        CashfreeSubscription.first_payment_amount.label("amount"),
+        literal("SUCCESS").label("state"),
+        CashfreeSubscription.cf_subscription_id.label("cf_order_id"),
+        CashfreeSubscription.first_payment_id.label("cf_payment_id"),
+        CashfreeSubscription.first_paid_at.label("created_at"),
+    ).where(CashfreeSubscription.app_id == app_id, CashfreeSubscription.first_payment_id.isnot(None))
+    if subscription_id is None:
+        one_time = select(
+            CashfreePayment.id,
+            cast(literal(None), String).label("subscription_id"),
+            CashfreePayment.phone_number,
+            CashfreePayment.email,
+            literal("ONE_TIME").label("kind"),
+            CashfreePayment.amount,
+            CashfreePayment.state,
+            CashfreePayment.cf_order_id,
+            CashfreePayment.cf_payment_id,
+            func.coalesce(CashfreePayment.paid_at, CashfreePayment.created_at).label("created_at"),
+        ).where(CashfreePayment.app_id == app_id)
+        return union_all(renewals, first, one_time).subquery()
+    return union_all(renewals, first).subquery()
+
+
+def _cashfree_payments(
+    db: Session,
+    app_id: str,
+    *,
+    state=None,
+    subscription_id=None,
+    start_date: date | None = None,
+    end_date: date | None = None,
+    limit=None,
+    offset=0,
+):
+    both = _cashfree_payments_subquery(app_id, subscription_id=subscription_id)
+    q = select(both)
+    if state:
+        q = q.where(both.c.state == state)
+    if subscription_id:
+        q = q.where(both.c.subscription_id == subscription_id)
+    if start_date:
+        q = q.where(both.c.created_at >= _ist_midnight(start_date))
+    if end_date:
+        q = q.where(both.c.created_at < _ist_midnight(end_date + timedelta(days=1)))
+    q = q.order_by(both.c.created_at.desc(), both.c.id).offset(offset).limit(limit)
+    return [dict(row) for row in db.execute(q).mappings()]
+
+
+@router.get("/cashfree-transactions", response_model=list[CashfreeTransactionResponse])
+def list_cashfree_transactions(
+    app_id: str,
+    state: str | None = Query(None),
+    subscription_id: str | None = Query(None),
+    start_date: date | None = Query(None),
+    end_date: date | None = Query(None),
+    limit: int = Query(50, le=200),
+    offset: int = Query(0),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _get_app(app_id, current_user, db)
+    return _cashfree_payments(
+        db,
+        app_id,
+        state=state,
+        subscription_id=subscription_id,
+        start_date=start_date,
+        end_date=end_date,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/cashfree-transactions/state-counts")
+def cashfree_transaction_state_counts(
+    app_id: str,
+    subscription_id: str | None = Query(None),
+    start_date: date | None = Query(None),
+    end_date: date | None = Query(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, int]:
+    _get_app(app_id, current_user, db)
+    both = _cashfree_payments_subquery(app_id, subscription_id=subscription_id)
+    q = select(both.c.state, func.count())
+    if subscription_id:
+        q = q.where(both.c.subscription_id == subscription_id)
+    if start_date:
+        q = q.where(both.c.created_at >= _ist_midnight(start_date))
+    if end_date:
+        q = q.where(both.c.created_at < _ist_midnight(end_date + timedelta(days=1)))
+    rows = db.execute(q.group_by(both.c.state)).all()
+    return {state: int(count) for state, count in rows}
+
+
+@router.get(
+    "/cashfree-subscriptions/{subscription_id}/transactions",
+    response_model=list[CashfreeTransactionResponse],
+)
+def list_cashfree_subscription_transactions(
+    app_id: str,
+    subscription_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _get_app(app_id, current_user, db)
+    return _cashfree_payments(db, app_id, subscription_id=subscription_id)

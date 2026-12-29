@@ -32,17 +32,19 @@ const nextPayment = (s: RazorpaySubscription) => fmtDate(s.state === "ACTIVE" ? 
 
 function RazorpaySubscriptionDrawer({
   appId,
+  gateway,
   subscription: sub,
   onUpdated,
   onClose,
 }: {
   appId: string;
+  gateway: "razorpay" | "cashfree";
   subscription: RazorpaySubscription | null;
   onUpdated: (sub: RazorpaySubscription) => void;
   onClose: () => void;
 }) {
-  const txns = useRazorpaySubscriptionTransactions(appId, sub?.id ?? null);
-  const refresh = useRefreshRazorpaySubscription(appId);
+  const txns = useRazorpaySubscriptionTransactions(appId, sub?.id ?? null, gateway);
+  const refresh = useRefreshRazorpaySubscription(appId, gateway);
   const [refreshed, setRefreshed] = useState<{ id: string; tokenStatus: string | null } | null>(null);
   const tokenStatus = refreshed && sub && refreshed.id === sub.id ? refreshed.tokenStatus : null;
   const refreshError = refresh.isError && refresh.variables === sub?.id ? refresh.error : null;
@@ -147,7 +149,7 @@ function RazorpaySubscriptionDrawer({
   );
 }
 
-export function RazorpaySubscriptionsPage() {
+export function RazorpaySubscriptionsPage({ gateway = "razorpay" }: { gateway?: "razorpay" | "cashfree" }) {
   const { app } = useAppContext();
   const [state, setState] = useState("");
   const [search, setSearch] = useState("");
@@ -156,12 +158,21 @@ export function RazorpaySubscriptionsPage() {
   const invalid = isInvalid(range);
   const countParams = useMemo(() => ({ search: search || null, ...rangeParams(range) }), [search, range]);
   const filters = useMemo(() => ({ ...countParams, state: state || null }), [countParams, state]);
-  const counts = useStateCounts(app.id, "razorpay-subscriptions", countParams, !invalid);
-  const list = usePagedList<RazorpaySubscription>(paths.razorpaySubscriptions(app.id), filters);
+  const counts = useStateCounts(
+    app.id,
+    gateway === "cashfree" ? "cashfree-subscriptions" : "razorpay-subscriptions",
+    countParams,
+    !invalid,
+  );
+  const list = usePagedList<RazorpaySubscription>(
+    gateway === "cashfree" ? paths.cashfreeSubscriptions(app.id) : paths.razorpaySubscriptions(app.id),
+    filters,
+  );
+  const label = gateway === "cashfree" ? `Cashfree · ${app.cashfree_environment || "SANDBOX"}` : `Razorpay · ${app.razorpay_environment}`;
 
   return (
     <Stack gap={0}>
-      <PageTitle title="Subscriptions" description={`Razorpay · ${app.razorpay_environment}`} />
+      <PageTitle title="Subscriptions" description={label} />
       <Stack gap="sm" mb="md">
         <StatePills states={RAZORPAY_SUBSCRIPTION_STATES} value={state} onChange={setState} counts={counts.data} />
         <DateRangeFilter value={range} onChange={setRange} />
@@ -234,6 +245,7 @@ export function RazorpaySubscriptionsPage() {
       <Pager page={list.page} pageSize={list.pageSize} total={null} hasMore={list.hasMore} onChange={list.setPage} />
       <RazorpaySubscriptionDrawer
         appId={app.id}
+        gateway={gateway}
         subscription={selected}
         onUpdated={(updated) => setSelected(updated)}
         onClose={() => setSelected(null)}

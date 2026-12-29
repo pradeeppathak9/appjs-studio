@@ -81,12 +81,12 @@ function RazorpaySummaryView({ data }: { data: RazorpaySummary }) {
   );
 }
 
-/** Razorpay summary: totals and state breakdowns for a date window (default today). */
-export function RazorpaySummaryPage() {
+/** Gateway summary: totals and state breakdowns for a date window (default today). */
+export function RazorpaySummaryPage({ gateway = "razorpay" }: { gateway?: "razorpay" | "cashfree" }) {
   const { app } = useAppContext();
   const [range, setRange] = useState(() => presetRange(0));
   const invalid = isInvalid(range);
-  const summary = useRazorpaySummary(app.id, range, !invalid);
+  const summary = useRazorpaySummary(app.id, range, !invalid, gateway);
   const d = summary.data;
   const empty =
     d &&
@@ -94,12 +94,13 @@ export function RazorpaySummaryPage() {
     d.transactions_total === 0 &&
     d.one_time_total === 0 &&
     d.upcoming_renewals_count === 0;
+  const label = gateway === "cashfree" ? `Cashfree · ${app.cashfree_environment || "SANDBOX"}` : `Razorpay · ${app.razorpay_environment}`;
 
   return (
     <Stack gap={0}>
       <PageTitle
         title="Summary"
-        description={`Razorpay · ${app.razorpay_environment}`}
+        description={label}
         actions={
           <>
             {summary.dataUpdatedAt > 0 && !summary.isFetching && (

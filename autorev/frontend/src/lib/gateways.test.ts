@@ -28,6 +28,12 @@ describe("app sidebar", () => {
     expect(appLanding(app)).toBe("rz-summary");
   });
 
+  test("Cashfree only lands on its summary", () => {
+    const app = { ...base, cashfree_enabled: true };
+    expect(appTabsFor(app).map((t) => t.path)).toEqual(["cf-summary", "cf-subscriptions", "cf-payments", "integration-guide", "settings"]);
+    expect(appLanding(app)).toBe("cf-summary");
+  });
+
   test("no gateway lands on settings", () => {
     expect(appLanding(base)).toBe("settings");
   });
@@ -35,10 +41,20 @@ describe("app sidebar", () => {
 
 describe("gatewaysOf", () => {
   test("live and connected flags", () => {
-    const app = { ...base, phonepe_enabled: true, phonepe_environment: "PROD", phonepe_client_id: "x", razorpay_enabled: true };
+    const app = {
+      ...base,
+      phonepe_enabled: true,
+      phonepe_environment: "PROD",
+      phonepe_client_id: "x",
+      razorpay_enabled: true,
+      cashfree_enabled: true,
+      cashfree_environment: "PRODUCTION",
+      cashfree_client_id: "cf_live",
+    };
     expect(gatewaysOf(app)).toEqual([
       { gateway: "phonepe", env: "PROD", live: true, connected: true },
       { gateway: "razorpay", env: "TEST", live: false, connected: false },
+      { gateway: "cashfree", env: "PRODUCTION", live: true, connected: true },
     ]);
   });
 });

@@ -8,6 +8,7 @@ from app.models.phonepe import (
     PhonePeSubscriptionTransaction,
 )
 from app.models.razorpay import RazorpayApp, RazorpayPayment, RazorpaySubscription, RazorpayTransaction
+from app.models.cashfree import CashfreeApp, CashfreePayment, CashfreeSubscription, CashfreeTransaction
 from app.models.webhook import WebhookDelivery
 
 __all__ = [
@@ -23,5 +24,9 @@ __all__ = [
     "RazorpayPayment",
     "RazorpaySubscription",
     "RazorpayTransaction",
+    "CashfreeApp",
+    "CashfreePayment",
+    "CashfreeSubscription",
+    "CashfreeTransaction",
     "WebhookDelivery",
 ]

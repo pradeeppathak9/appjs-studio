@@ -4,9 +4,18 @@ type S = components["schemas"];
 export type Me = S["UserResponse"];
 export type SetupState = S["SetupState"];
 export type SetupResponse = S["SetupResponse"];
-export type App = S["AppResponse"];
+export type App = S["AppResponse"] & {
+  cashfree_enabled?: boolean;
+  cashfree_client_id?: string | null;
+  cashfree_client_secret?: string | null;
+  cashfree_webhook_secret?: string | null;
+  cashfree_environment?: string;
+};
 export type AdminUser = S["AdminUserResponse"];
-export type AdminApp = S["AdminAppResponse"];
+export type AdminApp = S["AdminAppResponse"] & {
+  cashfree_enabled?: boolean;
+  cashfree_environment?: string;
+};
 export type Summary = S["SummaryResponse"];
 export type Subscription = S["SubscriptionResponse"];
 export type ScheduledTransaction = S["ScheduledTransactionResponse"];

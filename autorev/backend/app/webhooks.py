@@ -35,6 +35,7 @@ from sqlalchemy.orm.exc import ObjectDeletedError, StaleDataError
 
 from app.config import settings
 from app.models.app import App
+from app.models.cashfree import CashfreePayment, CashfreeSubscription
 from app.models.razorpay import RazorpayPayment, RazorpaySubscription
 from app.models.webhook import WebhookDelivery
 
@@ -225,9 +226,61 @@ def _is_razorpay(sub) -> bool:
     return isinstance(sub, RazorpaySubscription) or getattr(sub, "gateway", None) == "razorpay"
 
 
+def _is_cashfree(sub) -> bool:
+    return isinstance(sub, CashfreeSubscription) or getattr(sub, "gateway", None) == "cashfree"
+
+
+def _uses_utc_dates(sub) -> bool:
+    return _is_razorpay(sub) or _is_cashfree(sub)
+
+
 def payload_for(sub) -> dict:
-    """The subscription body for either gateway."""
-    return razorpay_subscription_payload(sub) if _is_razorpay(sub) else subscription_payload(sub)
+    """The subscription body for any gateway."""
+    if _is_cashfree(sub):
+        return cashfree_subscription_payload(sub)
+    if _is_razorpay(sub):
+        return razorpay_subscription_payload(sub)
+    return subscription_payload(sub)
+
+
+def cashfree_subscription_payload(sub) -> dict:
+    """The body of every subscription.* event about a Cashfree subscription."""
+    from app.cashfree_billing import validity_end_date
+
+    return {
+        "gateway": "cashfree",
+        "subscription_id": sub.id,
+        "app_id": sub.app_id,
+        "external_ref": sub.external_ref,
+        "phone_number": sub.phone_number,
+        "email": sub.email,
+        "state": sub.state,
+        "amount": sub.amount,
+        "max_amount": sub.max_amount,
+        "frequency": sub.frequency,
+        "method": sub.method,
+        "next_payment_date": _rz_date(sub.next_payment_date),
+        "subscription_validity_end_date": validity_end_date(sub),
+        "total_payments": sub.total_payments or 0,
+        "last_payment_status": sub.last_payment_status,
+        "cf_subscription_id": sub.cf_subscription_id,
+        "created_at": sub.created_at.astimezone(IST).isoformat() if sub.created_at else None,
+    }
+
+
+def cashfree_payment_payload(p) -> dict:
+    """The body of payment.succeeded for a Cashfree one-time payment."""
+    return {
+        "gateway": "cashfree",
+        "payment_id": p.id,
+        "external_ref": p.external_ref,
+        "state": p.state,
+        "amount": p.amount,
+        "currency": "INR",
+        "cf_order_id": p.cf_order_id,
+        "cf_payment_id": p.cf_payment_id,
+        "paid_at": p.paid_at.astimezone(IST).isoformat() if p.paid_at else None,
+    }
 
 
 def _rz_date(ms: int | None) -> str | None:
@@ -567,7 +620,7 @@ def dispatch_state_changes(db: Session, subs: list) -> None:
     """
     by_event: dict[str, list[tuple[str, str, dict]]] = {}
     for sub in subs:
-        event = (RAZORPAY_STATE_EVENTS if _is_razorpay(sub) else STATE_EVENTS).get(sub.state)
+        event = (RAZORPAY_STATE_EVENTS if _uses_utc_dates(sub) else STATE_EVENTS).get(sub.state)
         if not event:
             continue
         by_event.setdefault(event, []).append((sub.app_id, sub.id, payload_for(sub)))
@@ -599,7 +652,7 @@ def dispatch_next_payment_updated(db: Session, subs_with_previous: list[tuple]) 
         if sub.next_payment_date is None:
             continue
         data = payload_for(sub)
-        data["previous_payment_date"] = (_rz_date if _is_razorpay(sub) else _ms_to_date)(previous_ms)
+        data["previous_payment_date"] = (_rz_date if _uses_utc_dates(sub) else _ms_to_date)(previous_ms)
         items.append((sub.app_id, f"{sub.id}:{sub.next_payment_date}", data))
 
     enqueue(claim(db, NEXT_PAYMENT_EVENT, items))
@@ -615,21 +668,32 @@ def dispatch_payment_failed(db: Session, txns: list) -> None:
     for txn in txns:
         sub = txn.subscription
         data = payload_for(sub)
-        data["payment"] = {
+        payment_info = {
             "attempt_id": txn.id,
             "amount": txn.amount,
             "state": txn.state,
             "payment_due_date": _rz_date(txn.payment_due_date),
-            "razorpay_order_id": txn.razorpay_order_id,
-            "razorpay_payment_id": txn.razorpay_payment_id,
         }
+        if _is_cashfree(sub):
+            payment_info["cf_payment_id"] = getattr(txn, "cf_payment_id", None)
+        else:
+            payment_info["razorpay_order_id"] = getattr(txn, "razorpay_order_id", None)
+            payment_info["razorpay_payment_id"] = getattr(txn, "razorpay_payment_id", None)
+        data["payment"] = payment_info
         items.append((sub.app_id, txn.id, data))
     enqueue(claim(db, PAYMENT_FAILED_EVENT, items))
 
 
 def dispatch_payment_succeeded(db: Session, payments: list) -> None:
     """Announce captured one-time payments, once each however many paths see the capture."""
-    items = [(p.app_id, p.id, razorpay_payment_payload(p)) for p in payments]
+    items = [
+        (
+            p.app_id,
+            p.id,
+            cashfree_payment_payload(p) if isinstance(p, CashfreePayment) else razorpay_payment_payload(p),
+        )
+        for p in payments
+    ]
     enqueue(claim(db, PAYMENT_SUCCEEDED_EVENT, items))
 
 

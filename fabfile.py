@@ -105,6 +105,7 @@ def _rsync_repo(conn: Connection, cfg: dict) -> None:
         "--exclude '.pytest_cache' --exclude 'studio/data' --exclude 'studio/deploy/data' "
         "--exclude 'studio/deploy/logs' --exclude 'autorev/logs' "
         "--exclude 'restyle/build' --exclude 'restyle/app/build' --exclude 'restyle/.gradle' "
+        "--exclude 'mirra/build' --exclude 'mirra/app/build' --exclude 'mirra/.gradle' --exclude 'mirra/local.properties' "
         "--exclude 'backups' "
         f"./ {shlex.quote(dest)}"
     )
@@ -155,8 +156,8 @@ AUTOREV_PREFLIGHT = [
         ),
     ),
     (
-        _env_has(f"^AUTOREV_GATEWAYS={_Q}razorpay{_Q}[[:space:]]*$"),
-        "AUTOREV_GATEWAYS must be `razorpay` (PhonePe isn't approved for production yet)",
+        _env_has(f"^AUTOREV_GATEWAYS={_Q}(razorpay|cashfree|razorpay,cashfree|cashfree,razorpay){_Q}[[:space:]]*$"),
+        "AUTOREV_GATEWAYS must be `razorpay`, `cashfree`, or `razorpay,cashfree` (PhonePe isn't approved for production yet)",
     ),
     (
         "! " + _env_has(f"^AUTOREV_WEBHOOK_ALLOW_PRIVATE={_Q}(1|true|yes|on)", "-Eiq"),

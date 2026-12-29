@@ -70,6 +70,10 @@ class AppUpdate(BaseModel):
     razorpay_key_secret: str | None = None
     razorpay_webhook_secret: str | None = None
     razorpay_environment: str | None = None
+    cashfree_client_id: str | None = None
+    cashfree_client_secret: str | None = None
+    cashfree_webhook_secret: str | None = None
+    cashfree_environment: str | None = None
     trial_enabled: bool | None = None
     trial_amount: int | None = None
     trial_period_days: int | None = None
@@ -81,6 +85,7 @@ class AppResponse(BaseModel):
     name: str
     phonepe_enabled: bool
     razorpay_enabled: bool
+    cashfree_enabled: bool = False
     phonepe_client_id: str | None
     phonepe_client_secret: str | None
     phonepe_merchant_id: str | None
@@ -89,6 +94,10 @@ class AppResponse(BaseModel):
     razorpay_key_secret: str | None
     razorpay_webhook_secret: str | None
     razorpay_environment: str
+    cashfree_client_id: str | None = None
+    cashfree_client_secret: str | None = None
+    cashfree_webhook_secret: str | None = None
+    cashfree_environment: str = "SANDBOX"
     api_key: str
     enabled: bool
     trial_enabled: bool
@@ -140,6 +149,7 @@ class AdminAppCreate(BaseModel):
     # None: PhonePe when this server offers it, else Razorpay (see AUTOREV_GATEWAYS)
     phonepe_enabled: bool | None = None
     razorpay_enabled: bool | None = None
+    cashfree_enabled: bool | None = None
 
     @field_validator("slug")
     @classmethod
@@ -154,6 +164,7 @@ class AdminAppUpdate(BaseModel):
     enabled: bool | None = None
     phonepe_enabled: bool | None = None
     razorpay_enabled: bool | None = None
+    cashfree_enabled: bool | None = None
     trial_enabled: bool | None = None
     trial_amount: int | None = None
     trial_period_days: int | None = None
@@ -166,8 +177,10 @@ class AdminAppResponse(BaseModel):
     owner_email: str | None
     phonepe_enabled: bool
     razorpay_enabled: bool
+    cashfree_enabled: bool = False
     phonepe_environment: str
     razorpay_environment: str
+    cashfree_environment: str = "SANDBOX"
     enabled: bool
     trial_enabled: bool
     trial_amount: int | None
@@ -188,6 +201,7 @@ class AdminUserAppResponse(BaseModel):
     name: str
     phonepe_enabled: bool
     razorpay_enabled: bool
+    cashfree_enabled: bool = False
     enabled: bool
     granted: bool
     granted_at: datetime | None
@@ -296,6 +310,48 @@ class RazorpayTransactionResponse(BaseModel):
     state: str
     razorpay_order_id: str | None
     razorpay_payment_id: str | None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class CashfreeSubscriptionResponse(BaseModel):
+    id: str
+    app_id: str
+    phone_number: str
+    name: str
+    email: str | None
+    amount: int
+    max_amount: int | None
+    amount_type: str
+    frequency: str
+    method: str
+    state: str
+    cf_subscription_id: str | None
+    subscription_session_id: str | None
+    next_payment_date: int | None
+    last_payment_status: str | None
+    total_payments: int
+    first_payment_amount: int | None
+    first_payment_id: str | None
+    first_paid_at: datetime | None
+    trail_days: int
+    expire_at: int | None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class CashfreeTransactionResponse(BaseModel):
+    id: str
+    subscription_id: str | None = None
+    phone_number: str
+    email: str | None
+    kind: Literal["TRIAL", "FIRST", "RENEWAL", "ONE_TIME"]
+    amount: int
+    state: str
+    cf_order_id: str | None = None
+    cf_payment_id: str | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

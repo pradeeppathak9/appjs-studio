@@ -25,10 +25,15 @@ export function useSummary(appId: string, range: DateRange, enabled = true) {
   });
 }
 
-export function useRazorpaySummary(appId: string, range: DateRange, enabled = true) {
+export function useRazorpaySummary(
+  appId: string,
+  range: DateRange,
+  enabled = true,
+  gateway: "razorpay" | "cashfree" = "razorpay",
+) {
   return useQuery({
-    queryKey: ["rz-summary", appId, range],
-    queryFn: () => request<RazorpaySummary>(`${base(appId)}/razorpay-summary`, { query: rangeParams(range) }),
+    queryKey: [`${gateway}-summary`, appId, range],
+    queryFn: () => request<RazorpaySummary>(`${base(appId)}/${gateway}-summary`, { query: rangeParams(range) }),
     enabled,
     placeholderData: keepPreviousData,
   });
@@ -37,7 +42,13 @@ export function useRazorpaySummary(appId: string, range: DateRange, enabled = tr
 /** Per-state counts for the filter pills. They leave out the state filter, so picking one pill keeps the others. */
 export function useStateCounts(
   appId: string,
-  kind: "subscriptions" | "scheduled" | "razorpay-subscriptions" | "razorpay-transactions",
+  kind:
+    | "subscriptions"
+    | "scheduled"
+    | "razorpay-subscriptions"
+    | "razorpay-transactions"
+    | "cashfree-subscriptions"
+    | "cashfree-transactions",
   params: Query,
   enabled = true,
 ) {
@@ -100,6 +111,8 @@ export const paths = {
   scheduled: (appId: string) => `${base(appId)}/scheduled`,
   razorpaySubscriptions: (appId: string) => `${base(appId)}/razorpay-subscriptions`,
   razorpayTransactions: (appId: string) => `${base(appId)}/razorpay-transactions`,
+  cashfreeSubscriptions: (appId: string) => `${base(appId)}/cashfree-subscriptions`,
+  cashfreeTransactions: (appId: string) => `${base(appId)}/cashfree-transactions`,
 };
 
 export function useSubscription(appId: string, subscriptionId: string | null) {
@@ -155,27 +168,32 @@ export function usePhoneStatus(appId: string, apiKey: string, phone: string | nu
   });
 }
 
-export function useRazorpaySubscriptionTransactions(appId: string, subscriptionId: string | null) {
+export function useRazorpaySubscriptionTransactions(
+  appId: string,
+  subscriptionId: string | null,
+  gateway: "razorpay" | "cashfree" = "razorpay",
+) {
   return useQuery({
-    queryKey: ["rz-subscription-transactions", appId, subscriptionId],
-    queryFn: () => request<RazorpayTransaction[]>(`${base(appId)}/razorpay-subscriptions/${subscriptionId}/transactions`),
+    queryKey: [`${gateway}-subscription-transactions`, appId, subscriptionId],
+    queryFn: () =>
+      request<RazorpayTransaction[]>(`${base(appId)}/${gateway}-subscriptions/${subscriptionId}/transactions`),
     enabled: !!subscriptionId,
   });
 }
 
-export function useRefreshRazorpaySubscription(appId: string) {
+export function useRefreshRazorpaySubscription(appId: string, gateway: "razorpay" | "cashfree" = "razorpay") {
   const qc = useQueryClient();
   return useMutation({
     meta: { quiet: true },
     mutationFn: (subscriptionId: string) =>
-      request<RazorpaySubscriptionRefresh>(`${base(appId)}/razorpay-subscriptions/${subscriptionId}/refresh`, {
+      request<RazorpaySubscriptionRefresh>(`${base(appId)}/${gateway}-subscriptions/${subscriptionId}/refresh`, {
         method: "POST",
       }),
     onSuccess: (_data, subscriptionId) => {
       qc.invalidateQueries({ queryKey: ["list"] });
       qc.invalidateQueries({ queryKey: ["state-counts", appId] });
-      qc.invalidateQueries({ queryKey: ["rz-summary", appId] });
-      qc.invalidateQueries({ queryKey: ["rz-subscription-transactions", appId, subscriptionId] });
+      qc.invalidateQueries({ queryKey: [`${gateway}-summary`, appId] });
+      qc.invalidateQueries({ queryKey: [`${gateway}-subscription-transactions`, appId, subscriptionId] });
     },
   });
 }

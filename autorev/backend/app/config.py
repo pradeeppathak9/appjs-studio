@@ -14,9 +14,9 @@ class Settings(BaseSettings):
     # generated and printed in the backend log while no admin exists.
     setup_token: SecretStr | None = None
 
-    # Payment gateways this server offers, comma-separated (AUTOREV_GATEWAYS=razorpay runs Razorpay
-    # only). A gateway left out has no API routes, no scheduled tasks, and can't be switched on for an app.
-    gateways: str = "phonepe,razorpay"
+    # Payment gateways this server offers, comma-separated (AUTOREV_GATEWAYS=razorpay,cashfree runs
+    # Razorpay and Cashfree). A gateway left out has no API routes, no scheduled tasks, and can't be switched on for an app.
+    gateways: str = "phonepe,razorpay,cashfree"
 
     # Development only: let outbound webhooks go to private / loopback addresses (e.g. Studio on the
     # Docker network). Never in production: it lets an app owner make the worker call internal services.
@@ -29,7 +29,7 @@ class Settings(BaseSettings):
 
     @property
     def enabled_gateways(self) -> list[str]:
-        return [g for g in ("phonepe", "razorpay") if self.gateway_on(g)]
+        return [g for g in ("phonepe", "razorpay", "cashfree") if self.gateway_on(g)]
 
 
 settings = Settings()

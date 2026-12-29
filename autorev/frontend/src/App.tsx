@@ -68,6 +68,10 @@ export function App() {
           <Route path="rz-summary" element={<RazorpaySummaryPage />} />
           <Route path="rz-subscriptions" element={<RazorpaySubscriptionsPage />} />
           <Route path="rz-payments" element={<RazorpayPaymentsPage />} />
+          {/* Cashfree */}
+          <Route path="cf-summary" element={<RazorpaySummaryPage gateway="cashfree" />} />
+          <Route path="cf-subscriptions" element={<RazorpaySubscriptionsPage gateway="cashfree" />} />
+          <Route path="cf-payments" element={<RazorpayPaymentsPage gateway="cashfree" />} />
           {/* Shared */}
           <Route path="settings" element={<Legacy><AppSettings /></Legacy>} />
           <Route path="integration-guide" element={<IntegrationGuidePage />} />

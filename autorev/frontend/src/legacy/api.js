@@ -95,6 +95,13 @@ export async function testRazorpay(appId) {
   });
 }
 
+export async function testCashfree(appId) {
+  return request(`/api/apps/${appId}/test-cashfree`, {
+    method: "POST",
+    headers: authHeaders(getToken()),
+  });
+}
+
 // Webhooks
 export async function getWebhookConfig(appId) {
   return request(`/api/apps/${appId}/webhook`, { headers: authHeaders(getToken()) });

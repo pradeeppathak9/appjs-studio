@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
-from app.models import App, PhonePeApp, RazorpayApp
+from app.models import App, CashfreeApp, PhonePeApp, RazorpayApp
 from app.router.razorpay_router import get_app
 
 router = APIRouter(tags=["integration"])
@@ -37,6 +37,12 @@ def app_config(app: App = Depends(get_app), db: Session = Depends(get_db)):
         gateways["phonepe"] = {
             "environment": getattr(pp, "phonepe_environment", None),
             "ready": bool(pp and getattr(pp, "phonepe_client_id", None)),
+        }
+    if app.cashfree_enabled and settings.gateway_on("cashfree"):
+        cf = db.query(CashfreeApp).filter(CashfreeApp.app_id == app.id).first()
+        gateways["cashfree"] = {
+            "environment": (cf.cashfree_environment if cf else None) or "SANDBOX",
+            "ready": bool(cf and cf.cashfree_client_id and cf.cashfree_client_secret),
         }
     return {
         "app_id": app.id,

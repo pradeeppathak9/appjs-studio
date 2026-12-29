@@ -16,13 +16,15 @@ function CreateAppModal({ users, onClose, onCreate }) {
     slug: "",
     phonepe_enabled: true,
     razorpay_enabled: false,
+    cashfree_enabled: false,
   });
   // A server running only some gateways (AUTOREV_GATEWAYS) offers only those.
   useEffect(() => {
     setForm((f) => ({
       ...f,
       phonepe_enabled: gateways.includes("phonepe") && f.phonepe_enabled,
-      razorpay_enabled: gateways.includes("razorpay") && (f.razorpay_enabled || !gateways.includes("phonepe")),
+      razorpay_enabled: gateways.includes("razorpay") && (f.razorpay_enabled || (!gateways.includes("phonepe") && !f.cashfree_enabled)),
+      cashfree_enabled: gateways.includes("cashfree") && f.cashfree_enabled,
     }));
   }, [gateways]);
   const [loading, setLoading] = useState(false);
@@ -45,7 +47,7 @@ function CreateAppModal({ users, onClose, onCreate }) {
     if (!form.name.trim()) return setError("App name is required");
     if (!SLUG_RE.test(form.slug)) return setError("Slug: 3-64 lower-case letters, digits and dashes; no dash at the ends");
     if (!form.user_id) return setError("Select an owner");
-    if (!form.phonepe_enabled && !form.razorpay_enabled) return setError("Enable at least one payment gateway");
+    if (!form.phonepe_enabled && !form.razorpay_enabled && !form.cashfree_enabled) return setError("Enable at least one payment gateway");
     setLoading(true);
     setError("");
     try {
@@ -92,6 +94,12 @@ function CreateAppModal({ users, onClose, onCreate }) {
               Razorpay
             </label>
           )}
+          {gateways.includes("cashfree") && (
+            <label style={modal.checkboxRow}>
+              <input type="checkbox" name="cashfree_enabled" checked={form.cashfree_enabled} onChange={handleChange} />
+              Cashfree
+            </label>
+          )}
           <p style={modal.hint}>Credentials and environment are configured by the app owner on the app's Settings page.</p>
 
           <div style={modal.actions}>
@@ -111,12 +119,13 @@ function EditAppModal({ app, onClose, onUpdate }) {
   const [enabled, setEnabled] = useState(app.enabled);
   const [phonepeEnabled, setPhonepeEnabled] = useState(app.phonepe_enabled);
   const [razorpayEnabled, setRazorpayEnabled] = useState(app.razorpay_enabled);
+  const [cashfreeEnabled, setCashfreeEnabled] = useState(!!app.cashfree_enabled);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
   async function handleSubmit(e) {
     e.preventDefault();
-    if (!phonepeEnabled && !razorpayEnabled) return setError("Enable at least one payment gateway");
+    if (!phonepeEnabled && !razorpayEnabled && !cashfreeEnabled) return setError("Enable at least one payment gateway");
     setLoading(true);
     setError("");
     try {
@@ -124,6 +133,7 @@ function EditAppModal({ app, onClose, onUpdate }) {
         enabled,
         phonepe_enabled: phonepeEnabled,
         razorpay_enabled: razorpayEnabled,
+        cashfree_enabled: cashfreeEnabled,
       });
       onUpdate(updated);
       onClose();
@@ -157,6 +167,12 @@ function EditAppModal({ app, onClose, onUpdate }) {
             <label style={modal.checkboxRow}>
               <input type="checkbox" checked={razorpayEnabled} onChange={(e) => setRazorpayEnabled(e.target.checked)} />
               Razorpay{!gateways.includes("razorpay") && " (not offered on this server)"}
+            </label>
+          )}
+          {(gateways.includes("cashfree") || cashfreeEnabled) && (
+            <label style={modal.checkboxRow}>
+              <input type="checkbox" checked={cashfreeEnabled} onChange={(e) => setCashfreeEnabled(e.target.checked)} />
+              Cashfree{!gateways.includes("cashfree") && " (not offered on this server)"}
             </label>
           )}
 
@@ -253,6 +269,11 @@ export default function AdminApps() {
                     {a.razorpay_enabled && (
                       <span style={{ ...s.envBadge, ...(a.razorpay_environment === "LIVE" ? s.prodBadge : s.uatBadge) }}>
                         Razorpay · {a.razorpay_environment}
+                      </span>
+                    )}
+                    {a.cashfree_enabled && (
+                      <span style={{ ...s.envBadge, ...(a.cashfree_environment === "PRODUCTION" ? s.prodBadge : s.uatBadge) }}>
+                        Cashfree · {a.cashfree_environment || "SANDBOX"}
                       </span>
                     )}
                   </div>

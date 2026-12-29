@@ -16,6 +16,7 @@ from app.router.dashboard import router as dashboard_router
 from app.router.integration_router import router as integration_router
 from app.router.phonepe_router import router as subscription_router
 from app.router.razorpay_router import router as razorpay_subscription_router
+from app.router.cashfree_router import router as cashfree_subscription_router
 from app.router.redis_router import router as redis_admin_router
 from app.router.tasks_router import router as tasks_router
 from app.router.webhooks_router import router as webhooks_router
@@ -63,6 +64,8 @@ if settings.gateway_on("phonepe"):
     app.include_router(subscription_router)
 if settings.gateway_on("razorpay"):
     app.include_router(razorpay_subscription_router)
+if settings.gateway_on("cashfree"):
+    app.include_router(cashfree_subscription_router)
 app.include_router(integration_router)
 app.include_router(redis_admin_router)
 app.include_router(tasks_router)

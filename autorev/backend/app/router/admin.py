@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.auth import get_current_admin_user, hash_password
 from app.database import get_db
-from app.models import App, AppUser, PhonePeApp, RazorpayApp, User
+from app.models import App, AppUser, CashfreeApp, PhonePeApp, RazorpayApp, User
 from app.schemas import (
     AdminAppCreate,
     AdminAppGrantUser,
@@ -159,9 +159,8 @@ def new_app_id() -> str:
 
 
 def _admin_app_maps(app_ids: list[str], db: Session):
-    """Side tables and owner emails for many apps, in three queries instead of 3N."""
     if not app_ids:
-        return {}, {}, {}
+        return {}, {}, {}, {}
     phonepe = {
         d.app_id: d
         for d in db.query(PhonePeApp).filter(PhonePeApp.app_id.in_(app_ids)).all()
@@ -170,8 +169,10 @@ def _admin_app_maps(app_ids: list[str], db: Session):
         d.app_id: d
         for d in db.query(RazorpayApp).filter(RazorpayApp.app_id.in_(app_ids)).all()
     }
-    # The owner is the earliest AppUser grant; ordering ascending and keeping the
-    # first row seen per app reproduces the per-app "ORDER BY created_at ASC LIMIT 1".
+    cashfree = {
+        d.app_id: d
+        for d in db.query(CashfreeApp).filter(CashfreeApp.app_id.in_(app_ids)).all()
+    }
     owners: dict[str, str] = {}
     rows = (
         db.query(AppUser.app_id, User.email)
@@ -182,20 +183,15 @@ def _admin_app_maps(app_ids: list[str], db: Session):
     )
     for app_id, email in rows:
         owners.setdefault(app_id, email)
-    return phonepe, razorpay, owners
+    return phonepe, razorpay, cashfree, owners
 
 
 def _to_admin_app_response(
-    app: App, db: Session, phonepe_map=None, razorpay_map=None, owner_map=None
+    app: App, db: Session, phonepe_map=None, razorpay_map=None, cashfree_map=None, owner_map=None
 ) -> AdminAppResponse:
-    if phonepe_map is None:
-        phonepe_detail = db.query(PhonePeApp).filter(PhonePeApp.app_id == app.id).first()
-    else:
-        phonepe_detail = phonepe_map.get(app.id)
-    if razorpay_map is None:
-        razorpay_detail = db.query(RazorpayApp).filter(RazorpayApp.app_id == app.id).first()
-    else:
-        razorpay_detail = razorpay_map.get(app.id)
+    phonepe_detail = db.query(PhonePeApp).filter(PhonePeApp.app_id == app.id).first() if phonepe_map is None else phonepe_map.get(app.id)
+    razorpay_detail = db.query(RazorpayApp).filter(RazorpayApp.app_id == app.id).first() if razorpay_map is None else razorpay_map.get(app.id)
+    cashfree_detail = db.query(CashfreeApp).filter(CashfreeApp.app_id == app.id).first() if cashfree_map is None else cashfree_map.get(app.id)
     if owner_map is None:
         owner_row = (
             db.query(User.email)
@@ -214,8 +210,10 @@ def _to_admin_app_response(
         owner_email=owner_email,
         phonepe_enabled=app.phonepe_enabled,
         razorpay_enabled=app.razorpay_enabled,
+        cashfree_enabled=app.cashfree_enabled,
         phonepe_environment=phonepe_detail.phonepe_environment if phonepe_detail else "UAT",
         razorpay_environment=razorpay_detail.razorpay_environment if razorpay_detail else "TEST",
+        cashfree_environment=cashfree_detail.cashfree_environment if cashfree_detail else "SANDBOX",
         enabled=app.enabled,
         trial_enabled=phonepe_detail.trial_enabled if phonepe_detail else False,
         trial_amount=phonepe_detail.trial_amount if phonepe_detail else None,
@@ -254,6 +252,7 @@ def list_user_apps(
             name=a.name,
             phonepe_enabled=a.phonepe_enabled,
             razorpay_enabled=a.razorpay_enabled,
+            cashfree_enabled=a.cashfree_enabled,
             enabled=a.enabled,
             granted=a.id in granted,
             granted_at=granted.get(a.id),
@@ -268,17 +267,17 @@ def list_apps(
     _: User = Depends(get_current_admin_user),
 ):
     apps = db.query(App).order_by(App.created_at.desc()).all()
-    phonepe_map, razorpay_map, owner_map = _admin_app_maps([a.id for a in apps], db)
+    phonepe_map, razorpay_map, cashfree_map, owner_map = _admin_app_maps([a.id for a in apps], db)
     return [
-        _to_admin_app_response(a, db, phonepe_map, razorpay_map, owner_map) for a in apps
+        _to_admin_app_response(a, db, phonepe_map, razorpay_map, cashfree_map, owner_map) for a in apps
     ]
 
 
-def _check_gateways_offered(*, phonepe: bool | None, razorpay: bool | None) -> None:
+def _check_gateways_offered(*, phonepe: bool | None = None, razorpay: bool | None = None, cashfree: bool | None = None) -> None:
     """Refuse to switch on a gateway this server doesn't offer (AUTOREV_GATEWAYS)."""
-    for name, on in (("phonepe", phonepe), ("razorpay", razorpay)):
+    for name, on in (("phonepe", phonepe), ("razorpay", razorpay), ("cashfree", cashfree)):
         if on and not settings.gateway_on(name):
-            label = {"phonepe": "PhonePe", "razorpay": "Razorpay"}[name]
+            label = {"phonepe": "PhonePe", "razorpay": "Razorpay", "cashfree": "Cashfree"}[name]
             raise HTTPException(status_code=400, detail=f"{label} is not offered on this server")
 
 
@@ -293,9 +292,10 @@ def create_app(
         raise HTTPException(status_code=404, detail="User not found")
 
     phonepe_on = settings.gateway_on("phonepe")
-    phonepe = body.phonepe_enabled if body.phonepe_enabled is not None else phonepe_on
-    razorpay = body.razorpay_enabled if body.razorpay_enabled is not None else not phonepe_on
-    _check_gateways_offered(phonepe=phonepe, razorpay=razorpay)
+    cashfree = bool(body.cashfree_enabled) if body.cashfree_enabled is not None else False
+    phonepe = body.phonepe_enabled if body.phonepe_enabled is not None else (phonepe_on and not cashfree)
+    razorpay = body.razorpay_enabled if body.razorpay_enabled is not None else (not phonepe and not cashfree)
+    _check_gateways_offered(phonepe=phonepe, razorpay=razorpay, cashfree=cashfree)
     if db.query(App.id).filter(App.slug == body.slug).first():
         raise HTTPException(status_code=409, detail="An app with this slug exists")
 
@@ -305,6 +305,7 @@ def create_app(
         name=body.name,
         phonepe_enabled=phonepe,
         razorpay_enabled=razorpay,
+        cashfree_enabled=cashfree,
         api_key=secrets.token_hex(32),
     )
     db.add(app)
@@ -314,6 +315,8 @@ def create_app(
         db.add(PhonePeApp(app_id=app.id))
     if razorpay:
         db.add(RazorpayApp(app_id=app.id))
+    if cashfree:
+        db.add(CashfreeApp(app_id=app.id))
 
     # grant owner access — this AppUser row is also the only record of who owns the app
     db.add(AppUser(user_id=body.user_id, app_id=app.id))
@@ -334,9 +337,13 @@ def update_app(
         raise HTTPException(status_code=404, detail="App not found")
 
     data = body.model_dump(exclude_none=True)
-    _check_gateways_offered(phonepe=data.get("phonepe_enabled"), razorpay=data.get("razorpay_enabled"))
+    _check_gateways_offered(
+        phonepe=data.get("phonepe_enabled"),
+        razorpay=data.get("razorpay_enabled"),
+        cashfree=data.get("cashfree_enabled"),
+    )
     trial_fields = {"trial_enabled", "trial_amount", "trial_period_days"}
-    gateway_fields = {"phonepe_enabled", "razorpay_enabled"}
+    gateway_fields = {"phonepe_enabled", "razorpay_enabled", "cashfree_enabled"}
 
     for field, value in data.items():
         if field not in trial_fields and field not in gateway_fields:
@@ -351,6 +358,11 @@ def update_app(
         app.razorpay_enabled = data["razorpay_enabled"]
         if data["razorpay_enabled"] and not db.query(RazorpayApp).filter(RazorpayApp.app_id == app.id).first():
             db.add(RazorpayApp(app_id=app.id))
+
+    if "cashfree_enabled" in data:
+        app.cashfree_enabled = data["cashfree_enabled"]
+        if data["cashfree_enabled"] and not db.query(CashfreeApp).filter(CashfreeApp.app_id == app.id).first():
+            db.add(CashfreeApp(app_id=app.id))
 
     trial_updates = {k: v for k, v in data.items() if k in trial_fields}
     if trial_updates:

@@ -11,19 +11,28 @@ import { isInvalid, presetRange, rangeParams } from "../../../lib/dateRange";
 import { fmtDateTime, rupeesShort } from "../../../lib/format";
 import { RAZORPAY_PAYMENT_KINDS, RAZORPAY_PAYMENT_STATES } from "../../../lib/states";
 
-export function RazorpayPaymentsPage() {
+export function RazorpayPaymentsPage({ gateway = "razorpay" }: { gateway?: "razorpay" | "cashfree" }) {
   const { app } = useAppContext();
   const [state, setState] = useState("");
   const [range, setRange] = useState(() => presetRange(0));
   const invalid = isInvalid(range);
   const countParams = useMemo(() => rangeParams(range), [range]);
   const filters = useMemo(() => ({ ...countParams, state: state || null }), [countParams, state]);
-  const counts = useStateCounts(app.id, "razorpay-transactions", countParams, !invalid);
-  const list = usePagedList<RazorpayTransaction>(paths.razorpayTransactions(app.id), filters);
+  const counts = useStateCounts(
+    app.id,
+    gateway === "cashfree" ? "cashfree-transactions" : "razorpay-transactions",
+    countParams,
+    !invalid,
+  );
+  const list = usePagedList<RazorpayTransaction>(
+    gateway === "cashfree" ? paths.cashfreeTransactions(app.id) : paths.razorpayTransactions(app.id),
+    filters,
+  );
+  const label = gateway === "cashfree" ? `Cashfree · ${app.cashfree_environment || "SANDBOX"}` : `Razorpay · ${app.razorpay_environment}`;
 
   return (
     <Stack gap={0}>
-      <PageTitle title="Payments" description={`Razorpay · ${app.razorpay_environment}`} />
+      <PageTitle title="Payments" description={label} />
       <Stack gap="sm" mb="md">
         <StatePills states={RAZORPAY_PAYMENT_STATES} value={state} onChange={setState} counts={counts.data} />
         <DateRangeFilter value={range} onChange={setRange} />

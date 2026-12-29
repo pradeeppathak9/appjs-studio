@@ -18,6 +18,7 @@ class App(Base):
 
     phonepe_enabled = Column(Boolean, default=False, nullable=False)
     razorpay_enabled = Column(Boolean, default=False, nullable=False)
+    cashfree_enabled = Column(Boolean, default=False, nullable=False)
 
     api_key = Column(String, nullable=False)
     enabled = Column(Boolean, default=True, nullable=False)

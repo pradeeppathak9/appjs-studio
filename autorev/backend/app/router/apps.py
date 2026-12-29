@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import get_current_user
 from app.database import get_db
-from app.models import App, AppUser, PhonePeApp, RazorpayApp, User
+from app.models import App, AppUser, CashfreeApp, PhonePeApp, RazorpayApp, User
 from app.api_handler.phonepe import PHONEPE_URLS, _fetch_token
 from app.schemas import AppResponse, AppUpdate
 
@@ -35,14 +35,8 @@ def _get_accessible_app(app_id: str, user: User, db: Session) -> App:
 
 
 def _gateway_detail_maps(app_ids: list[str], db: Session):
-    """Fetch the PhonePe/Razorpay side tables for many apps in two queries.
-
-    Building responses one app at a time issues two extra queries per app; list
-    endpoints render every app the caller can see, so that is 2N round trips for
-    rows that come back in one.
-    """
     if not app_ids:
-        return {}, {}
+        return {}, {}, {}
     phonepe = {
         d.app_id: d
         for d in db.query(PhonePeApp).filter(PhonePeApp.app_id.in_(app_ids)).all()
@@ -51,24 +45,24 @@ def _gateway_detail_maps(app_ids: list[str], db: Session):
         d.app_id: d
         for d in db.query(RazorpayApp).filter(RazorpayApp.app_id.in_(app_ids)).all()
     }
-    return phonepe, razorpay
+    cashfree = {
+        d.app_id: d
+        for d in db.query(CashfreeApp).filter(CashfreeApp.app_id.in_(app_ids)).all()
+    }
+    return phonepe, razorpay, cashfree
 
 
-def _to_app_response(app: App, db: Session, phonepe_map=None, razorpay_map=None) -> AppResponse:
-    if phonepe_map is None:
-        phonepe_detail = db.query(PhonePeApp).filter(PhonePeApp.app_id == app.id).first()
-    else:
-        phonepe_detail = phonepe_map.get(app.id)
-    if razorpay_map is None:
-        razorpay_detail = db.query(RazorpayApp).filter(RazorpayApp.app_id == app.id).first()
-    else:
-        razorpay_detail = razorpay_map.get(app.id)
+def _to_app_response(app: App, db: Session, phonepe_map=None, razorpay_map=None, cashfree_map=None) -> AppResponse:
+    phonepe_detail = db.query(PhonePeApp).filter(PhonePeApp.app_id == app.id).first() if phonepe_map is None else phonepe_map.get(app.id)
+    razorpay_detail = db.query(RazorpayApp).filter(RazorpayApp.app_id == app.id).first() if razorpay_map is None else razorpay_map.get(app.id)
+    cashfree_detail = db.query(CashfreeApp).filter(CashfreeApp.app_id == app.id).first() if cashfree_map is None else cashfree_map.get(app.id)
     return AppResponse(
         id=app.id,
         slug=app.slug,
         name=app.name,
         phonepe_enabled=app.phonepe_enabled,
         razorpay_enabled=app.razorpay_enabled,
+        cashfree_enabled=app.cashfree_enabled,
         phonepe_client_id=phonepe_detail.phonepe_client_id if phonepe_detail else None,
         phonepe_client_secret=phonepe_detail.phonepe_client_secret if phonepe_detail else None,
         phonepe_merchant_id=phonepe_detail.phonepe_merchant_id if phonepe_detail else None,
@@ -77,6 +71,10 @@ def _to_app_response(app: App, db: Session, phonepe_map=None, razorpay_map=None)
         razorpay_key_secret=razorpay_detail.razorpay_key_secret if razorpay_detail else None,
         razorpay_webhook_secret=razorpay_detail.razorpay_webhook_secret if razorpay_detail else None,
         razorpay_environment=razorpay_detail.razorpay_environment if razorpay_detail else "TEST",
+        cashfree_client_id=cashfree_detail.cashfree_client_id if cashfree_detail else None,
+        cashfree_client_secret=cashfree_detail.cashfree_client_secret if cashfree_detail else None,
+        cashfree_webhook_secret=cashfree_detail.cashfree_webhook_secret if cashfree_detail else None,
+        cashfree_environment=cashfree_detail.cashfree_environment if cashfree_detail else "SANDBOX",
         api_key=app.api_key,
         enabled=app.enabled,
         trial_enabled=phonepe_detail.trial_enabled if phonepe_detail else False,
@@ -90,16 +88,14 @@ def list_apps(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    # Grants decide this for every account, admins included — see
-    # _get_accessible_app. The full catalogue is at GET /api/admin/apps.
     apps = (
         db.query(App)
         .join(AppUser, (AppUser.app_id == App.id) & (AppUser.user_id == current_user.id))
         .order_by(App.created_at.desc())
         .all()
     )
-    phonepe_map, razorpay_map = _gateway_detail_maps([a.id for a in apps], db)
-    return [_to_app_response(a, db, phonepe_map, razorpay_map) for a in apps]
+    phonepe_map, razorpay_map, cashfree_map = _gateway_detail_maps([a.id for a in apps], db)
+    return [_to_app_response(a, db, phonepe_map, razorpay_map, cashfree_map) for a in apps]
 
 
 @router.get("/{app_id}", response_model=AppResponse)
@@ -126,6 +122,7 @@ def update_app(
     trial_fields = {"trial_enabled", "trial_amount", "trial_period_days"}  # PhonePe-only
     phonepe_fields = {k[len("phonepe_"):]: v for k, v in data.items() if k.startswith("phonepe_")}
     razorpay_fields = {k[len("razorpay_"):]: v for k, v in data.items() if k.startswith("razorpay_")}
+    cashfree_fields = {k[len("cashfree_"):]: v for k, v in data.items() if k.startswith("cashfree_")}
     trial_updates = {k: v for k, v in data.items() if k in trial_fields}
 
     for field, value in data.items():
@@ -145,6 +142,12 @@ def update_app(
         if detail:
             for field, value in razorpay_fields.items():
                 setattr(detail, f"razorpay_{field}", value)
+
+    if cashfree_fields:
+        detail = db.query(CashfreeApp).filter(CashfreeApp.app_id == app.id).first()
+        if detail:
+            for field, value in cashfree_fields.items():
+                setattr(detail, f"cashfree_{field}", value)
 
     db.commit()
     db.refresh(app)
@@ -227,6 +230,36 @@ def test_razorpay(
     except RazorpayException as e:
         if e.status_code == 401:
             return {"success": False, "stage": "auth", "error": "Invalid Razorpay key_id/key_secret"}
+        return {"success": False, "stage": "api_call", "error": str(e)}
+    except Exception as e:
+        return {"success": False, "stage": "api_call", "error": f"Connection error: {str(e)}"}
+
+
+@router.post("/{app_id}/test-cashfree")
+def test_cashfree(
+    app_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from app.api_handler.cashfree import CashfreeAPIHandler, CashfreeException
+
+    app = _get_accessible_app(app_id, current_user, db)
+    detail = db.query(CashfreeApp).filter(CashfreeApp.app_id == app.id).first()
+    if not detail or not detail.cashfree_client_id or not detail.cashfree_client_secret:
+        return {"success": False, "stage": "credentials", "error": "Cashfree credentials not configured"}
+
+    env = (detail.cashfree_environment or "SANDBOX").upper()
+    handler = CashfreeAPIHandler(
+        client_id=detail.cashfree_client_id,
+        client_secret=detail.cashfree_client_secret,
+        environment=env,
+    )
+    try:
+        handler.test_credentials()
+        return {"success": True, "environment": env}
+    except CashfreeException as e:
+        if e.status_code in (401, 403):
+            return {"success": False, "stage": "auth", "error": "Invalid Cashfree client_id / client_secret"}
         return {"success": False, "stage": "api_call", "error": str(e)}
     except Exception as e:
         return {"success": False, "stage": "api_call", "error": f"Connection error: {str(e)}"}

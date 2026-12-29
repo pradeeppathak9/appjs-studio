@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useOutletContext } from "react-router-dom";
-import { updateApp, resetApiKey, testPhonePe, testRazorpay } from "../api";
+import { updateApp, resetApiKey, testPhonePe, testRazorpay, testCashfree } from "../api";
 import WebhooksSection from "../components/WebhooksSection";
 
 function copyToClipboard(text) {
@@ -302,7 +302,7 @@ function RazorpaySection({ app, form, handleChange, showSecret, setShowSecret })
         </div>
       </div>
 
-      <div style={s.field}>
+          <div style={s.field}>
         <label style={s.label}>Webhook Secret</label>
         <input
           name="razorpay_webhook_secret"
@@ -317,10 +317,101 @@ function RazorpaySection({ app, form, handleChange, showSecret, setShowSecret })
   );
 }
 
+function CashfreeSection({ app, form, handleChange, showSecret, setShowSecret }) {
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState(null);
+
+  async function handleTest() {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      setTestResult(await testCashfree(app.id));
+    } catch (err) {
+      setTestResult({ success: false, error: err.message });
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  return (
+    <section style={s.section}>
+      <div style={s.sectionHeader}>
+        <div>
+          <h2 style={s.sectionTitle}>Cashfree Credentials</h2>
+          <p style={s.sectionDesc}>
+            Used to authenticate with Cashfree Subscriptions (ON_DEMAND) and PG Orders. Webhook URL:{" "}
+            <code>/api/v1/{app.id}/cashfree/webhook</code>
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleTest}
+          disabled={testing || !app.cashfree_client_id}
+          style={testing ? s.testingBtn : s.testBtn}
+          title={!app.cashfree_client_id ? "Save credentials first" : "Test saved credentials"}
+        >
+          {testing ? "Testing…" : "Test Connection"}
+        </button>
+      </div>
+
+      {testResult && (
+        <div style={testResult.success ? s.testSuccess : s.testError}>
+          {testResult.success
+            ? `✓ Connected — ${testResult.environment} client_id/client_secret confirmed`
+            : `✗ Failed — ${testResult.error}`}
+        </div>
+      )}
+
+      <div style={s.field}>
+        <label style={s.label}>Environment</label>
+        <select name="cashfree_environment" value={form.cashfree_environment} onChange={handleChange} style={s.input}>
+          <option value="SANDBOX">SANDBOX (Test)</option>
+          <option value="PRODUCTION">PRODUCTION (Live)</option>
+        </select>
+      </div>
+
+      <div style={s.field}>
+        <label style={s.label}>Client ID (App ID)</label>
+        <input name="cashfree_client_id" value={form.cashfree_client_id} onChange={handleChange} placeholder="CF..." style={s.input} />
+      </div>
+
+      <div style={s.field}>
+        <label style={s.label}>Client Secret</label>
+        <div style={s.secretRow}>
+          <input
+            name="cashfree_client_secret"
+            value={form.cashfree_client_secret}
+            onChange={handleChange}
+            type={showSecret ? "text" : "password"}
+            placeholder="Enter Cashfree client_secret"
+            style={{ ...s.input, flex: 1 }}
+          />
+          <button type="button" onClick={() => setShowSecret((v) => !v)} style={s.toggleBtn}>
+            {showSecret ? "Hide" : "Show"}
+          </button>
+        </div>
+      </div>
+
+      <div style={s.field}>
+        <label style={s.label}>Webhook Secret (optional — defaults to Client Secret)</label>
+        <input
+          name="cashfree_webhook_secret"
+          value={form.cashfree_webhook_secret}
+          onChange={handleChange}
+          type={showSecret ? "text" : "password"}
+          placeholder="Leave blank to verify with Client Secret"
+          style={s.input}
+        />
+      </div>
+    </section>
+  );
+}
+
 export default function AppSettings() {
   const { app, setApp } = useOutletContext();
   const phonepeEnabled = app.phonepe_enabled;
   const razorpayEnabled = app.razorpay_enabled;
+  const cashfreeEnabled = !!app.cashfree_enabled;
   const [form, setForm] = useState({
     name: app.name,
     phonepe_client_id: app.phonepe_client_id || "",
@@ -331,6 +422,10 @@ export default function AppSettings() {
     razorpay_key_secret: app.razorpay_key_secret || "",
     razorpay_webhook_secret: app.razorpay_webhook_secret || "",
     razorpay_environment: app.razorpay_environment || "TEST",
+    cashfree_client_id: app.cashfree_client_id || "",
+    cashfree_client_secret: app.cashfree_client_secret || "",
+    cashfree_webhook_secret: app.cashfree_webhook_secret || "",
+    cashfree_environment: app.cashfree_environment || "SANDBOX",
     trial_enabled: app.trial_enabled || false,
     trial_amount: app.trial_amount ?? "",
     trial_period_days: app.trial_period_days ?? "",
@@ -391,9 +486,13 @@ export default function AppSettings() {
             <RazorpaySection app={app} form={form} handleChange={handleChange} showSecret={showSecret} setShowSecret={setShowSecret} />
           )}
 
-          {!phonepeEnabled && !razorpayEnabled && (
+          {cashfreeEnabled && (
+            <CashfreeSection app={app} form={form} handleChange={handleChange} showSecret={showSecret} setShowSecret={setShowSecret} />
+          )}
+
+          {!phonepeEnabled && !razorpayEnabled && !cashfreeEnabled && (
             <section style={s.section}>
-              <p style={s.sectionDesc}>No payment gateway is enabled for this app. Contact an admin to enable PhonePe or Razorpay.</p>
+              <p style={s.sectionDesc}>No payment gateway is enabled for this app. Contact an admin to enable PhonePe, Razorpay, or Cashfree.</p>
             </section>
           )}
 

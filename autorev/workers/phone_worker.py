@@ -114,6 +114,24 @@ def razorpay_expire_unpaid_task():
     _expire_razorpay_unpaid()
 
 
+@celery_app.task(name="cashfree-collect-due")
+def cashfree_collect_due_task():
+    from cashfree_worker_helper import _collect_cashfree_due
+    _collect_cashfree_due()
+
+
+@celery_app.task(name="cashfree-reconcile")
+def cashfree_reconcile_task():
+    from cashfree_worker_helper import _reconcile_cashfree
+    _reconcile_cashfree()
+
+
+@celery_app.task(name="cashfree-expire-unpaid")
+def cashfree_expire_unpaid_task():
+    from cashfree_worker_helper import _expire_cashfree_unpaid
+    _expire_cashfree_unpaid()
+
+
 # Delivery runs as its own task rather than inline in whatever observed the
 # transition: customer endpoints hang, and that must not land in a request an
 # integration is waiting on or stall a poll batch. acks_late keeps a delivery
@@ -171,6 +189,20 @@ celery_app.conf.beat_schedule = {
         "schedule": crontab(minute="*/15"),
     },
 
+    # Cashfree ON_DEMAND subscriptions & one-time top-ups (staggered 5m after Razorpay).
+    "cashfree-collect-due-beat": {
+        "task": "cashfree-collect-due",
+        "schedule": crontab(minute=25),
+    },
+    "cashfree-reconcile-beat": {
+        "task": "cashfree-reconcile",
+        "schedule": crontab(minute=45),
+    },
+    "cashfree-expire-unpaid-beat": {
+        "task": "cashfree-expire-unpaid",
+        "schedule": crontab(minute="*/15"),
+    },
+
     # Every 6 hours (staggered)
     "phonepe-advance-payment-dates-beat": {
         "task": "phonepe-advance-payment-dates",
@@ -214,11 +246,11 @@ celery_app.conf.beat_schedule = {
 
 # AUTOREV_GATEWAYS (same setting as the backend's) leaves out a gateway's scheduled tasks, e.g.
 # AUTOREV_GATEWAYS=razorpay runs no PhonePe sync at all.
-_GATEWAYS = {g.strip().lower() for g in os.environ.get("AUTOREV_GATEWAYS", "phonepe,razorpay").split(",") if g.strip()}
+_GATEWAYS = {g.strip().lower() for g in os.environ.get("AUTOREV_GATEWAYS", "phonepe,razorpay,cashfree").split(",") if g.strip()}
 celery_app.conf.beat_schedule = {
     name: entry
     for name, entry in celery_app.conf.beat_schedule.items()
-    if entry["task"].split("-", 1)[0] not in {"phonepe", "razorpay"} or entry["task"].split("-", 1)[0] in _GATEWAYS
+    if entry["task"].split("-", 1)[0] not in {"phonepe", "razorpay", "cashfree"} or entry["task"].split("-", 1)[0] in _GATEWAYS
 }
 
 celery_app.conf.timezone = "UTC"
