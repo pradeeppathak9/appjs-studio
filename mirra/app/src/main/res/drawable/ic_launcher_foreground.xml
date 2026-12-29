@@ -1,20 +1,11 @@
+<!-- The cut-paper M -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <!-- Minimalist arched mirror frame in warm champagne-terracotta -->
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#D98C72"
-        android:strokeWidth="2.8"
-        android:pathData="M34,78 L34,48 C34,34 43,26 54,26 C65,26 74,34 74,48 L74,78 Z" />
-    <!-- Crisp editorial 'M' monogram inside the mirror -->
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FAF8F5"
-        android:strokeWidth="3.2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M42,68 L42,46 L54,59 L66,46 L66,68" />
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.72" android:scaleY="0.72">
+        <path android:fillColor="#171614" android:pathData="M24,26h14v56h-14z" />
+        <path android:fillColor="#171614" android:pathData="M70,26h14v56h-14z" />
+        <path android:fillColor="#D94B30" android:pathData="M38,26L54,47L54,71L38,50z" />
+        <path android:fillColor="#26489A" android:pathData="M70,26L54,47L54,71L70,50z" />
+    </group>
 </vector>

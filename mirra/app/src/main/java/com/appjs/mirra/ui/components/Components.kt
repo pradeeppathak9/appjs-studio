@@ -216,12 +216,13 @@ fun CreditsChip(credits: Int, modifier: Modifier = Modifier, onClick: () -> Unit
 /** The app icon, drawn small next to the name. */
 @Composable
 fun AppMark(size: Dp, modifier: Modifier = Modifier) {
-    Image(
-        painter = painterResource(R.drawable.mirra_icon),
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        modifier = modifier.size(size).clip(RoundedCornerShape(size * 0.24f)),
-    )
+    Box(
+        modifier.size(size).clip(RoundedCornerShape(size * 0.27f)).background(Color(0xFFF6DFD2)),
+        contentAlignment = Alignment.Center,
+    ) {
+        // the icon's artwork is 108 wide, of which launchers show the middle 72
+        Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.requiredSize(size * 1.5f))
+    }
 }
 
 /**
