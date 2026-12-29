@@ -16,3 +16,4 @@ mirra/build/
 mirra/app/build/
 mirra/.gradle/
 __pycache__/
+.agent/skills/cashfree-skills/
