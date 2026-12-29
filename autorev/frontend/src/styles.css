@@ -101,3 +101,20 @@ table,
     opacity: 1;
   }
 }
+
+/* Legacy unported pages: keep native inputs and secondary buttons aligned with Mantine's color scheme. */
+.legacy-page input:not([type="checkbox"]):not([type="radio"]),
+.legacy-page select,
+.legacy-page textarea {
+  background-color: var(--legacy-input-bg);
+  color: var(--legacy-ink);
+}
+
+.legacy-page input::placeholder,
+.legacy-page textarea::placeholder {
+  color: var(--legacy-subtle-ink);
+}
+
+.legacy-page button {
+  color: inherit;
+}

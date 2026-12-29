@@ -2,11 +2,11 @@ import React, { useEffect, useState, useCallback } from "react";
 import { adminRedisKeys, adminRedisKey, adminRedisDeleteKey } from "../api";
 
 const TYPE_COLORS = {
-  string: { bg: "#eff6ff", color: "#1d4ed8" },
-  hash:   { bg: "#fdf4ff", color: "#7e22ce" },
-  list:   { bg: "#fff7ed", color: "#c2410c" },
-  set:    { bg: "#f0fdf4", color: "#166534" },
-  zset:   { bg: "#fefce8", color: "#854d0e" },
+  string: { backgroundColor: "var(--legacy-blue-bg)", color: "var(--legacy-blue-fg)" },
+  hash:   { backgroundColor: "var(--legacy-violet-bg)", color: "var(--legacy-violet-fg)" },
+  list:   { backgroundColor: "var(--legacy-orange-bg)", color: "var(--legacy-orange-fg)" },
+  set:    { backgroundColor: "var(--legacy-green-soft-bg)", color: "var(--legacy-green-fg)" },
+  zset:   { backgroundColor: "var(--legacy-amber-bg)", color: "var(--legacy-amber-fg)" },
 };
 
 function ttlLabel(ttl) {
@@ -61,7 +61,7 @@ function ValuePane({ keyName, onDeleted }) {
       </div>
 
       {state.loading && <div style={vp.msg}>Loading…</div>}
-      {state.error  && <div style={{ ...vp.msg, color: "#dc2626" }}>{state.error}</div>}
+      {state.error  && <div style={{ ...vp.msg, color: "var(--legacy-red-fg)" }}>{state.error}</div>}
       {state.data && (
         <div style={vp.meta}>
           <span style={{ ...vp.typeBadge, ...TYPE_COLORS[state.data.type] }}>{state.data.type}</span>
@@ -154,7 +154,7 @@ export default function AdminRedis() {
                       <td style={s.td}>
                         <span style={{ ...s.typeBadge, ...TYPE_COLORS[k.type] }}>{k.type}</span>
                       </td>
-                      <td style={{ ...s.td, textAlign: "right", color: "#94a3b8", fontSize: 12 }}>
+                      <td style={{ ...s.td, textAlign: "right", color: "var(--legacy-subtle-ink)", fontSize: 12 }}>
                         {ttlLabel(k.ttl)}
                       </td>
                     </tr>
@@ -184,39 +184,39 @@ export default function AdminRedis() {
 const s = {
   page: { maxWidth: 1200 },
   header: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 24 },
-  h1: { margin: "0 0 4px", fontSize: 22, color: "#1e293b", fontWeight: 700 },
-  sub: { margin: 0, color: "#64748b", fontSize: 13 },
-  refreshBtn: { padding: "9px 18px", backgroundColor: "#f1f5f9", border: "1px solid #e2e8f0", borderRadius: 8, cursor: "pointer", fontSize: 13, fontWeight: 500, color: "#1e293b" },
-  error: { padding: "10px 14px", backgroundColor: "#fee2e2", color: "#dc2626", borderRadius: 8, fontSize: 13, marginBottom: 16 },
+  h1: { margin: "0 0 4px", fontSize: 22, color: "var(--legacy-ink)", fontWeight: 700 },
+  sub: { margin: 0, color: "var(--legacy-muted)", fontSize: 13 },
+  refreshBtn: { padding: "9px 18px", backgroundColor: "var(--legacy-muted-bg)", border: "1px solid var(--legacy-border)", borderRadius: 8, cursor: "pointer", fontSize: 13, fontWeight: 500, color: "var(--legacy-ink)" },
+  error: { padding: "10px 14px", backgroundColor: "var(--legacy-red-bg)", color: "var(--legacy-red-fg)", borderRadius: 8, fontSize: 13, marginBottom: 16 },
   layout: { display: "flex", gap: 20, alignItems: "flex-start" },
   listCol: { flex: "0 0 44%", minWidth: 0 },
   valueCol: { flex: 1, minWidth: 0 },
-  search: { width: "100%", padding: "9px 12px", border: "1px solid #e2e8f0", borderRadius: 8, fontSize: 14, boxSizing: "border-box", marginBottom: 10, outline: "none", fontFamily: "inherit" },
-  tableWrap: { backgroundColor: "#fff", borderRadius: 12, boxShadow: "0 1px 3px rgba(0,0,0,0.07)", overflow: "hidden" },
+  search: { width: "100%", padding: "9px 12px", border: "1px solid var(--legacy-border)", borderRadius: 8, fontSize: 14, boxSizing: "border-box", marginBottom: 10, outline: "none", fontFamily: "inherit" },
+  tableWrap: { backgroundColor: "var(--legacy-card)", borderRadius: 12, boxShadow: "var(--legacy-card-shadow)", overflow: "hidden" },
   table: { width: "100%", borderCollapse: "collapse" },
-  th: { textAlign: "left", padding: "10px 14px", fontSize: 11, fontWeight: 600, color: "#64748b", borderBottom: "1px solid #f1f5f9", textTransform: "uppercase", letterSpacing: "0.04em" },
-  tr: { borderBottom: "1px solid #f8fafc", cursor: "pointer", transition: "background 0.1s" },
-  trActive: { backgroundColor: "#f0f9ff" },
-  td: { padding: "10px 14px", fontSize: 13, color: "#1e293b", verticalAlign: "middle" },
+  th: { textAlign: "left", padding: "10px 14px", fontSize: 11, fontWeight: 600, color: "var(--legacy-muted)", borderBottom: "1px solid var(--legacy-divider)", textTransform: "uppercase", letterSpacing: "0.04em" },
+  tr: { borderBottom: "1px solid var(--legacy-row-divider)", cursor: "pointer", transition: "background 0.1s" },
+  trActive: { backgroundColor: "var(--legacy-active-row)" },
+  td: { padding: "10px 14px", fontSize: 13, color: "var(--legacy-ink)", verticalAlign: "middle" },
   keyName: { fontFamily: "'Fira Code', 'Cascadia Code', monospace", fontSize: 12, wordBreak: "break-all" },
   typeBadge: { padding: "2px 7px", borderRadius: 20, fontSize: 11, fontWeight: 600 },
-  empty: { padding: 40, textAlign: "center", color: "#94a3b8", fontSize: 13 },
-  placeholder: { backgroundColor: "#fff", borderRadius: 12, boxShadow: "0 1px 3px rgba(0,0,0,0.07)", padding: "80px 32px", display: "flex", flexDirection: "column", alignItems: "center", gap: 12 },
-  placeholderIcon: { fontSize: 36, color: "#cbd5e1" },
-  placeholderText: { margin: 0, color: "#94a3b8", fontSize: 14 },
+  empty: { padding: 40, textAlign: "center", color: "var(--legacy-subtle-ink)", fontSize: 13 },
+  placeholder: { backgroundColor: "var(--legacy-card)", borderRadius: 12, boxShadow: "var(--legacy-card-shadow)", padding: "80px 32px", display: "flex", flexDirection: "column", alignItems: "center", gap: 12 },
+  placeholderIcon: { fontSize: 36, color: "var(--legacy-sep)" },
+  placeholderText: { margin: 0, color: "var(--legacy-subtle-ink)", fontSize: 14 },
 };
 
 const vp = {
-  wrap: { backgroundColor: "#fff", borderRadius: 12, boxShadow: "0 1px 3px rgba(0,0,0,0.07)", overflow: "hidden" },
-  toolbar: { display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 16px", borderBottom: "1px solid #f1f5f9", gap: 10 },
-  keyLabel: { fontFamily: "'Fira Code', 'Cascadia Code', monospace", fontSize: 12, color: "#1e293b", wordBreak: "break-all", flex: 1 },
+  wrap: { backgroundColor: "var(--legacy-card)", borderRadius: 12, boxShadow: "var(--legacy-card-shadow)", overflow: "hidden" },
+  toolbar: { display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 16px", borderBottom: "1px solid var(--legacy-divider)", gap: 10 },
+  keyLabel: { fontFamily: "'Fira Code', 'Cascadia Code', monospace", fontSize: 12, color: "var(--legacy-ink)", wordBreak: "break-all", flex: 1 },
   actions: { display: "flex", gap: 8, flexShrink: 0 },
-  deleteBtn: { padding: "6px 12px", backgroundColor: "#fff", color: "#ef4444", border: "1px solid #fca5a5", borderRadius: 6, cursor: "pointer", fontSize: 12 },
+  deleteBtn: { padding: "6px 12px", backgroundColor: "transparent", color: "var(--legacy-red-fg)", border: "1px solid var(--legacy-red-border)", borderRadius: 6, cursor: "pointer", fontSize: 12 },
   confirmBtn: { padding: "6px 12px", backgroundColor: "#dc2626", color: "#fff", border: "none", borderRadius: 6, cursor: "pointer", fontSize: 12, fontWeight: 600 },
-  cancelBtn: { padding: "6px 12px", backgroundColor: "#f1f5f9", border: "none", borderRadius: 6, cursor: "pointer", fontSize: 12 },
-  meta: { display: "flex", alignItems: "center", gap: 10, padding: "10px 16px", borderBottom: "1px solid #f1f5f9", backgroundColor: "#f8fafc" },
+  cancelBtn: { padding: "6px 12px", backgroundColor: "var(--legacy-muted-bg)", border: "none", borderRadius: 6, cursor: "pointer", fontSize: 12 },
+  meta: { display: "flex", alignItems: "center", gap: 10, padding: "10px 16px", borderBottom: "1px solid var(--legacy-divider)", backgroundColor: "var(--legacy-subtle)" },
   typeBadge: { padding: "2px 8px", borderRadius: 20, fontSize: 11, fontWeight: 600 },
-  ttl: { fontSize: 12, color: "#64748b" },
-  pre: { margin: 0, padding: "16px", fontSize: 12.5, lineHeight: 1.65, color: "#1e293b", overflowX: "auto", fontFamily: "'Fira Code', 'Cascadia Code', 'Consolas', monospace", whiteSpace: "pre-wrap", wordBreak: "break-word", maxHeight: "calc(100vh - 260px)", overflowY: "auto" },
-  msg: { padding: "20px 16px", fontSize: 13, color: "#64748b" },
+  ttl: { fontSize: 12, color: "var(--legacy-muted)" },
+  pre: { margin: 0, padding: "16px", fontSize: 12.5, lineHeight: 1.65, color: "var(--legacy-ink)", overflowX: "auto", fontFamily: "'Fira Code', 'Cascadia Code', 'Consolas', monospace", whiteSpace: "pre-wrap", wordBreak: "break-word", maxHeight: "calc(100vh - 260px)", overflowY: "auto" },
+  msg: { padding: "20px 16px", fontSize: 13, color: "var(--legacy-muted)" },
 };
