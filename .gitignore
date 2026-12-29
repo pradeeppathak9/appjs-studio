@@ -10,4 +10,9 @@ backups/
 # server rotating log directories
 autorev/logs/
 studio/deploy/logs/
+# Mirra Android local secrets and build outputs
+mirra/local.properties
+mirra/build/
+mirra/app/build/
+mirra/.gradle/
 __pycache__/
