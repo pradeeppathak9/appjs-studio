@@ -9,8 +9,19 @@ primitives:
 2. Create an **authorization Order** carrying a `token` block. The customer
    authorizes it once (UPI intent/collect, e-mandate, or card) via Razorpay
    Checkout, and Razorpay returns a reusable `token_id`.
-3. Every later charge is a new plain Order + `POST /payments/create/recurring`
-   against that saved `token_id` — no further customer action needed.
+3. Every later charge is a new plain Order (`payment_capture: true`, no
+   `notification` block) + `POST /payments/create/recurring` against that saved
+   `token_id` — no further customer action needed.
+
+> **Razorpay Account Prerequisite:** The Razorpay MID must have **Charge-at-Will
+> (On-Demand Recurring Payments API)** enabled and **Subscriptions** disabled
+> (Razorpay does not allow both on the same MID simultaneously). Default
+> Charge-at-Will uses the **Coupled flow**, where Razorpay automatically sends
+> the 24-hour NPCI Pre-Debit Notification (PDN) when `/payments/create/recurring`
+> succeeds and debits ~24–25 hours later. Without Charge-at-Will enabled,
+> authorization orders still succeed but `/payments/create/recurring` fails with
+> a generic `HTTP 400` (`"Something went wrong, please try again after sometime."`,
+> `source: "NA"`).
 
 All endpoints below live in [`app/router/razorpay_router.py`](app/router/razorpay_router.py)
 under `router = APIRouter(prefix="/api/v1/{app_id}/razorpay", tags=["razorpay"])`,
@@ -54,11 +65,16 @@ as `subscription_validity_end_date`. `trail_days` is the older spelling of `tria
 later recurring payment, so a subscription without one could be authorised and
 then never collected. `amount` must not exceed `max_amount`. For `method: upi`
 the authorisation order carries `token.frequency` (mapped from `frequency`;
-`ON_DEMAND` becomes `as_presented`), which Razorpay requires for UPI Autopay.
+`ON_DEMAND` becomes `as_presented`), **except when `trial_days > 0`**, where
+`token.frequency` is always registered as **`as_presented`** (while
+`RazorpaySubscription.frequency` keeps the plan's cadence in Postgres). NPCI
+permits only one debit per cycle on fixed-frequency UPI mandates (`monthly`), so
+charging the full plan amount days after a trial payment in the same cycle would
+otherwise fail with `duplicate_request`.
 
 Optional `notes` (up to 12 string pairs, keys 1–40 characters, values up to 256)
 label the subscription on the Razorpay dashboard, e.g.
-`{"app": "restyle-ai", "app_name": "Restyle AI", "plan": "monthly"}`. They are
+`{"app": "restyle-ai", "app_name": "Rangpix", "plan": "monthly"}`. They are
 stored on the subscription and added to the notes of the customer, the
 authorisation order and every recurring charge, next to autorev's own
 `app_id`, `subscription_id` and `txn_id`, which can't be overridden
@@ -83,27 +99,36 @@ On success, Razorpay attaches a token to the customer.
 
 ### 4. AutoRev collects every cycle — `app/razorpay_billing.py`
 
-The integrator never collects. Two Celery tasks (`workers/razorpay_worker_helper.py`,
+The integrator never collects. Three Celery tasks (`workers/razorpay_worker_helper.py`,
 scheduled in `workers/phone_worker.py`) do it for every enabled app with keys:
 
 - **`razorpay-collect-due`** (hourly, :20): every `ACTIVE` subscription due by
-  tomorrow (IST) gets a charge order (`payment_capture: true`) and a charge
-  against its token (`POST /payments/create/recurring` with the customer's
-  `email` and `contact`). Razorpay sends the pre-debit notice itself and debits
-  about 25 hours later, hence the day's lead. Each attempt is a
-  `RazorpayTransaction` carrying the `payment_due_date` it pays for: a cycle is
-  never charged while an attempt for it is in flight (72h), never after it is
-  paid, retried 24h after a failure, and after 3 failures the subscription is
-  `HALTED`. The first charge after a trial waits until 22 hours before the trial
-  ends (counted from the first payment), so cancelling a day before the end is
-  always in time; its debit lands a few hours after the end.
+  tomorrow (IST) gets a charge order (`payment_capture: true`) and a Coupled-flow
+  charge against its token (`POST /payments/create/recurring` with the customer's
+  `email` and `contact`). On success Razorpay returns
+  `{"razorpay_payment_id", "razorpay_order_id", "razorpay_signature"}`, sends the
+  NPCI pre-debit notice itself, and debits about 25 hours later, hence the day's
+  lead. Each attempt is a `RazorpayTransaction` carrying the `payment_due_date`
+  it pays for (failed attempts store `error`, `stage`, `code`, `status_code`, and
+  the full Razorpay `response` body in `response_payload`): a cycle is never
+  charged while an attempt for it is in flight (72h), never after it is paid,
+  retried 24h after a failure, and after 3 failures the subscription is `HALTED`.
+  The first charge after a trial waits until 22 hours before the trial ends
+  (counted from the first payment), so cancelling a day before the end is always
+  in time; its debit lands a few hours after the end.
 - **`razorpay-reconcile`** (hourly, :40): charges unsettled after 6h are looked
   up at Razorpay (`GET /payments/{id}`) and settled; a charge order the worker
   created but never charged (it died in between) is failed after 1h. The same
   run looks up first payments that were never recorded (`GET /orders/{id}/payments`,
-  subscriptions from the last 90 days), and closes checkouts nobody paid within 24
-  hours as `EXPIRED`, after asking Razorpay once more. A paid one is activated
-  instead, also when the payment arrives after it expired. No webhook is sent.
+  subscriptions from the last 90 days).
+- **`razorpay-expire-unpaid`** (every 15m, `*/15`): checks unpaid subscription
+  checkouts (`expire_unpaid`) and unpaid one-time `RazorpayPayment` orders
+  (`expire_unpaid_payments`) older than 15 minutes against Razorpay. Attempted
+  orders whose payments have all failed (no in-flight payment) are marked
+  `FAILED` after 15 minutes (`FAILED_CHECKOUT_AFTER`); remaining unattempted
+  orders are closed as `EXPIRED` after 1 hour (`CHECKOUT_TTL`). Paid orders are
+  activated / marked `PAID` instead, including late payments arriving after
+  `EXPIRED` or `FAILED`.
 
 **The first payment** (a trial's price, else the first period's) is taken by the authorisation
 order, not by collection. Once captured it is kept on the subscription (`first_payment_amount`,
