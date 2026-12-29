@@ -21,22 +21,27 @@ import {
 import {
   IconAlertTriangle,
   IconArrowRight,
+  IconBolt,
   IconBraces,
   IconCheck,
   IconClock,
+  IconCoin,
   IconDownload,
   IconExternalLink,
+  IconHourglass,
   IconPlayerPlay,
+  IconRefresh,
   IconX,
 } from "@tabler/icons-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { errorMessage } from "../api/client";
-import { isTerminal, useJob, useMyApps } from "../api/queries";
+import { isTerminal, useJob, useModelPrices, useMyApps } from "../api/queries";
 import type { Asset, Job, JobInput } from "../api/types";
 import { canEdit } from "../auth/roles";
-import { age, formatBytes, formatDate, shortId } from "../lib/format";
-import { jobOrigin } from "../lib/jobs";
+import { formatUsd } from "../lib/cost";
+import { age, formatBytes, formatDate, formatDuration, shortId } from "../lib/format";
+import { jobOrigin, jobPerformance } from "../lib/jobs";
 import { JobStatusBadge, MediaView } from "./common";
 
 function AssetCard({ asset, index }: { asset: Asset; index: number }) {
@@ -136,9 +141,11 @@ function Outputs({ job }: { job: Job }) {
 
 export function JobView({ job, showOpenLink }: { job: Job; showOpenLink?: boolean }) {
   const myApps = useMyApps();
+  const prices = useModelPrices();
   const role = myApps.data?.find((a) => a.id === job.app?.id)?.role;
   const [raw, setRaw] = useState(false);
   const done = isTerminal(job);
+  const perf = jobPerformance(job, prices.data);
 
   return (
     <Stack gap="md" data-testid="job-detail">
@@ -173,6 +180,55 @@ export function JobView({ job, showOpenLink }: { job: Job; showOpenLink?: boolea
             Open
           </Button>
         )}
+      </Group>
+
+      <Group gap="xs" wrap="wrap" data-testid="job-performance">
+        <Tooltip label={perf.totalMs != null ? "End-to-end time from created to finished" : "Job still in progress"}>
+          <Badge
+            variant="light"
+            color={done ? "blue" : "gray"}
+            leftSection={<IconClock size={12} />}
+            className="tabular"
+            tt="none"
+          >
+            Total: {done ? formatDuration(perf.totalMs) : job.status === "running" ? "Running…" : "Queued"}
+          </Badge>
+        </Tooltip>
+        {perf.genMs != null && (
+          <Tooltip label="Provider generation time (started → finished)">
+            <Badge variant="light" color="teal" leftSection={<IconBolt size={12} />} className="tabular" tt="none">
+              Gen: {formatDuration(perf.genMs)}
+            </Badge>
+          </Tooltip>
+        )}
+        {perf.queueMs != null && (
+          <Tooltip label="Queue wait time (created → started)">
+            <Badge variant="light" color="gray" leftSection={<IconHourglass size={12} />} className="tabular" tt="none">
+              Queue: {formatDuration(perf.queueMs)}
+            </Badge>
+          </Tooltip>
+        )}
+        {perf.estimatedCostUsd != null && (
+          <Tooltip label="Estimated model cost">
+            <Badge variant="light" color="grape" leftSection={<IconCoin size={12} />} className="tabular" tt="none">
+              Est. {formatUsd(perf.estimatedCostUsd)}
+            </Badge>
+          </Tooltip>
+        )}
+        <Badge
+          variant="light"
+          color={job.attempt > 1 ? "orange" : "gray"}
+          leftSection={<IconRefresh size={12} />}
+          className="tabular"
+          tt="none"
+        >
+          Attempt {job.attempt}/{job.max_attempts}
+        </Badge>
+        <Tooltip label={formatDate(job.created_at)}>
+          <Badge variant="outline" color="gray" className="tabular" tt="none">
+            {age(job.created_at)}
+          </Badge>
+        </Tooltip>
       </Group>
 
       {!done && <Progressing job={job} />}
@@ -231,6 +287,7 @@ export function JobView({ job, showOpenLink }: { job: Job; showOpenLink?: boolea
               <Timeline.Item title="Started" bullet={<IconPlayerPlay size={12} />}>
                 <Text size="xs" c="dimmed">
                   {formatDate(job.started_at)} · attempt {job.attempt} of {job.max_attempts}
+                  {perf.queueMs != null ? ` · +${formatDuration(perf.queueMs)} in queue` : ""}
                 </Text>
               </Timeline.Item>
               <Timeline.Item
@@ -240,6 +297,8 @@ export function JobView({ job, showOpenLink }: { job: Job; showOpenLink?: boolea
               >
                 <Text size="xs" c="dimmed">
                   {done ? formatDate(job.finished_at) : "waiting…"}
+                  {perf.genMs != null ? ` · ${formatDuration(perf.genMs)} generation` : ""}
+                  {perf.totalMs != null ? ` · ${formatDuration(perf.totalMs)} total` : ""}
                 </Text>
               </Timeline.Item>
             </Timeline>
@@ -302,8 +361,19 @@ export function JobView({ job, showOpenLink }: { job: Job; showOpenLink?: boolea
 }
 
 /** Loads and polls a job (every 1.5 s until it is terminal). */
-export function JobDetail({ id, showOpenLink }: { id: string; showOpenLink?: boolean }) {
+export function JobDetail({
+  id,
+  showOpenLink,
+  onLoaded,
+}: {
+  id: string;
+  showOpenLink?: boolean;
+  onLoaded?: (job: Job) => void;
+}) {
   const job = useJob(id);
+  useEffect(() => {
+    if (job.data) onLoaded?.(job.data);
+  }, [job.data, onLoaded]);
   if (job.error) return <Alert color="red">{errorMessage(job.error)}</Alert>;
   if (!job.data)
     return (

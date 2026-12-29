@@ -70,7 +70,7 @@ export function JobList({
   title = "Jobs",
 }: {
   selectedId?: string;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, visibleIds?: string[]) => void;
   title?: string;
 }) {
   const me = useSession();
@@ -172,8 +172,8 @@ export function JobList({
                   <Table.Tr
                     key={j.id}
                     data-job={j.id}
-                    onClick={() => onSelect(j.id)}
-                    onKeyDown={(e) => e.key === "Enter" && onSelect(j.id)}
+                    onClick={() => onSelect(j.id, jobs.data?.items.map((x) => x.id))}
+                    onKeyDown={(e) => e.key === "Enter" && onSelect(j.id, jobs.data?.items.map((x) => x.id))}
                     tabIndex={0}
                     style={{ cursor: "pointer" }}
                     bg={j.id === selectedId ? "var(--mantine-primary-color-light)" : undefined}

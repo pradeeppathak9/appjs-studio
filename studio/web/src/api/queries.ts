@@ -183,13 +183,14 @@ export function useCatalog(appId: string) {
   });
 }
 
-export function useAppJobs(appId: string, filter: JobFilter) {
+export function useAppJobs(appId: string, filter: JobFilter, enabled = true) {
   return useQuery({
     queryKey: keys.jobList(appId, filter),
     queryFn: () =>
       unwrap(
         api.GET("/v1/apps/{app_id}/generations", { params: { path: p(appId), query: { limit: 50, ...filter } } }),
       ),
+    enabled: enabled && !!appId,
     refetchInterval: (q) => jobListRefetchInterval(q.state.data?.items),
     refetchIntervalInBackground: false,
   });

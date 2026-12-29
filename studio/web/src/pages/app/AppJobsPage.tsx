@@ -3,5 +3,5 @@ import { JobList } from "../../components/JobList";
 
 export function AppJobsPage() {
   const navigate = useNavigate();
-  return <JobList onSelect={(id) => navigate(`/jobs/${id}`)} />;
+  return <JobList onSelect={(id, visibleIds) => navigate(`/jobs/${id}`, { state: { jobIds: visibleIds } })} />;
 }

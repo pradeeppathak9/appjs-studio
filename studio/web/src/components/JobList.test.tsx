@@ -68,3 +68,51 @@ test("the filters are still set after opening a job and going back", async () =>
   expect(screen.getByRole("combobox", { name: "Status filter" })).toHaveValue("succeeded");
   expect(screen.getByRole("radio", { name: "Everyone" })).toBeChecked();
 });
+
+test("quick prev/next chips and arrow keys step through generations while Back returns to the list", async () => {
+  const jobs = [
+    { ...JOB, id: "11111111-aaaa", template: { id: "t1", title: "First", version: 1 } },
+    { ...JOB, id: "22222222-bbbb", template: { id: "t2", title: "Second", version: 1 } },
+    { ...JOB, id: "33333333-cccc", template: { id: "t3", title: "Third", version: 1 } },
+  ];
+  vi.mocked(useAppJobs).mockReturnValue({
+    data: { items: jobs, total: 3, counts: { total: 3, running: 0, queued: 0 } },
+  } as unknown as ReturnType<typeof useAppJobs>);
+  const router = createMemoryRouter(
+    [
+      { path: "/apps/a1/jobs", element: <AppJobsPage /> },
+      { path: "/jobs/:jobId", element: <JobPage /> },
+    ],
+    { initialEntries: ["/apps/a1/jobs?scope=everyone&status=succeeded"] },
+  );
+  window.history.pushState({}, "", "/");
+  render(
+    <MantineProvider env="test">
+      <SessionContext.Provider value={user}>
+        <AppContext.Provider value={appAs("admin")}>
+          <RouterProvider router={router} />
+        </AppContext.Provider>
+      </SessionContext.Provider>
+    </MantineProvider>,
+  );
+
+  fireEvent.click(await screen.findByText("First"));
+  await screen.findByText("detail 11111111-aaaa");
+  expect(screen.getByTestId("job-nav-position")).toHaveTextContent("1 / 3");
+  expect(screen.getByRole("button", { name: "Previous generation" })).toBeDisabled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Next generation" }));
+  await screen.findByText("detail 22222222-bbbb");
+  expect(screen.getByTestId("job-nav-position")).toHaveTextContent("2 / 3");
+
+  fireEvent.keyDown(window, { key: "ArrowRight" });
+  await screen.findByText("detail 33333333-cccc");
+  expect(screen.getByTestId("job-nav-position")).toHaveTextContent("3 / 3");
+  expect(screen.getByRole("button", { name: "Next generation" })).toBeDisabled();
+
+  fireEvent.keyDown(window, { key: "ArrowLeft" });
+  await screen.findByText("detail 22222222-bbbb");
+
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(await screen.findByText("First")).toBeInTheDocument();
+});
