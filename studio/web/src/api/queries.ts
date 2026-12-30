@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import type { DateRange } from "../lib/dateRange";
 import { api, unwrap } from "./client";
 import type { Job, JobStatus } from "./types";
 
@@ -47,6 +48,7 @@ export const keys = {
   appUserCredits: (id: string, userId: string, offset: number, limit: number) =>
     ["admin", "apps", id, "users", "credits", userId, offset, limit] as const,
   appUser: (id: string, userId: string) => ["admin", "apps", id, "users", "one", userId] as const,
+  appSummary: (id: string, range: DateRange) => ["admin", "apps", id, "summary", range.start, range.end] as const,
 };
 
 const TERMINAL: JobStatus[] = ["succeeded", "failed"];
@@ -290,6 +292,26 @@ export function useAppUser(appId: string, userId: string | null) {
         api.GET("/v1/admin/apps/{app_id}/users/{user_id}", { params: { path: { ...p(appId), user_id: userId! } } }),
       ),
     enabled: !!userId,
+  });
+}
+
+export function useAppSummary(appId: string, range: DateRange, enabled = true) {
+  return useQuery({
+    queryKey: keys.appSummary(appId, range),
+    queryFn: () =>
+      unwrap(
+        api.GET("/v1/admin/apps/{app_id}/summary", {
+          params: {
+            path: p(appId),
+            query: {
+              start_date: range.start || undefined,
+              end_date: range.end || undefined,
+            },
+          },
+        }),
+      ),
+    enabled: enabled && !!appId,
+    placeholderData: (prev) => prev,
   });
 }
 

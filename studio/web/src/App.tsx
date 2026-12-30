@@ -16,6 +16,7 @@ import { AdminUsersPage } from "./pages/admin/AdminUsersPage";
 import { AndroidPreviewPage } from "./pages/app/AndroidPreviewPage";
 import { AppJobsPage } from "./pages/app/AppJobsPage";
 import { AppLayout, RequireEditor } from "./pages/app/AppLayout";
+import { AppSummaryPage } from "./pages/app/AppSummaryPage";
 import { AppTemplatesPage } from "./pages/app/AppTemplatesPage";
 import { AppTestPage } from "./pages/app/AppTestPage";
 import { AppUsersPage } from "./pages/app/AppUsersPage";
@@ -81,6 +82,14 @@ export function App() {
                   <RequireEditor>
                     <AndroidPreviewPage />
                   </RequireEditor>
+                }
+              />
+              <Route
+                path="summary"
+                element={
+                  <RequireAdmin>
+                    <AppSummaryPage />
+                  </RequireAdmin>
                 }
               />
               <Route

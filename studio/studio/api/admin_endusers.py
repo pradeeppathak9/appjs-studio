@@ -1,7 +1,7 @@
 """Admin dashboard for an app's end users: plans, users, credits and (manual) subscriptions.
 Sign-in settings are part of the app itself (PUT /v1/admin/apps/{app_id})."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Query, Response
 
 from studio.api.client_auth import entry_out, subscription_out, user_fields
 from studio.api.schemas import (
+    AppSummaryOut,
     AppUserAdminOut,
     AppUserDetail,
     AppUserPage,
@@ -29,6 +30,8 @@ from studio.api.schemas import (
 from studio.auth.service import Principal
 from studio.deps import AppState, admin, get_state
 from studio.endusers.billing import PlanCreate, PlanFields
+from studio.endusers.summary import app_summary
+from studio.errors import ValidationFailed
 
 router = APIRouter(prefix="/v1/admin/apps/{app_id}", tags=["admin: app users"], dependencies=[Depends(admin)])
 
@@ -62,6 +65,23 @@ async def user_detail(state: AppState, u) -> AppUserDetail:
         subscriptions=[subscription_admin_out(s, p) for s, p in subs],
         ledger=[entry_out(e) for e in await state.billing.history(u.id, 100)],
     )
+
+
+# ---- summary -------------------------------------------------------------------------------------------
+
+
+@router.get("/summary", response_model=AppSummaryOut)
+async def get_summary(
+    app_id: UUID,
+    start_date: date | None = Query(None, description="inclusive start date (YYYY-MM-DD, IST)"),
+    end_date: date | None = Query(None, description="inclusive end date (YYYY-MM-DD, IST)"),
+    state: AppState = Depends(get_state),
+):
+    """Per-app end-user summary over an IST date window, plus live subscription counts."""
+    if start_date and end_date and start_date > end_date:
+        raise ValidationFailed("start_date must not be after end_date", "start_date")
+    await state.apps.get(app_id)
+    return await app_summary(state.db, app_id, start_date, end_date)
 
 
 # ---- plans --------------------------------------------------------------------------------------------

@@ -1,3 +1,7 @@
+export function fmtNum(n: number | null | undefined): string {
+  return (n ?? 0).toLocaleString("en-IN");
+}
+
 export function formatBytes(n: number | null | undefined): string {
   if (n == null) return "";
   if (n < 1024) return `${n} B`;

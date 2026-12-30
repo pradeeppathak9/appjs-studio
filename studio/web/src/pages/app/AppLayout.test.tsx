@@ -23,7 +23,7 @@ it("shows the template count on the Templates page", () => {
   expect(screen.getByText("pixel-fun · 44 of 45 templates active")).toBeInTheDocument();
 });
 
-it.each(["jobs", "test", "users", "templates/t1"])("leaves the template count out on %s", (page) => {
+it.each(["summary", "jobs", "test", "users", "templates/t1"])("leaves the template count out on %s", (page) => {
   open(`/apps/a1/${page}`);
   expect(screen.getByText("pixel-fun")).toBeInTheDocument();
   expect(screen.queryByText(/templates active/)).not.toBeInTheDocument();

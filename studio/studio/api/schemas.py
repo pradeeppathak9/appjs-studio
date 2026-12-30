@@ -691,6 +691,51 @@ class AppUserPage(BaseModel):
     offset: int
 
 
+class AppSummaryOut(BaseModel):
+    """Per-app end-user summary over an IST date window, plus live subscription totals."""
+
+    currency: str
+    # Users & signups
+    users_all_time: int
+    signups_total: int
+    signups_by_method: dict[str, int]
+    users_active_in_window: int
+    users_deleted_in_window: int
+    signups_converted_to_trial: int
+    signups_converted_to_paid: int
+    # Trials & subscriptions created in window
+    trials_started: int
+    trials_active: int
+    trials_cancelling: int
+    trials_cancelled: int
+    trials_expired: int
+    trials_converted: int
+    subscriptions_total: int
+    subscriptions_by_state: dict[str, int]
+    # Current live snapshot across all time
+    live_trials_active: int
+    live_trials_cancelling: int
+    live_paid_active: int
+    live_cancelled_total: int
+    # Checkouts (payment_orders) in window
+    checkouts_total: int
+    checkouts_by_status: dict[str, int]
+    checkouts_value_by_status_minor: dict[str, int]
+    checkout_revenue_minor: int
+    # Coin top-ups (credit_topups) in window
+    topups_total: int
+    topups_paid_count: int
+    topups_revenue_minor: int
+    topups_credits_sold: int
+    topups_by_status: dict[str, int]
+    topups_value_by_status_minor: dict[str, int]
+    # End-user app generations in window
+    jobs_total: int
+    jobs_by_status: dict[str, int]
+    jobs_unique_users: int
+    credits_spent: int
+
+
 class CreditEntryPage(BaseModel):
     items: list[CreditEntryOut]
     total: int

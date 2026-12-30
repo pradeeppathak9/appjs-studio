@@ -9,20 +9,23 @@ describe("roles", () => {
     expect(labels("admin")).toEqual(labels("editor"));
   });
 
-  it("adds Settings only for the global admin", () => {
+  it("adds Summary, Users (at the top) and Settings only for the global admin", () => {
     const labels = (r: Parameters<typeof appTabsFor>[0], admin: boolean) => appTabsFor(r, admin).map((t) => t.label);
     expect(labels("admin", true)).toEqual([
+      "Summary",
+      "Users",
       "Templates",
       "Test",
       "Free prompt",
       "Jobs",
       "Android preview",
       "Integration guide",
-      "Users",
       "Settings",
     ]);
+    expect(labels("editor", false)).not.toContain("Summary");
     expect(labels("editor", false)).not.toContain("Settings");
     expect(labels("editor", false)).not.toContain("Users");
+    expect(labels("admin", false)).not.toContain("Summary");
     expect(labels("admin", false)).not.toContain("Settings");
   });
 

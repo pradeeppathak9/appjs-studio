@@ -838,6 +838,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/apps/{app_id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Summary
+         * @description Per-app end-user summary over an IST date window, plus live subscription counts.
+         */
+        get: operations["get_summary_v1_admin_apps__app_id__summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/apps/{app_id}/plans": {
         parameters: {
             query?: never;
@@ -1642,10 +1662,7 @@ export interface paths {
         put?: never;
         /**
          * Buy Credits
-         * @description Start a one-time purchase of credits (coins), offered in `GET /v1/app` as `payments.topup`. Open
-         *     Razorpay Checkout with `razorpay`; when it closes, poll `GET /topups/{id}`. 409
-         *     `payments_unavailable` if the app sells none, 422 for another amount, or an email or mobile number
-         *     the account doesn't have.
+         * @description Start a one-time purchase of credits (coins), offered in `GET /v1/app` as `payments.topup`.
          */
         post: operations["buy_credits_v1_app_topups_post"];
         delete?: never;
@@ -2545,6 +2562,94 @@ export interface components {
             /** Credits */
             credits?: number | null;
         };
+        /**
+         * AppSummaryOut
+         * @description Per-app end-user summary over an IST date window, plus live subscription totals.
+         */
+        AppSummaryOut: {
+            /** Currency */
+            currency: string;
+            /** Users All Time */
+            users_all_time: number;
+            /** Signups Total */
+            signups_total: number;
+            /** Signups By Method */
+            signups_by_method: {
+                [key: string]: number;
+            };
+            /** Users Active In Window */
+            users_active_in_window: number;
+            /** Users Deleted In Window */
+            users_deleted_in_window: number;
+            /** Signups Converted To Trial */
+            signups_converted_to_trial: number;
+            /** Signups Converted To Paid */
+            signups_converted_to_paid: number;
+            /** Trials Started */
+            trials_started: number;
+            /** Trials Active */
+            trials_active: number;
+            /** Trials Cancelling */
+            trials_cancelling: number;
+            /** Trials Cancelled */
+            trials_cancelled: number;
+            /** Trials Expired */
+            trials_expired: number;
+            /** Trials Converted */
+            trials_converted: number;
+            /** Subscriptions Total */
+            subscriptions_total: number;
+            /** Subscriptions By State */
+            subscriptions_by_state: {
+                [key: string]: number;
+            };
+            /** Live Trials Active */
+            live_trials_active: number;
+            /** Live Trials Cancelling */
+            live_trials_cancelling: number;
+            /** Live Paid Active */
+            live_paid_active: number;
+            /** Live Cancelled Total */
+            live_cancelled_total: number;
+            /** Checkouts Total */
+            checkouts_total: number;
+            /** Checkouts By Status */
+            checkouts_by_status: {
+                [key: string]: number;
+            };
+            /** Checkouts Value By Status Minor */
+            checkouts_value_by_status_minor: {
+                [key: string]: number;
+            };
+            /** Checkout Revenue Minor */
+            checkout_revenue_minor: number;
+            /** Topups Total */
+            topups_total: number;
+            /** Topups Paid Count */
+            topups_paid_count: number;
+            /** Topups Revenue Minor */
+            topups_revenue_minor: number;
+            /** Topups Credits Sold */
+            topups_credits_sold: number;
+            /** Topups By Status */
+            topups_by_status: {
+                [key: string]: number;
+            };
+            /** Topups Value By Status Minor */
+            topups_value_by_status_minor: {
+                [key: string]: number;
+            };
+            /** Jobs Total */
+            jobs_total: number;
+            /** Jobs By Status */
+            jobs_by_status: {
+                [key: string]: number;
+            };
+            /** Jobs Unique Users */
+            jobs_unique_users: number;
+            /** Credits Spent */
+            credits_spent: number;
+        };
         /** AppUserAdminOut */
         AppUserAdminOut: {
             /**
@@ -2586,8 +2691,11 @@ export interface components {
             status: "active" | "blocked";
             /** Last Seen At */
             last_seen_at: string | null;
-            /** Generations Count */
-            generations_count?: number;
+            /**
+             * Generations Count
+             * @default 0
+             */
+            generations_count: number;
         };
         /** AppUserDetail */
         AppUserDetail: {
@@ -2630,8 +2738,11 @@ export interface components {
             status: "active" | "blocked";
             /** Last Seen At */
             last_seen_at: string | null;
-            /** Generations Count */
-            generations_count?: number;
+            /**
+             * Generations Count
+             * @default 0
+             */
+            generations_count: number;
             /** Subscriptions */
             subscriptions: components["schemas"]["SubscriptionAdminOut"][];
             /** Ledger */
@@ -2719,6 +2830,60 @@ export interface components {
             /** File */
             file: string;
         };
+        /**
+         * CashfreeCheckout
+         * @description Open Cashfree Subscription Checkout SDK with `environment`, `subscription_id`,
+         *     and `subscription_session_id`.
+         */
+        CashfreeCheckout: {
+            /**
+             * Environment
+             * @enum {string}
+             */
+            environment: "SANDBOX" | "PRODUCTION";
+            /** Subscription Id */
+            subscription_id: string;
+            /** Subscription Session Id */
+            subscription_session_id: string;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /** Name */
+            name: string;
+            /** Email */
+            email: string;
+            /**
+             * Phone
+             * @description 10 digits
+             */
+            phone: string;
+        };
+        /**
+         * CashfreePayment
+         * @description Open Cashfree Web/Drop Checkout SDK with these (`environment`, `order_id`, `payment_session_id`).
+         */
+        CashfreePayment: {
+            /**
+             * Environment
+             * @enum {string}
+             */
+            environment: "SANDBOX" | "PRODUCTION";
+            /** Order Id */
+            order_id: string;
+            /** Payment Session Id */
+            payment_session_id: string;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /** Name */
+            name: string;
+            /** Email */
+            email: string;
+            /** Phone */
+            phone: string;
+        };
         /** CheckoutIn */
         CheckoutIn: {
             /**
@@ -2753,6 +2918,12 @@ export interface components {
              * @description Android, Play-installed: the user picked Razorpay on Play's billing choice screen; send the externalTransactionToken Play gave the app (Studio reports the payment to Google)
              */
             play_external_transaction_token?: string | null;
+            /**
+             * Skip Trial
+             * @description start the full paid plan immediately instead of the paid trial (when eligible)
+             * @default false
+             */
+            skip_trial: boolean;
         };
         /** ContentReportAdminOut */
         ContentReportAdminOut: {
@@ -3474,6 +3645,8 @@ export interface components {
             error?: string | null;
             /** @description with gateway razorpay, while pending */
             razorpay?: components["schemas"]["RazorpayCheckout"] | null;
+            /** @description with gateway cashfree, while pending */
+            cashfree?: components["schemas"]["CashfreeCheckout"] | null;
             /**
              * Created At
              * Format: date-time
@@ -4576,6 +4749,8 @@ export interface components {
             error?: string | null;
             /** @description only in the answer that starts it */
             razorpay?: components["schemas"]["RazorpayPayment"] | null;
+            /** @description only in the answer that starts it */
+            cashfree?: components["schemas"]["CashfreePayment"] | null;
             /**
              * Created At
              * Format: date-time
@@ -5401,6 +5576,8 @@ export interface operations {
                     /** @description JSON object */
                     variables?: string;
                     model?: string;
+                    /** @description optional output aspect ratio (e.g. 1:1, 4:5, 9:16) */
+                    aspect_ratio?: string;
                     webhook_url?: string;
                     /** @description editors only */
                     version?: number;
@@ -6584,6 +6761,42 @@ export interface operations {
             };
         };
     };
+    get_summary_v1_admin_apps__app_id__summary_get: {
+        parameters: {
+            query?: {
+                /** @description inclusive start date (YYYY-MM-DD, IST) */
+                start_date?: string | null;
+                /** @description inclusive end date (YYYY-MM-DD, IST) */
+                end_date?: string | null;
+            };
+            header?: never;
+            path: {
+                app_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppSummaryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_plans_v1_admin_apps__app_id__plans_get: {
         parameters: {
             query?: never;
@@ -7577,6 +7790,8 @@ export interface operations {
                     /** @description JSON object */
                     variables?: string;
                     model?: string;
+                    /** @description optional output aspect ratio (e.g. 1:1, 4:5, 9:16) */
+                    aspect_ratio?: string;
                     webhook_url?: string;
                     /** @description editors only */
                     version?: number;

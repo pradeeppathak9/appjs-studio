@@ -40,6 +40,7 @@ export type PlanAdmin = S["PlanAdminOut"];
 export type PlanCreate = S["PlanCreate"];
 export type AppUserAdmin = S["AppUserAdminOut"];
 export type AppUserDetail = S["AppUserDetail"];
+export type AppSummary = S["AppSummaryOut"];
 export type Subscription = S["SubscriptionOut"];
 export type SubscriptionAdmin = S["SubscriptionAdminOut"];
 export type CreditEntry = S["CreditEntryOut"];

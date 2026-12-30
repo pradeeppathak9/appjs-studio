@@ -20,6 +20,7 @@ import {
 import { useDisclosure } from "@mantine/hooks";
 import {
   IconApps,
+  IconChartBar,
   IconChevronRight,
   IconDeviceDesktop,
   IconBook2,
@@ -50,6 +51,7 @@ import { useSession } from "../auth/session";
 import { AppAvatar, Logo, RoleBadge, RunningJobs, SystemStatus, ThemeToggle, UserAvatar } from "./ui";
 
 const TAB_ICONS: Record<string, typeof IconLayoutGrid> = {
+  summary: IconChartBar,
   "": IconLayoutGrid,
   test: IconFlask,
   free: IconSparkles,
