@@ -43,8 +43,7 @@ Terms of service: https://appjs.tech/terms
 
 Drapix is made by APPJS Technologies Private Limited.
 
-## What's new in 0.1.1
+## What's new in 0.1.2
 
-• Rebranded to Drapix with a refreshed glass-mirror icon and cleaner onboarding copy
-• Smoother virtual outfit try-on and curated editorial fashion lookbooks
-• Improved billing reliability and international readiness
+• New subscription options, chosen from one clearer plans page
+• Smoother checkout and general improvements

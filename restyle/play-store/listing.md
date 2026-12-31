@@ -47,9 +47,8 @@ Terms of service: https://appjs.tech/terms
 
 Rangpix is made by APPJS Technologies Private Limited.
 
-## What's new in 0.1.12
+## What's new in 0.1.13
 
-• New Travel tab (AI Passport): place yourself anywhere in the world or explore iconic destinations like Paris, Dubai, Tokyo, Bali, Swiss Alps, Santorini, and Ladakh
-• Cleaner, faster photo upload and style picker
-• Synced My Creations gallery and improved before/after previews
-• Smoother checkout experience and performance improvements
+• New subscription options, chosen from one clearer plans page
+• Trending styles mixed into the main page
+• Smoother checkout and general improvements
