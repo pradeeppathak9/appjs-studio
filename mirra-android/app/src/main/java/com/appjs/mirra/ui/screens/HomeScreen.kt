@@ -296,7 +296,13 @@ private fun TryOnTab(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("Curated Lookbook", style = MaterialTheme.typography.titleLarge, color = MColors.Ink)
+                    // The title gives way, not the switcher: it is measured last and may wrap.
+                    Text(
+                        "Curated Lookbook",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MColors.Ink,
+                        modifier = Modifier.weight(1f).padding(end = 12.dp),
+                    )
                     StylePreferenceToggle(pref, onChange = vm::selectStylePreference)
                 }
                 if (categories.size > 1) {
@@ -681,6 +687,8 @@ private fun StylePreferenceToggle(current: StylePreference, onChange: (StylePref
                         fontSize = 12.sp,
                         fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
                         color = if (on) MColors.Ink else MColors.Muted,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
@@ -1037,7 +1045,13 @@ fun ProfileScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("Lookbook preference", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MColors.Ink)
+                Text(
+                    "Lookbook preference",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MColors.Ink,
+                    modifier = Modifier.weight(1f).padding(end = 12.dp),
+                )
                 StylePreferenceToggle(vm.stylePreference, onChange = vm::selectStylePreference)
             }
 
