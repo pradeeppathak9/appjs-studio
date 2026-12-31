@@ -168,6 +168,9 @@ otherwise the payment event, which names the order, activates the right one.
 - `payment.failed` → transaction `FAILED`; the worker retries the next day.
 - `token.confirmed` → activates a subscription awaiting authorisation;
   `token.rejected` → `FAILED`; `token.cancelled` → `CANCELLED`.
+- `token.paused` → keeps `paused_at` (the state stays `ACTIVE`); `token.confirmed` on that token
+  clears it. The hourly collection and the console's Refresh record it too, so this event is
+  optional. While the autopay is paused nothing is charged; the console lists it as `PAUSED`.
 
 ### 7. Revoke — `POST /revoke/{subscription_id}`
 

@@ -5410,6 +5410,18 @@
       "type": "string",
       "format": "date-time",
       "title": "Created At"
+     },
+     "paused_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Paused At"
      }
     },
     "type": "object",

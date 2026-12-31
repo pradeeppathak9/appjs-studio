@@ -1566,6 +1566,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Paused At */
+            paused_at?: string | null;
         };
         /** RazorpayTransactionResponse */
         RazorpayTransactionResponse: {

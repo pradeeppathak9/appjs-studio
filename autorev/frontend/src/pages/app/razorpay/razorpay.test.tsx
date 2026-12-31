@@ -107,6 +107,30 @@ test("Razorpay subscriptions pagination and details drawer", async () => {
   await waitFor(() => expect(calls(fetch, "/razorpay-subscriptions").at(-1)?.searchParams.get("search")).toBe("jane@"));
 });
 
+test("paused autopays are called out and listed whatever the date filter", async () => {
+  const PAUSED = { ...SUB, paused_at: "2026-12-30T21:50:00+05:30" };
+  const fetch = stubApi({
+    "/api/auth/me": ME,
+    "/api/apps": [APP],
+    "/api/apps/app1": APP,
+    "/api/apps/app1/razorpay-subscriptions/state-counts": (u: URL) => (u.searchParams.get("start_date") ? {} : { ACTIVE: 3, PAUSED: 1 }),
+    "/api/apps/app1/razorpay-subscriptions": (u: URL) =>
+      u.pathname.endsWith("/transactions") ? [] : u.searchParams.get("state") === "PAUSED" ? [PAUSED] : [],
+  });
+  renderAt("/apps/app1/rz-subscriptions", <App />);
+  expect(await screen.findByText(/1 subscription has a paused autopay/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Show paused" }));
+  expect(await screen.findByRole("row", { name: /jane@example.com.*Paused/ })).toBeInTheDocument();
+  const last = calls(fetch, "/razorpay-subscriptions").at(-1);
+  expect([last?.searchParams.get("state"), last?.searchParams.get("start_date")]).toEqual(["PAUSED", null]);
+  expect(screen.queryByText(/1 subscription has a paused autopay/)).not.toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("button", { name: "Open jane@example.com" }));
+  const drawer = await screen.findByRole("dialog");
+  expect(within(drawer).getByText("Autopay is paused")).toBeInTheDocument();
+  expect(within(drawer).getByText(/First seen 30/)).toBeInTheDocument();
+});
+
 test("Razorpay subscription drawer Refresh button syncs live status", async () => {
   const fetch = stubApi({
     "/api/auth/me": ME,

@@ -4,7 +4,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
-from sqlalchemy import String, case, cast, func, literal, or_, select, union_all
+from sqlalchemy import String, and_, case, cast, func, literal, or_, select, union_all
 from sqlalchemy.orm import Session
 
 import logging
@@ -264,6 +264,14 @@ def get_summary(
     return response
 
 
+# The state the console shows and filters by: a subscription whose autopay is paused stays ACTIVE in
+# the database (collection resumes by itself), but is listed as PAUSED.
+_RAZORPAY_SHOWN_STATE = case(
+    (and_(RazorpaySubscription.state == "ACTIVE", RazorpaySubscription.paused_at.isnot(None)), "PAUSED"),
+    else_=RazorpaySubscription.state,
+).label("shown_state")
+
+
 def _razorpay_summary_counters(
     app_id: str,
     db: Session,
@@ -283,11 +291,11 @@ def _razorpay_summary_counters(
 
     sub_rows = (
         scoped(
-            db.query(RazorpaySubscription.state, func.count(RazorpaySubscription.id))
+            db.query(_RAZORPAY_SHOWN_STATE, func.count(RazorpaySubscription.id))
             .filter(RazorpaySubscription.app_id == app_id),
             RazorpaySubscription.created_at,
         )
-        .group_by(RazorpaySubscription.state)
+        .group_by(_RAZORPAY_SHOWN_STATE)
         .all()
     )
     setup_revenue, setup_count = scoped(
@@ -810,7 +818,7 @@ def list_razorpay_subscriptions(
     _get_app(app_id, current_user, db)
     q = db.query(RazorpaySubscription).filter(RazorpaySubscription.app_id == app_id)
     if state:
-        q = q.filter(RazorpaySubscription.state == state)
+        q = q.filter(_RAZORPAY_SHOWN_STATE == state)
     elif not search and not phone_number:
         # checkouts nobody paid would bury the real subscriptions; state=EXPIRED lists them
         q = q.filter(RazorpaySubscription.state != "EXPIRED")
@@ -834,13 +842,13 @@ def razorpay_subscription_state_counts(
 ) -> dict[str, int]:
     """Per-state row counts for the Razorpay Subscriptions filter pills (all states, incl. EXPIRED)."""
     _get_app(app_id, current_user, db)
-    q = db.query(RazorpaySubscription.state, func.count(RazorpaySubscription.id)).filter(
+    q = db.query(_RAZORPAY_SHOWN_STATE, func.count(RazorpaySubscription.id)).filter(
         RazorpaySubscription.app_id == app_id
     )
     q = _apply_razorpay_sub_filters(
         q, phone_number=phone_number, search=search, start_date=start_date, end_date=end_date
     )
-    return {state: int(count) for state, count in q.group_by(RazorpaySubscription.state).all()}
+    return {state: int(count) for state, count in q.group_by(_RAZORPAY_SHOWN_STATE).all()}
 
 
 @router.get("/razorpay-subscriptions/{subscription_id}", response_model=RazorpaySubscriptionResponse)

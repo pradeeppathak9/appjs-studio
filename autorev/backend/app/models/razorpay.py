@@ -55,6 +55,10 @@ class RazorpaySubscription(Base):
     first_payment_id = Column(String, nullable=True)
     first_paid_at = Column(DateTime(timezone=True), nullable=True)
 
+    # When AutoRev saw the customer's autopay paused; null while it isn't. `state` stays ACTIVE:
+    # collection keeps checking, and charges once the customer resumes it.
+    paused_at = Column(DateTime(timezone=True), nullable=True)
+
     trail_days = Column(Integer, default=0)
     expire_at = Column(BigInteger, nullable=True)            # epoch ms
 
