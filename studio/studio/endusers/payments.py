@@ -165,6 +165,9 @@ class AutorevClient:
         return await self.payment_status("razorpay", payment_id)
 
 
+# autorev's collection cycles for a plan's billing period
+FREQUENCY = {"week": "WEEKLY", "month": "MONTHLY", "year": "YEARLY"}
+
 # How long before a trial's end to extend it while its first full payment is on the way (`_hold_trial`):
 # several sweeps, and short enough that `current_period_end` is the trial's end until then.
 TRIAL_HOLD_AHEAD = timedelta(hours=1)
@@ -249,6 +252,12 @@ class Checkout:
     cashfree: dict | None = None
 
 
+def replaces(old: Subscription, old_plan: Plan, new_plan: Plan) -> bool:
+    """A user on a paid plan can move up to an unlimited one without cancelling first. Only from a plan
+    whose mandate we can end (Play manages its own)."""
+    return new_plan.unlimited and not old_plan.unlimited and old.provider in (*AUTOREV_GATEWAYS, "manual")
+
+
 # ---- the service --------------------------------------------------------------------------------
 
 
@@ -284,8 +293,12 @@ class PaymentService:
         phone: str | None = None,
         play_external_transaction_token: str | None = None,
         skip_trial: bool = False,
+        replace_plan: bool = False,
     ) -> Checkout:
-        """`play_external_transaction_token`: the user picked Razorpay on Play's billing choice screen
+        """`replace_plan`: the user is on a paid plan and moves up to this unlimited one, at its full price.
+        The old plan runs until the new one is paid, then ends and its mandate is revoked.
+
+        `play_external_transaction_token`: the user picked Razorpay on Play's billing choice screen
         in the Play-installed app; the payment is reported to Google with it once it goes through."""
         if app.payment_provider not in AUTOREV_GATEWAYS:
             raise PaymentsUnavailable("payments aren't available in this app yet")
@@ -309,8 +322,18 @@ class PaymentService:
             if skip_trial:
                 # upgrading early from a paid trial is allowed; the old mandate is revoked once this activates
                 active_cond.append(Subscription.trial_ends_at.is_(None))
-            if await s.scalar(select(Subscription.id).where(*active_cond)):
-                raise ConflictError("you already have a subscription")
+            running = (
+                await s.execute(
+                    select(Subscription, Plan)
+                    .join(Plan, Plan.id == Subscription.plan_id)
+                    .where(*active_cond)
+                    .limit(1)
+                )
+            ).first()
+            if running is not None:
+                if not (replace_plan and replaces(*running, plan)):
+                    raise ConflictError("you already have a subscription")
+                skip_trial = True
             # a paid trial, once per sign-in identity (even after account deletion)
             account_hashes = user_trial_hashes(
                 app.id, google_sub=user.google_sub, email=user.email, phone=user.phone
@@ -347,7 +370,7 @@ class PaymentService:
                     "amount": plan.price_minor,
                     "max_amount": plan.price_minor,
                     "amount_type": "FIXED",
-                    "frequency": "YEARLY" if plan.billing_period == "year" else "MONTHLY",
+                    "frequency": FREQUENCY[plan.billing_period],
                     # a paid trial: the authorisation payment is the trial price, and the first
                     # collection of `amount` is due `trial_days` later
                     **({"first_amount": amount, "trial_days": trial_days} if trial_days else {}),
@@ -593,7 +616,7 @@ class PaymentService:
             await self._fail_order(autorev_sub_id, "the payment wasn't authorised")
 
     async def _activate(self, app: App, autorev_sub_id: str, data: dict) -> None:
-        old_trial: Subscription | None = None
+        replaced: Subscription | None = None
         unused: PaymentOrder | None = None
         async with self.db.begin() as s:
             order = await s.scalar(
@@ -626,7 +649,9 @@ class PaymentService:
                     Subscription.app_user_id == user.id, Subscription.status == "active"
                 )
             )
-            upgrade = other is not None and other.trial_ends_at is not None and not order.trial_days
+            upgrade = other is not None and not order.trial_days
+            if upgrade and other.trial_ends_at is None:
+                upgrade = replaces(other, await s.get(Plan, other.plan_id), plan)
             if (
                 user.deleted_at is not None
                 or (other is not None and not other.cancel_at_period_end and not upgrade)
@@ -642,7 +667,7 @@ class PaymentService:
                         and other.provider_ref
                         and not other.cancel_at_period_end
                     ):
-                        old_trial = other  # `cancel_at_period_end` turns true once its mandate is revoked
+                        replaced = other  # `cancel_at_period_end` turns true once its mandate is revoked
                     other.status = "cancelled"
                     other.next_credit_grant_at = None
                     other.updated_at = func.now()
@@ -681,8 +706,8 @@ class PaymentService:
             await self._revoke_unused(app, unused)
             return
         log.info("autorev %s: subscription %s started", autorev_sub_id, sub.id)
-        if old_trial is not None:
-            await self._revoke_replaced_trial(app, old_trial)
+        if replaced is not None:
+            await self._revoke_replaced(app, replaced)
         await self._report_to_play()
 
     async def _revoke_quietly(self, app: App, ref: str, gateway: str = "razorpay") -> bool:
@@ -696,8 +721,8 @@ class PaymentService:
                 return False
         return True
 
-    async def _revoke_replaced_trial(self, app: App, sub: Subscription) -> bool:
-        """The paid trial an early upgrade replaced: end its mandate, or the plan is charged twice."""
+    async def _revoke_replaced(self, app: App, sub: Subscription) -> bool:
+        """The trial or plan an upgrade replaced: end its mandate, or the user is charged for both."""
         gw = sub.provider if sub.provider in AUTOREV_GATEWAYS else "razorpay"
         if not await self._revoke_quietly(app, sub.provider_ref, gw):
             return False
@@ -749,7 +774,8 @@ class PaymentService:
                 user = await s.get(AppUser, sub.app_user_id)
                 await convert_trial(s, sub, plan, user)
             elif sub.next_credit_grant_at is None:
-                sub.next_credit_grant_at = next_grant_after_extension(sub, now)
+                plan = await s.get(Plan, sub.plan_id)
+                sub.next_credit_grant_at = await next_grant_after_extension(s, sub, plan, now)
             sub.updated_at = func.now()
             if extended:
                 await GooglePlayBilling.queue_renewal(s, sub, end)
@@ -822,7 +848,7 @@ class PaymentService:
         * renewing subscriptions whose paid period ends within `payments_reconcile_lookahead_h`, or
           ended (`expired`) in the last `payments_reconcile_lookback_d` days: extended if autorev
           collected, stopped if autorev halted or the mandate was revoked.
-        * mandates that should be gone (a trial replaced by an early upgrade, a checkout paid for
+        * mandates that should be gone (a trial or plan replaced by an upgrade, a checkout paid for
           nothing) whose revoke failed: revoked again, until it works.
 
         Idempotent and safe to run on every worker: the handlers lock rows and check state, and an
@@ -883,12 +909,15 @@ class PaymentService:
                             Subscription.provider.in_(AUTOREV_GATEWAYS),
                             Subscription.provider_ref.is_not(None),
                             Subscription.status == "cancelled",
-                            Subscription.trial_ends_at.is_not(None),
                             Subscription.cancel_at_period_end.is_(False),
                             exists().where(
                                 newer.app_user_id == Subscription.app_user_id,
                                 newer.provider.in_(AUTOREV_GATEWAYS),
                                 newer.created_at > Subscription.created_at,
+                                or_(
+                                    Subscription.trial_ends_at.is_not(None),
+                                    exists().where(Plan.id == newer.plan_id, Plan.unlimited.is_(True)),
+                                ),
                             ),
                         )
                         .order_by(Subscription.updated_at)
@@ -924,7 +953,7 @@ class PaymentService:
                     result.errors += 1
                     log.exception("reconcile: subscription %s failed", sub.id)
             for sub in replaced:
-                if await self._revoke_replaced_trial(apps[user_app[sub.app_user_id]], sub):
+                if await self._revoke_replaced(apps[user_app[sub.app_user_id]], sub):
                     result.mandates_revoked += 1
                 else:
                     result.errors += 1

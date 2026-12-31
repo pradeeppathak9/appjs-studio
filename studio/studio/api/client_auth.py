@@ -24,9 +24,11 @@ from studio.api.schemas import (
     PlanRef,
     SignInMethods,
     SignInOut,
+    SubscribePromptOut,
     SubscriptionOut,
     TopUpOfferOut,
     TrialStartIn,
+    UnlimitedOut,
 )
 from studio.apps.service import AppPrincipal
 from studio.deps import AppState, app_key, get_state, signed_in_app_user
@@ -74,7 +76,16 @@ def user_fields(user, active: tuple | None, trial_used: bool = False) -> dict:
 async def me_out(state: AppState, user) -> AppUserOut:
     active = (await state.billing.active_subscriptions([user.id])).get(user.id)
     trial_used = user.id in await state.billing.trial_users([user.id])
-    return AppUserOut(**user_fields(user, active, trial_used))
+    a = await state.billing.allowance(user.id) if active and active[1].unlimited else None
+    unlimited = a and UnlimitedOut(
+        videos=a.plan.unlimited_videos,
+        window_hours=a.plan.window_hours,
+        window_limit=a.plan.window_limit,
+        daily_limit=a.plan.daily_limit,
+        left=a.left,
+        resets_at=a.resets_at,
+    )
+    return AppUserOut(**user_fields(user, active, trial_used), unlimited=unlimited)
 
 
 def entry_out(e) -> CreditEntryOut:
@@ -93,6 +104,11 @@ def plan_out(p) -> PlanOut:
         currency=p.currency,
         billing_period=p.billing_period,
         credits_per_month=p.credits_per_month,
+        unlimited=p.unlimited,
+        unlimited_videos=p.unlimited_videos,
+        window_hours=p.window_hours,
+        window_limit=p.window_limit,
+        daily_limit=p.daily_limit,
         badge=p.badge,
         trial_enabled=p.trial_enabled,
         trial_days=p.trial_days,
@@ -135,6 +151,11 @@ async def app_config(request: Request, a: AppPrincipal = Depends(app_key)):
             else None,
         ),
         require_login=app.require_login,
+        subscribe_prompt=SubscribePromptOut(
+            after_login=app.subscribe_after_login,
+            on_open=app.subscribe_on_open,
+            reopen_minutes=app.subscribe_reopen_minutes,
+        ),
         payments=PaymentConfig(
             provider=provider,
             google_play=bool(
@@ -229,8 +250,12 @@ async def my_credits(
 
 @router.get("/plans", response_model=list[PlanOut])
 async def plans(a: AppPrincipal = Depends(app_key), state: AppState = Depends(get_state)):
-    """The app's plans, in display order (for the Subscribe screen)."""
-    return [plan_out(p) for p in await state.billing.plans(a.app.id, active_only=True)]
+    """The app's plans, in display order (for the Subscribe screen). Weekly and unlimited plans are left out
+    for app versions that don't send `unlimited_plans` in `X-App-Features`: they would show them wrongly."""
+    listed = await state.billing.plans(a.app.id, active_only=True)
+    if "unlimited_plans" not in a.features:
+        listed = [p for p in listed if not p.unlimited and p.billing_period != "week"]
+    return [plan_out(p) for p in listed]
 
 
 @router.post("/me/trial", response_model=AppUserOut, status_code=201, deprecated=True)

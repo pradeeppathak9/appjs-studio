@@ -67,6 +67,7 @@ async def checkout(
         phone=body.phone,
         play_external_transaction_token=body.play_external_transaction_token,
         skip_trial=body.skip_trial,
+        replace_plan=body.replace_plan,
     )
     return order_out(c.order, c.plan, c.razorpay, c.cashfree)
 

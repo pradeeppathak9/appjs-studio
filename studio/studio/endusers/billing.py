@@ -1,7 +1,10 @@
 """Plans, subscriptions and credits of an app's users.
 
 A plan grants `credits_per_month` every month while a subscription is active, whatever its billing
-period (a yearly plan grants monthly). A plan can also offer a paid trial (`trial_enabled`, at
+period (a yearly plan grants monthly); a weekly plan grants them every week. An `unlimited` plan also makes
+runs free, within its limits (studio/endusers/unlimited.py).
+
+A plan can also offer a paid trial (`trial_enabled`, at
 `trial_price_minor`, e.g. Rs 49 for 7 days): it is bought at checkout, where the payer also sets up the
 plan's mandate; it grants `trial_credits`, and when `trial_days` are up the plan's price is charged and
 the subscription converts (`convert_trial`) unless the user cancelled during the trial. Each user gets
@@ -18,7 +21,7 @@ import hashlib
 import logging
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -29,10 +32,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from studio.db.tables import AppUser, CreditEntry, Plan, Subscription, TrialClaim, User
 from studio.endusers.credits import apply_entry, lock_balance
+from studio.endusers.unlimited import Allowance, allowance
 from studio.errors import ConflictError, InsufficientCredits, NotFoundError, ValidationFailed
 
 log = logging.getLogger(__name__)
 SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
+WEEK = timedelta(days=7)
 PLAY_PRODUCT_RE = re.compile(r"^[a-z0-9][a-z0-9_.]{0,99}$")
 PLAY_BASE_PLAN_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 
@@ -42,8 +47,13 @@ class PlanFields(BaseModel):
     description: str = Field("", max_length=2000)
     price_minor: int = Field(ge=0, le=100_000_000, description="price in the currency's minor unit (paise)")
     currency: str = Field("INR", pattern="^[A-Z]{3}$")
-    billing_period: str = Field("month", pattern="^(month|year)$")
-    credits_per_month: int = Field(ge=0, le=1_000_000)
+    billing_period: str = Field("month", pattern="^(week|month|year)$")
+    credits_per_month: int = Field(ge=0, le=1_000_000, description="granted each week on a weekly plan")
+    unlimited: bool = Field(False, description="runs cost no credits, within the limits below")
+    unlimited_videos: bool = Field(False, description="videos are covered too; otherwise they cost credits")
+    window_hours: int | None = Field(None, ge=1, le=168)
+    window_limit: int | None = Field(None, ge=1, le=10_000, description="most runs in any window_hours hours")
+    daily_limit: int | None = Field(None, ge=1, le=10_000, description="most runs a day (India time)")
     badge: str | None = Field(None, max_length=60)
     status: str = Field("active", pattern="^(active|archived)$")
     trial_enabled: bool = False
@@ -81,6 +91,15 @@ class PlanFields(BaseModel):
             raise ValueError("a trial needs a price of at least Rs 1 (there is no free trial)")
         if self.trial_price_minor >= self.price_minor:
             raise ValueError("the trial price must be less than the plan's price")
+        return self
+
+    @model_validator(mode="after")
+    def _limits(self):
+        if not self.unlimited:
+            self.unlimited_videos = False
+            self.window_hours = self.window_limit = self.daily_limit = None
+        elif (self.window_hours is None) != (self.window_limit is None):
+            raise ValueError("set both the hours and how many creations they allow, or neither")
         return self
 
     @model_validator(mode="after")
@@ -132,8 +151,8 @@ async def start_subscription(
     holds the user's row lock and has checked there is no other active subscription). `period_end`
     defaults to one billing period from now."""
     now = now or datetime.now(UTC)
-    end = period_end or add_months(now, 12 if plan.billing_period == "year" else 1)
-    second = add_months(now, 1)
+    end = period_end or period_after(now, plan)
+    second = add_months(now, 1) if plan.billing_period != "week" else None
     sub = Subscription(
         id=uuid.uuid4(),
         app_user_id=user.id,
@@ -143,7 +162,7 @@ async def start_subscription(
         provider_ref=provider_ref,
         current_period_start=now,
         current_period_end=end,
-        next_credit_grant_at=second if second < end else None,
+        next_credit_grant_at=second if second and second < end else None,
         created_by=created_by,
     )
     s.add(sub)
@@ -157,7 +176,7 @@ async def start_subscription(
             reason="subscription_grant",
             key=f"grant:{sub.id}:m0",
             subscription_id=sub.id,
-            note=f"{plan.name}: month 1",
+            note=grant_note(plan, 1),
         )
     return sub
 
@@ -270,9 +289,7 @@ async def start_paid_trial(
     )
     s.add(sub)
     await s.flush()
-    claims = user_trial_hashes(
-        user.app_id, google_sub=user.google_sub, email=user.email, phone=user.phone
-    )
+    claims = user_trial_hashes(user.app_id, google_sub=user.google_sub, email=user.email, phone=user.phone)
     await record_trial_claims(s, user.app_id, claims)
     if plan.trial_credits:
         await apply_entry(
@@ -297,8 +314,8 @@ async def convert_trial(s: AsyncSession, sub: Subscription, plan: Plan, user: Ap
     start = sub.trial_ends_at
     sub.trial_ends_at = None
     sub.current_period_start = start
-    nxt = add_months(start, 1)
-    sub.next_credit_grant_at = nxt if nxt < sub.current_period_end else None
+    nxt = add_months(start, 1) if plan.billing_period != "week" else None
+    sub.next_credit_grant_at = nxt if nxt and nxt < sub.current_period_end else None
     if plan.credits_per_month and user.deleted_at is None:
         await apply_entry(
             s,
@@ -308,14 +325,37 @@ async def convert_trial(s: AsyncSession, sub: Subscription, plan: Plan, user: Ap
             reason="subscription_grant",
             key=f"grant:{sub.id}:m0",
             subscription_id=sub.id,
-            note=f"{plan.name}: month 1",
+            note=grant_note(plan, 1),
         )
 
 
-def next_grant_after_extension(sub: Subscription, now: datetime) -> datetime | None:
-    """When a paid period is extended: the monthly grant to schedule next. The latest month boundary
-    already passed (the sweep grants it if it hasn't; ledger keys make that idempotent), else the
-    first one."""
+def grant_note(plan: Plan, n: int) -> str:
+    return f"{plan.name}: {'week' if plan.billing_period == 'week' else 'month'} {n}"
+
+
+def period_after(start: datetime, plan: Plan) -> datetime:
+    if plan.billing_period == "week":
+        return start + WEEK
+    return add_months(start, 12 if plan.billing_period == "year" else 1)
+
+
+async def next_grant_after_extension(
+    s: AsyncSession, sub: Subscription, plan: Plan, now: datetime
+) -> datetime | None:
+    """When a paid period is extended: the grant to schedule next. The latest month boundary already
+    passed (the sweep grants it if it hasn't; ledger keys make that idempotent), else the first one.
+
+    A weekly plan's credits are never scheduled ahead of the payment: `current_period_end` includes the
+    days a gateway keeps trying to collect, which would hand out most of an unpaid week. Each payment
+    schedules one week, the one after the last granted."""
+    if plan.billing_period == "week":
+        granted = await s.scalar(
+            select(func.count()).where(
+                CreditEntry.subscription_id == sub.id, CreditEntry.idempotency_key.like(f"grant:{sub.id}:m%")
+            )
+        )
+        due = sub.current_period_start + WEEK * max(granted or 0, 1)
+        return due if due < sub.current_period_end else None
     months = max(_months_between(sub.current_period_start, now), 1)
     due = add_months(sub.current_period_start, months)
     return due if due < sub.current_period_end else None
@@ -387,6 +427,11 @@ class BillingService:
         async with self.db.begin() as s:
             for i, pid in enumerate(plan_ids):
                 await s.execute(update(Plan).where(Plan.id == pid).values(position=i))
+
+    async def allowance(self, user_id: UUID) -> Allowance | None:
+        """What the user's unlimited plan still allows; None when they aren't on one."""
+        async with self.db() as s:
+            return await allowance(s, user_id)
 
     # ---- subscriptions ------------------------------------------------------------------------------
     async def active_subscriptions(self, user_ids: list[UUID]) -> dict[UUID, tuple[Subscription, Plan]]:
@@ -461,9 +506,9 @@ class BillingService:
                 return found
             users = (
                 await s.execute(
-                    select(AppUser.id, AppUser.app_id, AppUser.google_sub, AppUser.email, AppUser.phone).where(
-                        AppUser.id.in_(remaining)
-                    )
+                    select(
+                        AppUser.id, AppUser.app_id, AppUser.google_sub, AppUser.email, AppUser.phone
+                    ).where(AppUser.id.in_(remaining))
                 )
             ).all()
             by_pair: dict[tuple[UUID, str], list[UUID]] = {}
@@ -540,8 +585,13 @@ class BillingService:
                 ).all()
                 for sub, plan, user in rows:
                     due = sub.next_credit_grant_at
+                    weekly = plan.billing_period == "week"
                     if plan.credits_per_month and user.deleted_at is None:
-                        month = 1 + _months_between(sub.current_period_start, due)
+                        month = 1 + (
+                            (due - sub.current_period_start) // WEEK
+                            if weekly
+                            else _months_between(sub.current_period_start, due)
+                        )
                         if await apply_entry(
                             s,
                             app_id=user.app_id,
@@ -550,11 +600,15 @@ class BillingService:
                             reason="subscription_grant",
                             key=f"grant:{sub.id}:m{month - 1}",
                             subscription_id=sub.id,
-                            note=f"{plan.name}: month {month}",
+                            note=grant_note(plan, month),
                         ):
                             granted += 1
-                    nxt = add_months(due, 1)
-                    sub.next_credit_grant_at = nxt if nxt < sub.current_period_end else None
+                    # a weekly plan's next week is scheduled by its payment (next_grant_after_extension)
+                    # counted from the start, not from `due`: a plan begun on the 31st would drift to the
+                    # 28th after February and fit a 13th grant into its year
+                    months = _months_between(sub.current_period_start, due) + 1
+                    nxt = add_months(sub.current_period_start, months) if not weekly else None
+                    sub.next_credit_grant_at = nxt if nxt and nxt < sub.current_period_end else None
                     sub.updated_at = func.now()
             if not rows:  # a subscription several months behind is due again after each pass
                 break

@@ -397,6 +397,13 @@ class AppOut(BaseModel):
     )
     signup_credits: int
     require_login: bool
+    subscribe_after_login: bool = Field(
+        False, description="the app opens its Subscribe screen right after sign-in, to people without a plan"
+    )
+    subscribe_on_open: bool = Field(False, description="and each time the app is opened or returned to")
+    subscribe_reopen_minutes: int = Field(
+        0, description="with subscribe_on_open: only when the app was away at least this long"
+    )
     payment_provider: Literal["none", "razorpay", "phonepe", "cashfree"]
     autorev_app_id: str | None = Field(None, description="the autorev app this app's payments go through")
     autorev_api_key_set: bool = Field(False, description="the autorev API key is saved (write-only)")
@@ -530,6 +537,16 @@ class PaymentConfig(BaseModel):
     )
 
 
+class SubscribePromptOut(BaseModel):
+    """When the app opens its Subscribe screen by itself, to signed-in people without a plan."""
+
+    after_login: bool = Field(description="right after sign-in")
+    on_open: bool = Field(description="each time the app is opened, or returned to")
+    reopen_minutes: int = Field(
+        description="on_open: a return counts after this many minutes away; 0 = always"
+    )
+
+
 class AppClientConfig(BaseModel):
     """What the app needs before sign-in: which sign-in buttons to show, whether sign-in is
     required to list templates, and the payment gateway."""
@@ -537,6 +554,7 @@ class AppClientConfig(BaseModel):
     app: AppInfo
     sign_in: SignInMethods
     require_login: bool
+    subscribe_prompt: SubscribePromptOut
     payments: PaymentConfig
 
 
@@ -594,6 +612,17 @@ class SubscriptionOut(BaseModel):
     created_at: datetime
 
 
+class UnlimitedOut(BaseModel):
+    """The user's unlimited plan, and what its limits still allow."""
+
+    videos: bool = Field(description="videos are covered too; otherwise they cost credits")
+    window_hours: int | None
+    window_limit: int | None
+    daily_limit: int | None
+    left: int | None = Field(description="runs left right now; null = the plan has no limit")
+    resets_at: datetime | None = Field(description="when `left` is 0: when the next run is possible")
+
+
 class AppUserOut(BaseModel):
     id: UUID
     name: str | None
@@ -603,6 +632,9 @@ class AppUserOut(BaseModel):
     sign_in: Literal["google", "phone"]
     credits: int
     subscription: SubscriptionOut | None = None
+    unlimited: UnlimitedOut | None = Field(
+        None, description="set while the user's plan is unlimited (not in its trial); app calls only"
+    )
     trial_used: bool = Field(
         False, description="the user has had their one trial in this app: a checkout is at the full price"
     )
@@ -636,8 +668,13 @@ class PlanOut(BaseModel):
     description: str
     price_minor: int = Field(description="in the currency's minor unit, e.g. 19900 = Rs 199.00")
     currency: str
-    billing_period: Literal["month", "year"]
-    credits_per_month: int
+    billing_period: Literal["week", "month", "year"]
+    credits_per_month: int = Field(description="granted each week on a weekly plan, else each month")
+    unlimited: bool = Field(False, description="runs cost no credits, within the limits below")
+    unlimited_videos: bool = Field(False, description="videos are covered too; otherwise they cost credits")
+    window_hours: int | None = Field(None, description="with window_limit: the rolling limit's length")
+    window_limit: int | None = Field(None, description="most runs in any window_hours hours; null = no limit")
+    daily_limit: int | None = Field(None, description="most runs a day (India time); null = no limit")
     badge: str | None
     trial_enabled: bool = Field(
         description="the plan offers a paid trial: a user's first checkout pays trial_price_minor, then "
@@ -817,6 +854,11 @@ class CheckoutIn(BaseModel):
     skip_trial: bool = Field(
         False,
         description="start the full paid plan immediately instead of the paid trial (when eligible)",
+    )
+    replace_plan: bool = Field(
+        False,
+        description="the user is on a paid plan and moves up to this unlimited one: the old plan ends, and "
+        "its autopay is revoked, once this is paid",
     )
 
 

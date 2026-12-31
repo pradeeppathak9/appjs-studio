@@ -43,6 +43,12 @@ class InsufficientCredits(ServiceError):
     status, code = 402, "insufficient_credits"
 
 
+class PlanLimitReached(ServiceError):
+    """The user's unlimited plan has a limit (per few hours, or per day) and they are at it for now."""
+
+    status, code = 429, "plan_limit_reached"
+
+
 class SignInRequired(ServiceError):
     """An app-key call without a user session tried something only a signed-in user may do (e.g. run a
     template that costs credits). Same code as a missing session, so clients show sign-in."""

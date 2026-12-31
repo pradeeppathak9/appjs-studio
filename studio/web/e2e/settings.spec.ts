@@ -87,3 +87,39 @@ test("a plan's Google Play ids can be filled in while Play billing is off", asyn
   const plans = await (await admin.get(`/v1/admin/apps/${appId}/plans`)).json();
   expect(plans[0]).toMatchObject({ google_play_product_id: "restyle_pro", google_play_base_plan_id: "monthly" });
 });
+
+test("an unlimited weekly plan and the subscribe-screen switches are saved", async ({ page }) => {
+  await page.goto(`/apps/${appId}/settings?tab=plans`);
+  await page.getByRole("button", { name: "New plan" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("textbox", { name: "Name" }).fill("Unlimited");
+  await dialog.getByRole("textbox", { name: "Slug" }).fill("unlimited");
+  await dialog.getByRole("textbox", { name: "Price", exact: true }).fill("999");
+  await dialog.locator("label", { hasText: /^Week$/ }).click();
+  await dialog.getByRole("textbox", { name: "Credits per week" }).fill("0");
+  await dialog.getByRole("switch", { name: "Unlimited" }).check();
+  await dialog.getByLabel("Creations a day").fill("30");
+  await dialog.getByRole("button", { name: "Create plan" }).click();
+  await expect(page.getByTestId("plans-table")).toContainText("Unlimited: 5 in 3 h, 30 a day, no videos");
+  const plans = await (await admin.get(`/v1/admin/apps/${appId}/plans`)).json();
+  expect(plans.find((p: { slug: string }) => p.slug === "unlimited")).toMatchObject({
+    billing_period: "week",
+    unlimited: true,
+    unlimited_videos: false,
+    window_hours: 3,
+    window_limit: 5,
+    daily_limit: 30,
+  });
+
+  const prompt = page.getByTestId("subscribe-prompt");
+  await prompt.getByRole("switch", { name: "Right after sign-in" }).check();
+  await prompt.getByRole("switch", { name: "Each time the app is opened" }).check();
+  await prompt.getByLabel("Coming back counts after (minutes)").fill("30");
+  await prompt.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("tab", { name: "Plans" }).getByLabel("Unsaved changes")).toHaveCount(0);
+  expect(await (await admin.get(`/v1/admin/apps/${appId}`)).json()).toMatchObject({
+    subscribe_after_login: true,
+    subscribe_on_open: true,
+    subscribe_reopen_minutes: 30,
+  });
+});

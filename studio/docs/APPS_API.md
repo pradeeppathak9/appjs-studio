@@ -33,6 +33,7 @@ Call on start, before sign-in, to decide which buttons to show:
     "phone_provider": "msg91", "firebase_project_id": null
   },
   "require_login": true,
+  "subscribe_prompt": {"after_login": true, "on_open": true, "reopen_minutes": 0},
   "payments": {"provider": "razorpay", "google_play": true,
                "topup": {"step": 500, "max": 5000, "credit_price_minor": 100, "currency": "INR"}}
 }
@@ -52,6 +53,12 @@ false the Android app sells nothing (Play forbids its own checkout) and shows pa
 web app ignores it.
 
 `payments.topup`: the one-time coin top-ups on sale, or `null` for none; see "Buying coins" below.
+
+`subscribe_prompt` (console: App settings → Plans → Subscribe screen) says when the app opens its Subscribe screen by
+itself, to signed-in people without a plan or trial: `after_login` right after sign-in; `on_open` each time the app
+is started, and each time it is returned to after `reopen_minutes` or more away (0 = every time). The person can
+always close it. Never open it over a photo being picked or a payment. Read the config again on every return, so a switch
+turned off in the console works without a restart.
 
 `sign_in.phone_provider` (set per app in the console; `null` when phone sign-in is off) picks the phone flow:
 
@@ -158,11 +165,24 @@ Rangpix shows credits to its users as **coins** (since 0.1.7). The API keeps the
   show sign-in. Free templates (`credit_cost` 0) run without one.
 - `GET /v1/app/plans` lists the plans to show on the Subscribe screen, in order:
   `{"id", "slug", "name", "description", "price_minor", "currency", "billing_period", "credits_per_month", "badge",
-  "trial_enabled", "trial_days", "trial_credits", "trial_price_minor", "google_play_product_id",
+  "unlimited", "unlimited_videos", "window_hours", "window_limit", "daily_limit", "trial_enabled", "trial_days", "trial_credits", "trial_price_minor", "google_play_product_id",
   "google_play_base_plan_id"}`.
   The last two name the Play subscription and base plan the Android app buys the plan as (both null: not
   on Play). On Android, show Play's price for the plan (`ProductDetails`), which can differ from `price_minor`.
-  `price_minor` is in paise (19900 = ₹199). Every plan grants `credits_per_month` each month, yearly ones too.
+  `price_minor` is in paise (19900 = ₹199). `billing_period` is `week`, `month` or `year`. Every
+  plan grants `credits_per_month` each month, yearly ones too; a weekly plan grants them each week, once that week is paid.
+- **Unlimited plans** (`unlimited`). Runs cost no credits, up to the plan's limits: `window_limit` runs in any
+  `window_hours` hours, and `daily_limit` a day (midnight to midnight in India). A null limit doesn't apply. Failed runs
+  don't count. Videos still cost credits unless `unlimited_videos` is true. While the user is on one, `GET /v1/app/me` has
+  `"unlimited": {"videos": false, "window_hours": 3, "window_limit": 5, "daily_limit": 10, "left": 4, "resets_at": null}`
+  (null otherwise, and during a paid trial, which spends its trial credits). `left` is what can be made right now;
+  when it is 0, `resets_at` says when the next run is possible. At a limit a run is 429 `plan_limit_reached`, with
+  `details: [{"resets_at": "…"}]` and a message that can be shown as it is. Show the limits wherever the plan is sold.
+- Send `unlimited_plans` in `X-App-Features` once the app handles both weekly and unlimited plans. Without it
+  `GET /v1/app/plans` leaves them out.
+- **Moving up.** A user on a paid plan that isn't unlimited can buy an unlimited one straight away: send
+  `"replace_plan": true` with the checkout (below). It is charged at the full price, no trial. The old plan runs until the
+  new one is paid, then ends and its autopay is revoked; credits left stay. Not for plans bought through Google Play.
 - **Paid trial.** An admin can give a plan a trial (`trial_enabled`, `trial_price_minor`, `trial_days`,
   `trial_credits`), e.g. ₹49 for 7 days with 50 credits, then ₹499 a month. There is no free trial: new
   users get the app's signup credits instead (`POST /v1/app/me/trial` answers 410 `gone`). The trial is
@@ -180,11 +200,9 @@ Rangpix shows credits to its users as **coins** (since 0.1.7). The API keeps the
   eligibility persists across account deletion and re-signup for the same Google account, email, or sign-in
   phone via one-way per-app SHA-256 hashes (`trial_claims`; no PII retained). A brand-new email/account can
   still start a trial.
-- **After sign-in (Rangpix):** if `me.subscription` is null, show the "Set up your subscription" prompt
-  with the plans. With a trial on offer (`trial_used` false and a plan with `trial_enabled`), lead with
-  "Start your trial: ₹49 for 7 days" and say what follows ("then ₹499/month, cancel anytime in the
-  trial"). "Maybe later" closes it; it shows again on the next launch or sign-in while there is no
-  subscription.
+- **After sign-in:** the Subscribe screen opens by itself only when `subscribe_prompt` in `GET /v1/app` says so (above).
+  With a trial on offer (`trial_used` false and a plan with `trial_enabled`), lead with the trial and say what
+  follows.
 - **Without payments** (`payments.provider` is `none`) an admin gives a plan to a user in the console
   (Admin → Apps → the app → Users). Show prices, and a "coming soon"/contact action instead of a purchase.
 
@@ -472,6 +490,7 @@ Every error is JSON: `{"error": {"code": "...", "message": "...", "field": "..."
 | 409 | `app_update_required` | this app version can't run the template; ask the user to update the app |
 | 413 | `payload_too_large` | photo over 10 MB |
 | 422 | `validation_error` | `details[]` has `{field, message}`: `photo` (not an image / missing), `variables.mood`, `model` |
+| 429 | `plan_limit_reached` | the user's unlimited plan is at one of its limits; `details[0].resets_at` says until when |
 | 429 | `rate_limited` | the app's daily limit or this device's hourly limit is reached; ask the user to try later |
 | 503 | `provider_unavailable` | the model behind the template isn't available on the server right now |
 

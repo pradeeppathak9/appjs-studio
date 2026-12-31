@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appBody, appCurl, EMPTY_APP, signInBody } from "./appForm";
+import { appBody, appCurl, EMPTY_APP, signInBody, subscribePromptBody } from "./appForm";
 
 describe("app form", () => {
   it("sends blank limits as null (no limit)", () => {
@@ -29,6 +29,14 @@ describe("app form", () => {
     expect(signInBody({ ...EMPTY_APP, phone_provider: "firebase", firebase_project_id: "  " })).toMatchObject({
       phone_provider: "firebase",
       firebase_project_id: null,
+    });
+  });
+
+  it("sends when the app opens its Subscribe screen, blank minutes as every time", () => {
+    expect(subscribePromptBody({ ...EMPTY_APP, subscribe_on_open: true, subscribe_reopen_minutes: "" })).toEqual({
+      subscribe_after_login: false,
+      subscribe_on_open: true,
+      subscribe_reopen_minutes: 0,
     });
   });
 });
