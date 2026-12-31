@@ -292,6 +292,7 @@ class RazorpaySubscriptionResponse(BaseModel):
     first_payment_amount: int | None   # what the authorisation payment collected
     first_payment_id: str | None
     first_paid_at: datetime | None
+    paused_at: datetime | None = None   # since when AutoRev has seen the autopay paused
     trail_days: int
     expire_at: int | None
     created_at: datetime

@@ -85,7 +85,7 @@ export function RazorpayGuide({ app, apiBase }: { app: App; apiBase: string }) {
             In the Razorpay Dashboard, add a webhook with the same secret, pointing at:
             <CodeBlock label="webhook url">{webhookUrl}</CodeBlock>
             Subscribe it to <C>payment.authorized</C>, <C>order.paid</C>, <C>payment.captured</C>, <C>payment.failed</C>,{" "}
-            <C>token.confirmed</C>, <C>token.rejected</C> and <C>token.cancelled</C>.
+            <C>token.confirmed</C>, <C>token.rejected</C>, <C>token.cancelled</C> and <C>token.paused</C>.
           </List.Item>
           <List.Item>
             <strong>Several apps on one Razorpay account?</strong> Razorpay sends a webhook every event of the account, so one
@@ -284,6 +284,7 @@ export function RazorpayGuide({ app, apiBase }: { app: App; apiBase: string }) {
             ["payment.failed", "That collection attempt FAILED; AutoRev retries the next day"],
             ["token.confirmed", "Activates a subscription still waiting for authorisation"],
             ["token.rejected", "The bank rejected the mandate: subscription FAILED"],
+            ["token.paused", "The customer paused the autopay: shown as paused in the console until token.confirmed says it resumed"],
             ["token.cancelled", "Cancelled by the customer, their bank, or Revoke: subscription CANCELLED"],
           ]}
         />

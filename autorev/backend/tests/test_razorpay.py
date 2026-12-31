@@ -263,8 +263,8 @@ def age(db, txn_id, hours):
     db.commit()
 
 
-def collect(db):
-    return billing.collect_due(db, handler(), APP_ID, now=NOW)
+def collect(db, now=None):
+    return billing.collect_due(db, handler(), APP_ID, now=now or NOW)
 
 
 def test_collects_a_day_ahead_and_only_once(db, client, rzp):
@@ -484,6 +484,87 @@ def test_collect_due_waits_when_token_is_paused_at_razorpay(db, client, rzp):
     assert sub.state == "ACTIVE"
     assert rzp.sent("POST", "/orders") == []
     assert rzp.sent("POST", "/payments/create/recurring") == []
+
+
+def test_paused_autopay_is_recorded_until_it_resumes(db, client, rzp):
+    from app.auth import get_current_user
+    from app.main import app as fastapi_app
+    from app.models import AppUser, User
+
+    user = User(email="a@example.com", hashed_password="x")
+    db.add(user)
+    db.flush()
+    db.add(AppUser(app_id=APP_ID, user_id=user.id))
+    sub_id = active_sub(db, client, rzp, due=TODAY)
+    token = {"id": "token_new", "recurring_details": {"status": "paused"}}
+    rzp.routes["GET /customers/cust_1/tokens/token_new"] = token
+    collect(db)
+    collect(db, NOW + timedelta(hours=1))
+    sub = db.get(RazorpaySubscription, sub_id)
+    db.refresh(sub)
+    assert sub.state == "ACTIVE"
+    assert sub.paused_at == NOW  # the first time it was seen, not the latest
+
+    fastapi_app.dependency_overrides[get_current_user] = lambda: user
+    try:
+        url = f"/api/apps/{APP_ID}/razorpay-subscriptions"
+
+        def listed(state):
+            return [s["id"] for s in client.get(url, params={"state": state}).json()]
+
+        assert (listed("PAUSED"), listed("ACTIVE")) == ([sub_id], [])
+        assert client.get(f"{url}/state-counts").json() == {"PAUSED": 1}
+        summary = client.get(f"/api/apps/{APP_ID}/razorpay-summary").json()
+        assert summary["subscriptions_by_state"] == {"PAUSED": 1}
+        assert client.get(f"{url}/{sub_id}").json()["paused_at"]
+
+        # resumed by the customer: a refresh clears it, and nothing is charged by looking
+        token["recurring_details"]["status"] = "confirmed"
+        rzp.calls.clear()
+        body = client.post(f"{url}/{sub_id}/refresh").json()
+        assert body["subscription"]["paused_at"] is None
+        assert rzp.sent("POST", "/orders") == []
+        assert (listed("PAUSED"), listed("ACTIVE")) == ([], [sub_id])
+    finally:
+        fastapi_app.dependency_overrides.pop(get_current_user, None)
+
+
+def test_pause_webhook_marks_and_confirmed_clears(db, client, rzp):
+    sub_id = active_sub(db, client, rzp, due=TODAY + timedelta(days=20))
+    sub = db.get(RazorpaySubscription, sub_id)
+
+    def token_event(name, token_id="token_new"):
+        entity = {"id": token_id, "customer_id": "cust_1"}
+        r = send_webhook(client, {"event": name, "payload": {"token": {"entity": entity}}})
+        assert r.status_code == 200
+        db.refresh(sub)
+
+    token_event("token.paused", "token_other")
+    assert sub.paused_at is None
+    token_event("token.paused")
+    assert (sub.state, sub.paused_at is not None) == ("ACTIVE", True)
+    token_event("token.confirmed")
+    assert (sub.state, sub.paused_at) == ("ACTIVE", None)
+    # a late or repeated pause can't bring a cancelled one back
+    token_event("token.cancelled")
+    token_event("token.paused")
+    assert (sub.state, sub.paused_at) == ("CANCELLED", None)
+
+
+def test_collect_due_charges_a_resumed_autopay(db, client, rzp):
+    sub_id = active_sub(db, client, rzp, due=TODAY)
+    sub = db.get(RazorpaySubscription, sub_id)
+    sub.paused_at = NOW - timedelta(days=1)
+    db.commit()
+    rzp.routes["GET /customers/cust_1/tokens/token_new"] = {
+        "id": "token_new",
+        "recurring_details": {"status": "confirmed"},
+    }
+    rzp.routes["POST /orders"] = {"id": "order_charge"}
+    rzp.routes["POST /payments/create/recurring"] = {"razorpay_payment_id": "pay_1"}
+    assert collect(db)["collect"] == 1
+    db.refresh(sub)
+    assert sub.paused_at is None
 
 
 def test_collect_due_waits_on_transient_token_lookup_error(db, client, rzp):

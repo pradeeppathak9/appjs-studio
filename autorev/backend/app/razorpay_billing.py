@@ -237,6 +237,7 @@ def activate(sub: RazorpaySubscription, token_id: str) -> None:
     """Mark an authorised subscription ACTIVE on `token_id` and schedule its first collection."""
     sub.razorpay_token_id = token_id
     sub.state = "ACTIVE"
+    sub.paused_at = None
     if not sub.next_payment_date:
         start = sub.created_at.astimezone(IST).date() if sub.created_at else today_ist()
         next_date = get_next_payment_date(start, sub.frequency, sub.trail_days or 0)
@@ -604,6 +605,14 @@ def _token_recurring_status(token: dict) -> Optional[str]:
     return status.lower() if isinstance(status, str) else None
 
 
+def record_paused(sub: RazorpaySubscription, paused: bool, now: Optional[datetime] = None) -> None:
+    """Keep since when the autopay has been paused, for the console. Changes nothing about collection."""
+    if not paused:
+        sub.paused_at = None
+    elif not sub.paused_at:
+        sub.paused_at = now or datetime.now(timezone.utc)
+
+
 def collect_due(db: Session, handler: RazorpayAPIHandler, app_id: str, now: Optional[datetime] = None,
                 limit: int = 500) -> dict:
     """Start collection for one app's subscriptions coming due. Returns counts per action.
@@ -667,6 +676,8 @@ def collect_due(db: Session, handler: RazorpayAPIHandler, app_id: str, now: Opti
                 f"is {token_status} at Razorpay; marking CANCELLED"
             )
             continue
+        record_paused(sub, token_status in PAUSED_TOKEN_STATUSES, now)
+        db.commit()
         if token_status in PAUSED_TOKEN_STATUSES:
             counts["wait"] += 1
             logger.info(
@@ -783,6 +794,7 @@ def refresh_subscription(
         try:
             token = handler.fetch_token(sub.razorpay_customer_id, sub.razorpay_token_id)
             token_status = _token_recurring_status(token)
+            record_paused(sub, token_status in PAUSED_TOKEN_STATUSES)
             if token_status in DEAD_TOKEN_STATUSES and sub.state != "CANCELLED":
                 sub.state = "CANCELLED"
         except RazorpayException as e:

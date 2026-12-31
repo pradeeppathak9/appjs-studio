@@ -69,7 +69,7 @@ sequenceDiagram
 ### 2. Confirmation, Expiry & Reconciliation (Background Jobs)
 | Service | Job / Mechanism | Schedule / Trigger | Responsibility |
 |---|---|---|---|
-| **Razorpay → `autorev`** | `POST /razorpay/webhook` | Real-time | Activates mandates (`payment.captured`, `order.paid`, `token.confirmed`), settles recurring charges, handles `token.rejected` (`FAILED`) and `token.cancelled` (`CANCELLED`). |
+| **Razorpay → `autorev`** | `POST /razorpay/webhook` | Real-time | Activates mandates (`payment.captured`, `order.paid`, `token.confirmed`), settles recurring charges, handles `token.rejected` (`FAILED`), `token.cancelled` (`CANCELLED`) and `token.paused` (listed as paused in the console). |
 | **Rangpix → Studio** | `GET /v1/app/subscriptions/orders/{id}` | Every 2–3s (~60s) | While `pending`, Studio live-queries `autorev` `GET /razorpay/status/{sub_id}` (which queries Razorpay `GET /orders/{id}`). |
 | **Studio worker** | `payments.reconcile()` | Every **10 min** (`600s`) | Reconciles pending orders > 2 min old (`payments_reconcile_grace_s = 120s`) and renewing subscriptions near/past period end. |
 | **`autorev` Beat** | `razorpay-expire-unpaid` | Every **15 min** (`*/15`) | Reconciles both unpaid subscription checkouts (`expire_unpaid`) and unpaid one-time top-ups (`expire_unpaid_payments`) ≥ 15 min old ([`razorpay_billing.py`](../autorev/backend/app/razorpay_billing.py)): marks `attempted` orders with all-`failed` payments (no in-flight payment) **`FAILED`** after **15 min** (`FAILED_CHECKOUT_AFTER`), expires remaining unattempted checkouts to **`EXPIRED`** after **1 hour** (`CHECKOUT_TTL`), and activates/marks **`PAID`** if Razorpay reports the order paid. Late payments on `EXPIRED` or `FAILED` still settle. |

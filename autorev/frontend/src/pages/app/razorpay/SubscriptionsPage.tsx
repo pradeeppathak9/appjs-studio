@@ -7,9 +7,9 @@ import type { RazorpaySubscription } from "../../../api/types";
 import { DateRangeFilter, Fields, Mono, PageTitle, Pager, SearchBox, StateBadge, StatePills, TableCard, Th, TwoLines } from "../../../components/data";
 import { EmptyState, ListSkeleton } from "../../../components/ui";
 import { useAppContext } from "../../../lib/appContext";
-import { isInvalid, presetRange, rangeParams } from "../../../lib/dateRange";
-import { fmtDate, fmtDateTime, humanize, rupeesShort } from "../../../lib/format";
-import { RAZORPAY_PAYMENT_KINDS, RAZORPAY_SUBSCRIPTION_STATES } from "../../../lib/states";
+import { ALL_TIME, isInvalid, presetRange, rangeParams } from "../../../lib/dateRange";
+import { fmtDate, fmtDateTime, humanize, num, rupeesShort } from "../../../lib/format";
+import { CASHFREE_SUBSCRIPTION_STATES, RAZORPAY_PAYMENT_KINDS, RAZORPAY_SUBSCRIPTION_STATES } from "../../../lib/states";
 
 const PAYMENT_METHODS: Record<string, string> = { upi: "UPI Autopay", card: "Card", emandate: "eMandate" };
 const PERIODS: Record<string, string> = {
@@ -26,6 +26,10 @@ const PERIODS: Record<string, string> = {
 
 /** ₹499 / month */
 const planPrice = (s: RazorpaySubscription) => `${rupeesShort(s.amount)} ${PERIODS[s.frequency] ?? s.frequency}`;
+
+/** A paused autopay isn't charged until the customer resumes it, though the subscription is still active. */
+const isPaused = (s: RazorpaySubscription) => s.state === "ACTIVE" && !!s.paused_at;
+const shownState = (s: RazorpaySubscription) => (isPaused(s) ? "PAUSED" : s.state);
 
 /** Only an active subscription is charged again; the others keep the date they were paid up to. */
 const nextPayment = (s: RazorpaySubscription) => fmtDate(s.state === "ACTIVE" ? s.next_payment_date : null);
@@ -67,7 +71,7 @@ export function RazorpaySubscriptionDrawer({
         <Stack gap="lg">
           <Group justify="space-between" align="center" wrap="wrap" gap="sm">
             <Group gap="sm">
-              <StateBadge state={sub.state} size="md" />
+              <StateBadge state={shownState(sub)} size="md" />
               <Text size="sm" c="dimmed">
                 Created {fmtDateTime(sub.created_at)}
                 {tokenStatus ? ` · Mandate: ${humanize(tokenStatus)}` : ""}
@@ -91,6 +95,12 @@ export function RazorpaySubscriptionDrawer({
             </Button>
           </Group>
           {refreshError && <Alert color="red">{errorMessage(refreshError)}</Alert>}
+          {isPaused(sub) && (
+            <Alert color="yellow" title="Autopay is paused">
+              First seen {fmtDateTime(sub.paused_at)}. Nothing is charged until the customer resumes it in their UPI app; a due payment
+              is then tried within an hour.
+            </Alert>
+          )}
           <Fields
             items={[
               ["Email", sub.email],
@@ -176,6 +186,8 @@ export function RazorpaySubscriptionsPage({ gateway = "razorpay" }: { gateway?: 
     countParams,
     !invalid,
   );
+  // paused autopays are easy to miss under a date filter, so they are counted over all time
+  const paused = useStateCounts(app.id, "razorpay-subscriptions", {}, gateway === "razorpay").data?.PAUSED ?? 0;
   const list = usePagedList<RazorpaySubscription>(
     gateway === "cashfree" ? paths.cashfreeSubscriptions(app.id) : paths.razorpaySubscriptions(app.id),
     filters,
@@ -185,8 +197,29 @@ export function RazorpaySubscriptionsPage({ gateway = "razorpay" }: { gateway?: 
   return (
     <Stack gap={0}>
       <PageTitle title="Subscriptions" description={label} />
+      {gateway === "razorpay" && paused > 0 && state !== "PAUSED" && (
+        <Alert color="yellow" mb="md">
+          <Group justify="space-between" gap="sm">
+            <Text size="sm">
+              {paused === 1 ? "1 subscription has" : `${num(paused)} subscriptions have`} a paused autopay and can't be charged.
+            </Text>
+            <Button
+              size="compact-sm"
+              variant="light"
+              color="yellow"
+              onClick={() => {
+                setState("PAUSED");
+                setSearch("");
+                setRange(ALL_TIME);
+              }}
+            >
+              Show paused
+            </Button>
+          </Group>
+        </Alert>
+      )}
       <Stack gap="sm" mb="md">
-        <StatePills states={RAZORPAY_SUBSCRIPTION_STATES} value={state} onChange={setState} counts={counts.data} />
+        <StatePills states={gateway === "cashfree" ? CASHFREE_SUBSCRIPTION_STATES : RAZORPAY_SUBSCRIPTION_STATES} value={state} onChange={setState} counts={counts.data} />
         <DateRangeFilter value={range} onChange={setRange} />
         <Text size="xs" c="dimmed">
           Unpaid checkouts expire after 1 hour (listed only under Expired); failed attempts move to Failed after 15 minutes.
@@ -243,7 +276,7 @@ export function RazorpaySubscriptionsPage({ gateway = "razorpay" }: { gateway?: 
                     )}
                   </Table.Td>
                   <Table.Td>
-                    <StateBadge state={r.state} />
+                    <StateBadge state={shownState(r)} />
                   </Table.Td>
                   <Table.Td style={{ whiteSpace: "nowrap" }}>{nextPayment(r)}</Table.Td>
                   <Table.Td className="tabular">{r.total_payments}</Table.Td>

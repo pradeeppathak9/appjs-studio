@@ -605,12 +605,16 @@ async def razorpay_webhook(
         if announcement:
             billing.announce(db, **announcement)
 
-    elif event_type in ("token.confirmed", "token.rejected", "token.cancelled"):
+    elif event_type in ("token.confirmed", "token.rejected", "token.cancelled", "token.paused"):
         token = payload.get("token", {}).get("entity", {})
         sub = _sub_for_token(db, account_apps, token)
         if sub:
             if event_type == "token.confirmed" and billing.can_activate(sub, token["id"]):
                 billing.activate(sub, token["id"])
+            elif event_type in ("token.paused", "token.confirmed"):
+                # Paused by the customer in their UPI app; Razorpay sends confirmed again on resuming.
+                if sub.state == "ACTIVE" and sub.razorpay_token_id == token["id"]:
+                    billing.record_paused(sub, event_type == "token.paused")
             elif event_type == "token.rejected" and sub.state != "CANCELLED":
                 sub.state = "FAILED"
                 sub.razorpay_token_id = token["id"]  # so a late report of its payment can't activate it
