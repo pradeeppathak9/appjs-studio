@@ -5,6 +5,7 @@ import { rangeParams } from "../lib/dateRange";
 import { request, requestPage, type Query } from "./client";
 import type {
   PhoneStatus,
+  RazorpaySubscription,
   RazorpaySubscriptionRefresh,
   RazorpaySummary,
   RazorpayTransaction,
@@ -168,6 +169,18 @@ export function usePhoneStatus(appId: string, apiKey: string, phone: string | nu
   });
 }
 
+export function useRazorpaySubscription(
+  appId: string,
+  subscriptionId: string | null,
+  gateway: "razorpay" | "cashfree" = "razorpay",
+) {
+  return useQuery({
+    queryKey: [`${gateway}-subscription`, appId, subscriptionId],
+    queryFn: () => request<RazorpaySubscription>(`${base(appId)}/${gateway}-subscriptions/${subscriptionId}`),
+    enabled: !!subscriptionId,
+  });
+}
+
 export function useRazorpaySubscriptionTransactions(
   appId: string,
   subscriptionId: string | null,
@@ -193,6 +206,7 @@ export function useRefreshRazorpaySubscription(appId: string, gateway: "razorpay
       qc.invalidateQueries({ queryKey: ["list"] });
       qc.invalidateQueries({ queryKey: ["state-counts", appId] });
       qc.invalidateQueries({ queryKey: [`${gateway}-summary`, appId] });
+      qc.invalidateQueries({ queryKey: [`${gateway}-subscription`, appId, subscriptionId] });
       qc.invalidateQueries({ queryKey: [`${gateway}-subscription-transactions`, appId, subscriptionId] });
     },
   });

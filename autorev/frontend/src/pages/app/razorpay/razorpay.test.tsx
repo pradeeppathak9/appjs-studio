@@ -179,4 +179,53 @@ test("Razorpay payments tab renders one-time top-ups, pill counts, date filter, 
     expect(last?.searchParams.has("start_date")).toBe(false);
     expect(last?.searchParams.has("end_date")).toBe(false);
   });
+
+  // One-time payment row (no subscription_id) does not open a drawer
+  await userEvent.click(screen.getByText("shaik@example.com"));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("clicking a subscription payment row opens the subscription details drawer", async () => {
+  stubApi({
+    "/api/auth/me": ME,
+    "/api/apps": [APP],
+    "/api/apps/app1": APP,
+    "/api/apps/app1/razorpay-transactions/state-counts": { INITIATED: 1 },
+    "/api/apps/app1/razorpay-transactions": [
+      {
+        id: "tx_ren_1",
+        subscription_id: "rsub_1",
+        kind: "RENEWAL",
+        phone_number: SUB.phone_number,
+        email: SUB.email,
+        amount: 49900,
+        state: "INITIATED",
+        razorpay_order_id: "order_ren_1",
+        razorpay_payment_id: "pay_ren_1",
+        created_at: "2026-12-31T00:50:00+05:30",
+      },
+    ],
+    "/api/apps/app1/razorpay-subscriptions/rsub_1/transactions": [
+      {
+        id: "tx_ren_1",
+        subscription_id: "rsub_1",
+        kind: "RENEWAL",
+        phone_number: SUB.phone_number,
+        email: SUB.email,
+        amount: 49900,
+        state: "INITIATED",
+        razorpay_order_id: "order_ren_1",
+        razorpay_payment_id: "pay_ren_1",
+        created_at: "2026-12-31T00:50:00+05:30",
+      },
+    ],
+    "/api/apps/app1/razorpay-subscriptions/rsub_1": SUB,
+  });
+  renderAt("/apps/app1/rz-payments", <App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Open subscription for jane@example.com" }));
+  const drawer = await screen.findByRole("dialog");
+  expect(await within(drawer).findByText("token_1")).toBeInTheDocument();
+  expect(within(drawer).getByText("rsub_1")).toBeInTheDocument();
+  expect(within(drawer).getByRole("button", { name: "Refresh" })).toBeInTheDocument();
+  expect(await within(drawer).findByText("pay_ren_1")).toBeInTheDocument();
 });

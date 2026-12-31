@@ -30,16 +30,22 @@ const planPrice = (s: RazorpaySubscription) => `${rupeesShort(s.amount)} ${PERIO
 /** Only an active subscription is charged again; the others keep the date they were paid up to. */
 const nextPayment = (s: RazorpaySubscription) => fmtDate(s.state === "ACTIVE" ? s.next_payment_date : null);
 
-function RazorpaySubscriptionDrawer({
+export function RazorpaySubscriptionDrawer({
   appId,
   gateway,
   subscription: sub,
+  opened,
+  loading = false,
+  error = null,
   onUpdated,
   onClose,
 }: {
   appId: string;
   gateway: "razorpay" | "cashfree";
   subscription: RazorpaySubscription | null;
+  opened?: boolean;
+  loading?: boolean;
+  error?: unknown;
   onUpdated: (sub: RazorpaySubscription) => void;
   onClose: () => void;
 }) {
@@ -50,8 +56,14 @@ function RazorpaySubscriptionDrawer({
   const refreshError = refresh.isError && refresh.variables === sub?.id ? refresh.error : null;
 
   return (
-    <Drawer opened={!!sub} onClose={onClose} position="right" size="xl" title={<Title order={4}>Subscription</Title>}>
-      {sub && (
+    <Drawer opened={opened ?? !!sub} onClose={onClose} position="right" size="xl" title={<Title order={4}>Subscription</Title>}>
+      {loading ? (
+        <Group justify="center" py="xl">
+          <Loader size="sm" />
+        </Group>
+      ) : error ? (
+        <Alert color="red">{errorMessage(error)}</Alert>
+      ) : sub ? (
         <Stack gap="lg">
           <Group justify="space-between" align="center" wrap="wrap" gap="sm">
             <Group gap="sm">
@@ -144,7 +156,7 @@ function RazorpaySubscriptionDrawer({
             )}
           </div>
         </Stack>
-      )}
+      ) : null}
     </Drawer>
   );
 }
