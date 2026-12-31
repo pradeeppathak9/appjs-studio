@@ -11,7 +11,8 @@ Consumer AI fashion mirror & virtual try-on Android app (`com.appjs.mirra`) talk
   - **Try Any Outfit:** 2-slot Studio template (`try-on` tag) accepting `Your photo` + any outfit screenshot; also wired to Android `ACTION_SEND` (`image/*`) so users can tap **Share → Drapix** directly from shopping apps or gallery.
   - **Women / Men / All Lookbooks:** Filtered dynamically by Studio tags (`women`, `men`) and occasion category (`Wedding`, `Ethnic`, `Office`, `Party`, `Casual`).
   - **Wardrobe & A vs B Compare:** Pick any 2 saved try-ons in Wardrobe to export & share a side-by-side `"Which look? A or B · Drapix"` poll card.
-  - **Auth & Billing:** Google-only sign-in (`GoogleAuth.kt` via Credential Manager), AppJs Studio `/v1/app/*` session auth (`X-App-Features: inputs,video_output,cashfree`), coins wallet (`creditsLabel`), **Cashfree PG SDK `2.8.1`** (`CashfreeCheckout.kt` for `ON_DEMAND` UPI Autopay subscriptions & one-time coin top-ups), and Google Play Billing.
+  - **Auth & Billing:** Google-only sign-in (`GoogleAuth.kt` via Credential Manager), AppJs Studio `/v1/app/*` session auth (`X-App-Features: inputs,video_output,unlimited_plans,cashfree`), coins wallet (`creditsLabel`), **Cashfree PG SDK `2.8.1`** (`CashfreeCheckout.kt` for `ON_DEMAND` UPI Autopay subscriptions & one-time coin top-ups), and Google Play Billing.
+  - **Unlimited plans & Subscribe screen:** same as `restyle/` (its `CLAUDE.md` says how): `vm.unlimited`, `vm.covers(t)`, `canUpgradeToUnlimited`, and `settleOpening`, which opens `SubscribeScreen` over Home when Studio's `subscribe_prompt` says so. Change both apps together.
 - **Play Store listing & assets:** `mirra-android/play-store/listing.md` and `mirra-android/play-store/assets/` (`icon-512.png`, `feature-graphic-1024x500.png`).
 
 ## Local Build & Release Commands

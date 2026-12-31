@@ -220,7 +220,16 @@ data class Plan(
     /** The Play subscription and base plan the plan is sold as on Android (null: not on Play). */
     val playProductId: String? = null,
     val playBasePlanId: String? = null,
+    /** Creations cost no coins, within the limits. */
+    val unlimited: Boolean = false,
+    /** ... videos too; otherwise they still cost coins. */
+    val unlimitedVideos: Boolean = false,
+    /** What an unlimited plan allows, e.g. "Up to 5 every 3 hours and 10 a day"; null when it has no limit. */
+    val limits: String? = null,
 ) {
+    /** How often the plan's coins come: a weekly plan's each week, every other plan's each month. */
+    val creditPeriod: String get() = if (period == "week") "week" else "month"
+
     companion object {
         fun fromApi(o: JSONObject) = Plan(
             id = o.getString("id"),
@@ -237,6 +246,9 @@ data class Plan(
             trialPrice = formatPrice(o.optInt("trial_price_minor"), o.optString("currency", "INR")),
             playProductId = o.str("google_play_product_id"),
             playBasePlanId = o.str("google_play_base_plan_id"),
+            unlimited = o.optBoolean("unlimited"),
+            unlimitedVideos = o.optBoolean("unlimited_videos"),
+            limits = limitsText(o),
         )
 
         fun formatPrice(minor: Int, currency: String): String {
@@ -249,6 +261,40 @@ data class Plan(
         }
     }
 }
+
+/** The limits of an unlimited plan in words, from a plan or the account's `unlimited`. */
+private fun limitsText(o: JSONObject): String? {
+    val hours = o.optInt("window_hours")
+    val inWindow = o.optInt("window_limit")
+    val daily = o.optInt("daily_limit")
+    val parts = listOfNotNull(
+        if (inWindow > 0 && hours > 0) "$inWindow every ${if (hours == 1) "hour" else "$hours hours"}" else null,
+        if (daily > 0) "$daily a day" else null,
+    )
+    return parts.takeIf { it.isNotEmpty() }?.joinToString(" and ", prefix = "Up to ")
+}
+
+/** The unlimited plan the user is on, and what it allows right now (`unlimited` in `GET /v1/app/me`). */
+data class Unlimited(
+    val videos: Boolean,
+    val limits: String?,
+    /** Creations left right now; null when the plan has no limit. */
+    val left: Int?,
+    /** ISO time the next one is possible, when none are [left]. */
+    val resetsAt: String?,
+) {
+    companion object {
+        fun fromApi(o: JSONObject) = Unlimited(
+            videos = o.optBoolean("videos"),
+            limits = limitsText(o),
+            left = if (o.isNull("left")) null else o.optInt("left"),
+            resetsAt = o.str("resets_at"),
+        )
+    }
+}
+
+/** When the app opens its Subscribe screen by itself (`subscribe_prompt` in `GET /v1/app`, set in Studio). */
+data class SubscribePrompt(val afterLogin: Boolean = false, val onOpen: Boolean = false, val reopenMinutes: Int = 0)
 
 /** People see credits as coins: "1 coin", "500 coins". The API and the code call them credits. */
 fun creditsLabel(n: Int) = if (n == 1) "1 coin" else "${NumberFormat.getIntegerInstance(Locale.forLanguageTag("en-IN")).format(n)} coins"

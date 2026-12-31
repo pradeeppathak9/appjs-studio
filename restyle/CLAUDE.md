@@ -22,7 +22,7 @@ which pieces still use fakes before assuming either way.
 A new photo style needs no app release: its name, price, category, photo slots, options and tags come from Studio
 (`Templates.fromApi`). Don't add per-style code or slugs. A style with `gif` on gets "Make it a GIF" on its results (Studio draws it, free), one with a
 `cover_gif_url` moves on Home, and a video style
-plays, saves and shares as a video (`ui/components/MovingPictures.kt`; no video style is live yet). The app sends `X-App-Features: inputs,video_output` and acts on the tags
+plays, saves and shares as a video (`ui/components/MovingPictures.kt`; no video style is live yet). The app sends `X-App-Features: inputs,video_output,unlimited_plans` and acts on the tags
 `before-after-split`, `new` and `trending`; a new kind of behaviour means a new tag or feature in `../studio/docs/APPS_API.md` first.
 
 ## Config: `local.properties` (not in VCS, holds secrets)
@@ -87,6 +87,10 @@ testing track, installed by a license tester. Elsewhere Subscribe says the plan 
   `canTopUpForTemplate`). Paid-trial users who run out of coins get the early-upgrade flow to the full
   monthly plan (`canUpgradeFromTrial`); everyone else gets the subscription screen. Profile `BalanceCard`
   shows `"No active plan"` when there is no subscription or it is cancelled.
+- On an unlimited plan (`vm.unlimited`) what `vm.covers(t)` says costs no coins and shows no coin price; the server
+  enforces the plan's limits, the app only shows them. A subscriber on a coins plan can move up (`canUpgradeToUnlimited`).
+- `SubscribeScreen` opens by itself after sign-in and on launch or return only when Studio's `subscribe_prompt` says so
+  (console: App settings → Plans → Subscribe screen), over Home only, for people with no plan (`settleOpening`).
 - Keep `topup_step` in Studio compatible with older live builds (e.g. `0.1.11` uses `step` as its minimum
   amount, so keep `topup_step = 100` until older versions phase out).
 - Keep the UI behind the `data/` interfaces. Backend changes shouldn't touch screens.

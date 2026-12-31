@@ -227,7 +227,7 @@ fun UploadScreen(
                             contentColor = RColors.Ink,
                             modifier = Modifier
                                 .height(44.dp)
-                                .semantics { contentDescription = creditsLabel(vm.credits) },
+                                .semantics { contentDescription = if (vm.covers(t)) "Unlimited" else creditsLabel(vm.credits) },
                         ) {
                             Row(
                                 Modifier.padding(horizontal = 14.dp),
@@ -235,7 +235,7 @@ fun UploadScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Icon(RIcons.Coin, null, tint = RColors.Brand, modifier = Modifier.size(16.dp))
-                                Text(creditsLabel(vm.credits), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text(if (vm.covers(t)) "Unlimited" else creditsLabel(vm.credits), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -341,14 +341,26 @@ fun UploadScreen(
                             )
                         } else if (vm.canAfford) {
                             PrimaryButton(
-                                text = "${if (t.video) "Create video" else "Create"} · ${creditsLabel(t.credits)}",
+                                text = (if (t.video) "Create video" else "Create") +
+                                    if (vm.covers(t)) "" else " · ${creditsLabel(t.credits)}",
                                 onClick = { vm.generate(onGenerated) },
                                 enabled = vm.photosReady,
                             )
+                            // The server decides; this says why it would refuse, and until when
+                            vm.unlimited?.takeIf { vm.covers(t) }?.let(::unlimitedLeft)?.let {
+                                Text(
+                                    it,
+                                    fontSize = 13.sp,
+                                    color = RColors.Muted,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                         } else {
                             PrimaryButton(
                                 text = when {
                                     vm.canUpgradeFromTrial -> "Get more images"
+                                    vm.canUpgradeToUnlimited -> "Go unlimited"
                                     vm.canTopUpForTemplate -> "Top up coins"
                                     else -> "Subscribe to create"
                                 },
@@ -827,7 +839,11 @@ fun ResultScreen(
         ) {
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(t.name, style = MaterialTheme.typography.titleLarge)
-                Text("${creditsLabel(vm.credits)} left", fontSize = 14.sp, color = RColors.Muted)
+                Text(
+                    vm.unlimited?.let { unlimitedLeft(it) ?: "Unlimited" } ?: "${creditsLabel(vm.credits)} left",
+                    fontSize = 14.sp,
+                    color = RColors.Muted,
+                )
             }
             Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PrimaryButton(
