@@ -57,6 +57,12 @@ class Job(Base):
         Index("ix_jobs_app", "app_id", text("created_at DESC")),
         Index("ix_jobs_app_device", "app_id", "device_id", text("created_at DESC")),
         Index("ix_jobs_app_user", "app_user_id", text("created_at DESC")),
+        Index(
+            "ix_jobs_unlimited",
+            "app_user_id",
+            text("created_at DESC"),
+            postgresql_where=text("unlimited"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
@@ -83,6 +89,8 @@ class Job(Base):
     # the signed-in end user of the app who ran it, and what it cost them (refunded if it fails)
     app_user_id: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True), ForeignKey("app_users.id"))
     credits_charged: Mapped[int] = mapped_column(Integer, server_default="0")
+    # covered by the user's unlimited plan instead of credits: counts towards that plan's limits
+    unlimited: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     created_at: Mapped[datetime] = _ts(default_now=True)
     updated_at: Mapped[datetime] = _ts(default_now=True)
     started_at: Mapped[datetime | None] = _ts(nullable=True)
@@ -321,6 +329,10 @@ class App(Base):
     openrouter_api_key_enc: Mapped[str | None] = mapped_column(Text)
     signup_credits: Mapped[int] = mapped_column(Integer, server_default="0")
     require_login: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # when the app opens its Subscribe screen by itself, to people without a plan
+    subscribe_after_login: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    subscribe_on_open: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    subscribe_reopen_minutes: Mapped[int] = mapped_column(Integer, server_default="0")
     # payments: which gateway the app's purchases go through. Gateway credentials and test/live mode
     # live in autorev (../autorev); Studio keeps the autorev app it bills through and that app's API
     # key and webhook signing secret (Fernet, see studio/secrets.py).
@@ -461,7 +473,12 @@ class Plan(Base):
     __tablename__ = "plans"
     __table_args__ = (
         CheckConstraint("status IN ('active','archived')", name="status"),
-        CheckConstraint("billing_period IN ('month','year')", name="billing_period"),
+        CheckConstraint("billing_period IN ('week','month','year')", name="billing_period"),
+        CheckConstraint(
+            "window_hours BETWEEN 1 AND 168 AND window_limit >= 1 AND daily_limit >= 1",
+            name="unlimited_limits",
+        ),
+        CheckConstraint("(window_hours IS NULL) = (window_limit IS NULL)", name="unlimited_window"),
         CheckConstraint("credits_per_month >= 0 AND price_minor >= 0", name="amounts"),
         CheckConstraint("trial_days BETWEEN 1 AND 365 AND trial_credits >= 0", name="trial"),
         CheckConstraint(
@@ -486,7 +503,13 @@ class Plan(Base):
     price_minor: Mapped[int] = mapped_column(Integer)  # e.g. paise
     currency: Mapped[str] = mapped_column(String(3), server_default="INR")
     billing_period: Mapped[str] = mapped_column(String(8))
-    credits_per_month: Mapped[int] = mapped_column(Integer)
+    credits_per_month: Mapped[int] = mapped_column(Integer)  # granted each week on a weekly plan
+    # unlimited: runs cost no credits, within these limits (null = no such limit); see endusers/unlimited.py
+    unlimited: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    unlimited_videos: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    window_hours: Mapped[int | None] = mapped_column(Integer)
+    window_limit: Mapped[int | None] = mapped_column(Integer)
+    daily_limit: Mapped[int | None] = mapped_column(Integer)
     badge: Mapped[str | None] = mapped_column(String(60))
     # paid trial: a user's first checkout (one trial of any plan per app) pays trial_price_minor and gets
     # trial_credits; the plan's price is charged after trial_days unless they cancel. No free trials.

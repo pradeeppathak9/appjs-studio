@@ -40,7 +40,7 @@ import { api, errorMessage, unwrap } from "../../api/client";
 import { keys, useAppUser, useAppUserCredits, useAppUsers, usePlans } from "../../api/queries";
 import type { AppDetail, AppUserAdmin, PlanAdmin, SubscriptionAdmin } from "../../api/types";
 import { EmptyState, Section } from "../../components/ui";
-import { formatPrice, REASONS, signed, toMinor } from "../../lib/billing";
+import { creditPeriod, formatPrice, REASONS, signed, toMinor, unlimitedText } from "../../lib/billing";
 import { age, formatDate } from "../../lib/format";
 import { fieldErrors } from "../../lib/formErrors";
 
@@ -57,8 +57,14 @@ type PlanValues = {
   description: string;
   price: number | string;
   currency: string;
-  billing_period: "month" | "year";
+  billing_period: "week" | "month" | "year";
   credits_per_month: number | string;
+  unlimited: boolean;
+  unlimited_videos: boolean;
+  /** blank limit = no limit */
+  window_hours: number | string;
+  window_limit: number | string;
+  daily_limit: number | string;
   badge: string;
   status: "active" | "archived";
   trial_enabled: boolean;
@@ -77,6 +83,11 @@ const EMPTY_PLAN: PlanValues = {
   currency: "INR",
   billing_period: "month",
   credits_per_month: 40,
+  unlimited: false,
+  unlimited_videos: false,
+  window_hours: 3,
+  window_limit: 5,
+  daily_limit: 10,
   badge: "",
   status: "active",
   trial_enabled: false,
@@ -96,6 +107,12 @@ function planValues(p: PlanAdmin): PlanValues {
     currency: p.currency,
     billing_period: p.billing_period,
     credits_per_month: p.credits_per_month,
+    unlimited: p.unlimited,
+    unlimited_videos: p.unlimited_videos,
+    // a plan that isn't unlimited has no limits saved: offer the usual ones if it's switched on
+    window_hours: p.unlimited ? (p.window_hours ?? "") : EMPTY_PLAN.window_hours,
+    window_limit: p.unlimited ? (p.window_limit ?? "") : EMPTY_PLAN.window_limit,
+    daily_limit: p.unlimited ? (p.daily_limit ?? "") : EMPTY_PLAN.daily_limit,
     badge: p.badge ?? "",
     status: p.status,
     trial_enabled: p.trial_enabled,
@@ -108,6 +125,7 @@ function planValues(p: PlanAdmin): PlanValues {
 }
 
 function planBody(v: PlanValues) {
+  const limit = (x: number | string) => (v.unlimited && x !== "" ? Number(x) : null);
   return {
     name: v.name,
     description: v.description,
@@ -115,6 +133,11 @@ function planBody(v: PlanValues) {
     currency: v.currency,
     billing_period: v.billing_period,
     credits_per_month: Number(v.credits_per_month),
+    unlimited: v.unlimited,
+    unlimited_videos: v.unlimited && v.unlimited_videos,
+    window_hours: limit(v.window_hours),
+    window_limit: limit(v.window_limit),
+    daily_limit: limit(v.daily_limit),
     badge: v.badge || null,
     status: v.status,
     trial_enabled: v.trial_enabled,
@@ -132,6 +155,10 @@ function PlanForm({ app, plan, onDone }: { app: AppDetail; plan: PlanAdmin | nul
     initialValues: plan ? planValues(plan) : EMPTY_PLAN,
     validate: {
       price: (x) => (x === "" || Number.isNaN(toMinor(x)) || toMinor(x) < 0 ? "Enter a price" : null),
+      window_limit: (x, v) =>
+        v.unlimited && (x === "") !== (v.window_hours === "")
+          ? "Fill in both the hours and the creations, or neither"
+          : null,
       trial_price: (x, v) =>
         !v.trial_enabled
           ? null
@@ -204,6 +231,7 @@ function PlanForm({ app, plan, onDone }: { app: AppDetail; plan: PlanAdmin | nul
             <SegmentedControl
               fullWidth
               data={[
+                { value: "week", label: "Week" },
                 { value: "month", label: "Month" },
                 { value: "year", label: "Year" },
               ]}
@@ -211,8 +239,12 @@ function PlanForm({ app, plan, onDone }: { app: AppDetail; plan: PlanAdmin | nul
             />
           </div>
           <NumberInput
-            label="Credits per month"
-            description="Granted monthly, also on yearly plans"
+            label={form.values.billing_period === "week" ? "Credits per week" : "Credits per month"}
+            description={
+              form.values.billing_period === "week"
+                ? "Granted with each weekly payment"
+                : "Granted monthly, also on yearly plans"
+            }
             min={0}
             allowDecimal={false}
             required
@@ -234,6 +266,52 @@ function PlanForm({ app, plan, onDone }: { app: AppDetail; plan: PlanAdmin | nul
           )}
         </Group>
         <Divider />
+        <Switch
+          label="Unlimited"
+          description="Creations cost no credits, up to the limits below. Failed ones don't count. Only app versions that know unlimited plans show it."
+          {...form.getInputProps("unlimited", { type: "checkbox" })}
+        />
+        {form.values.unlimited && (
+          <>
+            <Group grow align="flex-start">
+              <NumberInput
+                label="Creations"
+                description="Most in the hours beside"
+                placeholder="No limit"
+                min={1}
+                max={10000}
+                allowDecimal={false}
+                {...form.getInputProps("window_limit")}
+              />
+              <NumberInput
+                label="In any … hours"
+                description="A rolling window"
+                placeholder="No limit"
+                min={1}
+                max={168}
+                allowDecimal={false}
+                {...form.getInputProps("window_hours")}
+              />
+              <NumberInput
+                label="Creations a day"
+                description="Resets at midnight, India time"
+                placeholder="No limit"
+                min={1}
+                max={10000}
+                allowDecimal={false}
+                {...form.getInputProps("daily_limit")}
+              />
+            </Group>
+            {form.values.window_limit === "" && form.values.daily_limit === "" && (
+              <Alert color="yellow">No limit at all: one user can run up any provider cost.</Alert>
+            )}
+            <Switch
+              label="Include videos"
+              description="Off: videos still cost credits."
+              {...form.getInputProps("unlimited_videos", { type: "checkbox" })}
+            />
+          </>
+        )}
         <Switch
           label="Offer a paid trial"
           description="A user's first subscription starts with the trial at its price, then renews at the plan's price unless they cancel during the trial. One trial per user. (Free credits for new users: the app's signup credits.)"
@@ -259,7 +337,11 @@ function PlanForm({ app, plan, onDone }: { app: AppDetail; plan: PlanAdmin | nul
             />
             <NumberInput
               label="Trial credits"
-              description="Granted when the trial starts; the plan's credits follow its first full payment"
+              description={
+                form.values.unlimited
+                  ? "The trial runs on these credits; unlimited starts with the first full payment"
+                  : "Granted when the trial starts; the plan's credits follow its first full payment"
+              }
               min={0}
               allowDecimal={false}
               required
@@ -328,7 +410,7 @@ export function Plans({ app }: { app: AppDetail }) {
             <Table.Tr>
               <Table.Th>Plan</Table.Th>
               <Table.Th>Price</Table.Th>
-              <Table.Th>Credits / month</Table.Th>
+              <Table.Th>Credits</Table.Th>
               <Table.Th>Trial</Table.Th>
               <Table.Th />
             </Table.Tr>
@@ -359,7 +441,14 @@ export function Plans({ app }: { app: AppDetail }) {
                 <Table.Td className="tabular">
                   {formatPrice(p.price_minor, p.currency)} / {p.billing_period}
                 </Table.Td>
-                <Table.Td className="tabular">{p.credits_per_month}</Table.Td>
+                <Table.Td className="tabular" data-testid="plan-credits">
+                  {p.credits_per_month} / {creditPeriod(p)}
+                  {p.unlimited && (
+                    <Text size="xs" c="dimmed">
+                      {unlimitedText(p)}
+                    </Text>
+                  )}
+                </Table.Td>
                 <Table.Td className="tabular" data-testid="plan-trial">
                   {p.trial_enabled ? (
                     `${formatPrice(p.trial_price_minor, p.currency)} · ${p.trial_days} days · ${p.trial_credits} credits`
@@ -699,7 +788,7 @@ function UserDetail({ app, userId }: { app: AppDetail; userId: string }) {
             color="red"
             variant="subtle"
             loading={cancel.isPending}
-            onClick={() => window.confirm("Cancel now? No more monthly credits.") && cancel.mutate(active.id)}
+            onClick={() => window.confirm("Cancel now? No more credits from the plan.") && cancel.mutate(active.id)}
           >
             Cancel
           </Button>
@@ -711,7 +800,7 @@ function UserDetail({ app, userId }: { app: AppDetail; userId: string }) {
             placeholder={offered.length ? "Pick a plan" : "Create a plan first"}
             data={offered.map((p) => ({
               value: p.id,
-              label: `${p.name} · ${formatPrice(p.price_minor, p.currency)}/${p.billing_period} · ${p.credits_per_month} credits/month`,
+              label: `${p.name} · ${formatPrice(p.price_minor, p.currency)}/${p.billing_period} · ${p.unlimited ? "unlimited" : `${p.credits_per_month} credits/${creditPeriod(p)}`}`,
             }))}
             value={planId}
             onChange={setPlanId}

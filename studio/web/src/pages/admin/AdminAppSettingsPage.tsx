@@ -58,6 +58,7 @@ import {
   newRtdnToken,
   paymentBody,
   signInBody,
+  subscribePromptBody,
   type AppFormValues,
 } from "../../lib/appForm";
 import { fieldErrors } from "../../lib/formErrors";
@@ -535,6 +536,53 @@ function PaymentSettings(props: SectionProps) {
   );
 }
 
+/** When the app opens its Subscribe screen by itself. */
+function SubscribePromptSettings(props: SectionProps) {
+  const { form, save, problem } = useSectionForm(
+    props,
+    subscribePromptBody,
+    "Subscribe screen settings saved",
+  );
+  return (
+    <Section
+      title="Subscribe screen"
+      icon={<IconCreditCard size={18} />}
+      description="When the app opens its Subscribe screen by itself. Only people without a plan see it, and they can close it. Applies without an app update."
+      testId="subscribe-prompt"
+    >
+      <form onSubmit={form.onSubmit((x) => save.mutate(x))}>
+        <Stack>
+          <Switch
+            label="Right after sign-in"
+            {...form.getInputProps("subscribe_after_login", { type: "checkbox" })}
+          />
+          <Switch
+            label="Each time the app is opened"
+            description="On launch, and on coming back to the app's main page."
+            {...form.getInputProps("subscribe_on_open", { type: "checkbox" })}
+          />
+          {form.values.subscribe_on_open && (
+            <NumberInput
+              label="Coming back counts after (minutes)"
+              description="0: every time. A launch always counts."
+              min={0}
+              max={10080}
+              allowDecimal={false}
+              w={280}
+              {...form.getInputProps("subscribe_reopen_minutes")}
+            />
+          )}
+          <SaveRow
+            dirty={form.isDirty()}
+            loading={save.isPending}
+            problem={problem}
+          />
+        </Stack>
+      </form>
+    </Section>
+  );
+}
+
 function GooglePlaySettings(props: SectionProps) {
   const { app } = props;
   const [savedToken, setSavedToken] = useState("");
@@ -907,6 +955,7 @@ function SettingsTabs({ app }: { app: AppDetail }) {
     [],
   );
   const onSignIn = useCallback((d: boolean) => report("sign-in", d), [report]);
+  const onPlans = useCallback((d: boolean) => report("plans", d), [report]);
   const onPayments = useCallback((d: boolean) => report("payments", d), [report]);
   const onGooglePlay = useCallback((d: boolean) => report("google-play", d), [report]);
   const onAiProviders = useCallback((d: boolean) => report("ai-providers", d), [report]);
@@ -949,7 +998,10 @@ function SettingsTabs({ app }: { app: AppDetail }) {
             <SignInSettings app={app} onDirty={onSignIn} />
           </Tabs.Panel>
           <Tabs.Panel value="plans">
-            <Plans app={app} />
+            <Stack>
+              <Plans app={app} />
+              <SubscribePromptSettings app={app} onDirty={onPlans} />
+            </Stack>
           </Tabs.Panel>
           <Tabs.Panel value="payments">
             <PaymentSettings app={app} onDirty={onPayments} />

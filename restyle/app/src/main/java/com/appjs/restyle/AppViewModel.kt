@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -39,6 +40,7 @@ import com.appjs.restyle.data.RazorpayCheckout
 import com.appjs.restyle.data.RazorpayOrder
 import com.appjs.restyle.data.TopUpOffer
 import com.appjs.restyle.data.creditsLabel
+import com.appjs.restyle.data.Unlimited
 import com.appjs.restyle.data.UpiApp
 import com.appjs.restyle.data.UpiApps
 import com.appjs.restyle.data.ShareApp
@@ -119,6 +121,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A paid plan that was cancelled: it ends at [periodEnd] and won't renew. */
     var cancelAtPeriodEnd by mutableStateOf(false)
         private set
+    /** The unlimited plan the user is on, if any: creations it covers cost no coins, up to its limits. */
+    var unlimited by mutableStateOf<Unlimited?>(null)
+        private set
+    /** [t] costs no coins on the user's plan. */
+    fun covers(t: StyleTemplate): Boolean = unlimited?.let { !t.video || it.videos } ?: false
 
     // --- Buying a plan (Google Play, or Razorpay through AppJs Studio) ---------------------
     /** Plans are sold through Google Play Billing (Razorpay only through Play's choice screen). */
@@ -151,9 +158,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Active full subscription (non-trial, non-cancelled). */
     val hasActiveSubscription: Boolean
         get() = hasPlan && !onTrial && !cancelAtPeriodEnd && subscriptionProvider != "trial"
+    /**
+     * On a paid plan with coins, and an unlimited one is on sale: it can be bought right away, and replaces the
+     * current plan (APPS_API.md, "Moving up"). Not for a plan bought on Google Play, which Studio can't end.
+     */
+    val canUpgradeToUnlimited: Boolean
+        get() = upiDirect && unlimited == null && hasActiveSubscription && subscriptionProvider != "google_play" &&
+            plans.any { it.unlimited }
     /** Top-ups are offered only to active subscribers who have run out of coins. */
     val canTopUp: Boolean
-        get() = topUpOffer != null && hasActiveSubscription && credits < minStyleCredits
+        get() = unlimited == null && topUpOffer != null && hasActiveSubscription && credits < minStyleCredits
     /** Active subscriber short of coins for the open style on UploadScreen. */
     val canTopUpForTemplate: Boolean
         get() = topUpOffer != null && hasActiveSubscription && !canAfford
@@ -204,21 +218,61 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var deleteError by mutableStateOf<String?>(null)
         private set
 
-    // --- Post-sign-in "Set up your subscription" prompt -----------------------------------
+    // --- The Subscribe screen opening by itself --------------------------------------------
     /** The account has been loaded from the server this run (so "no plan" is real, not just unknown). */
     private var accountLoaded by mutableStateOf(false)
-    /** "Maybe later": hidden until the next launch (a new ViewModel) or the next sign-in. */
-    private var promptDismissed by mutableStateOf(false)
+    private enum class Opening { SignIn, App }
+    /** Why the Subscribe screen may open, until [settleOpening] has asked Studio's settings about it. */
+    private var opening: Opening? = if (isLoggedIn) Opening.App else null
+    /** How long the app was away, for [Opening.App]; a launch counts as forever. */
+    private var awayMs = Long.MAX_VALUE
+    /** When the app went to the background, and whether Home was showing; 0 while it's in front. */
+    private var hiddenAt = 0L
+    private var hiddenOnHome = false
+    /** Back from the background: Studio's settings may have changed. */
+    private var returned = false
+    /** The Subscribe screen should open now, over Home. */
+    var subscribeDue by mutableStateOf(false)
+        private set
+
+    /** The app went to the background. [onHome]: with nothing over Home, so a return may open Subscribe. */
+    fun onHidden(onHome: Boolean) {
+        hiddenAt = SystemClock.elapsedRealtime()
+        hiddenOnHome = onHome
+    }
+
+    /** The app is in front again. [refresh] follows. */
+    fun onShown() {
+        if (hiddenAt == 0L) return
+        val away = SystemClock.elapsedRealtime() - hiddenAt
+        hiddenAt = 0L
+        returned = true
+        if (!isLoggedIn || !hiddenOnHome) return
+        // Left again before the last opening was settled: that one still counts
+        awayMs = if (opening == null) away else maxOf(awayMs, away)
+        if (opening == null) opening = Opening.App
+    }
+
     /**
-     * After sign-in (a new account too) and on each app launch: out of credits, no subscription (an old
-     * free trial doesn't count; a paid trial does), and plans on sale. With Play off nothing is sold in
-     * the app, so no prompt.
+     * With the account and Studio's settings just loaded: open the Subscribe screen if Studio says so
+     * (App settings, Plans, Subscribe screen), for someone with no plan (an old free trial doesn't count)
+     * when plans are on sale here.
      */
-    val showSubscriptionPrompt: Boolean
-        get() = isLoggedIn && accountLoaded && !promptDismissed && plans.isNotEmpty() && paymentsEnabled &&
-            credits <= 0 && (planId == null || subscriptionProvider == "trial")
-    /** The user's first subscription starts with the paid trial: they never had one and a plan offers it. */
-    val trialOffered: Boolean get() = !trialUsed && plans.any { it.trialEnabled }
+    private fun settleOpening() {
+        val why = opening ?: return
+        val prompt = config?.subscribePrompt ?: return
+        if (!isLoggedIn || !accountLoaded || plans.isEmpty()) return
+        opening = null
+        val on = when (why) {
+            Opening.SignIn -> prompt.afterLogin
+            Opening.App -> prompt.onOpen && awayMs >= prompt.reopenMinutes * 60_000L
+        }
+        subscribeDue = on && paymentsEnabled && !paying && (planId == null || subscriptionProvider == "trial")
+    }
+
+    /** The Subscribe screen opened, or the user is already somewhere else. */
+    fun subscribeShown() { subscribeDue = false }
+
     /** Buying [p] now starts its paid trial. */
     fun startsTrial(p: Plan): Boolean = !trialUsed && p.trialEnabled
 
@@ -314,11 +368,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Reload the account (balance, plan) and the styles. Call on start and when the app resumes. */
     fun refresh() {
         viewModelScope.launch {
+            if (returned && config != null && !paying) {
+                returned = false
+                runCatching { api.config() }.onSuccess { config = it }
+                loadPlans()
+            }
             if (config == null || plans.isEmpty()) ensureConfigAndPlans()
             if (!isLoggedIn) return@launch
             if (playEnabled) syncPlayPurchases()
             if (!paying) reportOrder()
-            runCatching { api.me() }.onSuccess(::apply).onFailure(::handleBackground)
+            runCatching { api.me() }
+                .onSuccess {
+                    apply(it)
+                    settleOpening()
+                }
+                .onFailure(::handleBackground)
             loadTemplates()
             syncCreations()
         }
@@ -406,17 +470,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         periodEnd = a.periodEnd
         subscriptionProvider = a.provider
         cancelAtPeriodEnd = a.cancelAtPeriodEnd
+        unlimited = a.unlimited
         accountLoaded = true
     }
 
     private suspend fun signedIn(s: SignedIn, onSignedIn: () -> Unit) {
         store.token = s.token
         if (s.isNew) meta.signedUp()
-        promptDismissed = false
         apply(s.account)
         creations.clear()
         creations.addAll(store.loadCreations(s.account.user.id))
         onSignedIn()
+        opening = Opening.SignIn
+        settleOpening()
         loadTemplates()
     }
 
@@ -441,6 +507,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         periodEnd = null
         subscriptionProvider = null
         cancelAtPeriodEnd = false
+        unlimited = null
+        opening = null
+        subscribeDue = false
         payerPhone = ""
         razorpayPicked = false
         notice = null
@@ -658,7 +727,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun newCameraUri(): Uri = store.newCameraUri()
 
-    val canAfford get() = credits >= template.credits
+    val canAfford get() = covers(template) || credits >= template.credits
 
     fun generate(onDone: () -> Unit) {
         if (generating || !canAfford || !photosReady) return
@@ -862,6 +931,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 phone = payerPhone.takeIf { needPhone },
                 playExternalTransactionToken = playToken,
                 skipTrial = skipTrial,
+                replacePlan = p.unlimited && canUpgradeToUnlimited,
             )
             val rzp = order.razorpay ?: throw IllegalStateException("no Razorpay details on order ${order.id}")
             meta.checkoutStarted(order)
@@ -889,7 +959,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 latest.status == "active" -> {
                     razorpayPicked = false
                     runCatching { api.me() }.onSuccess(::apply)
-                    notice = "You're on the ${p.title} plan. You have ${creditsLabel(credits)}."
+                    notice = onPlanNotice(p)
                     onDone()
                 }
                 latest.status == "failed" -> error = latest.error?.replaceFirstChar { it.uppercase() }
@@ -922,7 +992,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             when (order.status) {
                 "active" -> {
                     runCatching { api.me() }.onSuccess(::apply)
-                    notice = "You're on the ${p.title} plan. You have ${creditsLabel(credits)}."
+                    notice = onPlanNotice(p)
                     onDone()
                 }
                 "failed" -> error = order.error?.replaceFirstChar { it.uppercase() } ?: "The purchase didn't go through."
@@ -1129,14 +1199,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun dismissSubscriptionPrompt() {
-        promptDismissed = true
-        error = null
-    }
-
-    /** The prompt's paid choice: payments aren't connected yet (same wording as the web app). */
-    fun paymentsComingSoon(p: Plan) {
-        error = "The ${p.title} plan isn't on sale in the app yet. It's coming soon."
+    private fun onPlanNotice(p: Plan): String = "You're on the ${p.title} plan. " + when (val u = unlimited) {
+        null -> "You have ${creditsLabel(credits)}."
+        else -> u.limits?.let { "$it, no coins needed." } ?: "Create as much as you like, no coins needed."
     }
 
     private companion object {

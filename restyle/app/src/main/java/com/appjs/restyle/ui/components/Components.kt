@@ -193,14 +193,14 @@ fun RoundButton(
 
 /** The balance in coins; opens the top-ups or the plans. */
 @Composable
-fun CreditsChip(credits: Int, modifier: Modifier = Modifier, onClick: () -> Unit = {}) {
+fun CreditsChip(credits: Int, unlimited: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit = {}) {
     Surface(
         onClick = onClick,
         color = RColors.Surface,
         contentColor = RColors.Ink,
         border = BorderStroke(1.dp, RColors.Border),
         shape = RoundedCornerShape(50),
-        modifier = modifier.height(44.dp).semantics { contentDescription = "${creditsLabel(credits)}, get more" },
+        modifier = modifier.height(44.dp).semantics { contentDescription = if (unlimited) "Unlimited plan" else "${creditsLabel(credits)}, get more" },
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -208,7 +208,7 @@ fun CreditsChip(credits: Int, modifier: Modifier = Modifier, onClick: () -> Unit
             modifier = Modifier.padding(horizontal = 14.dp),
         ) {
             Icon(RIcons.Coin, null, tint = RColors.Brand, modifier = Modifier.size(16.dp))
-            Text("$credits", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(if (unlimited) "Unlimited" else "$credits", fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
     }
 }

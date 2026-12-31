@@ -1272,7 +1272,8 @@ export interface paths {
         };
         /**
          * Plans
-         * @description The app's plans, in display order (for the Subscribe screen).
+         * @description The app's plans, in display order (for the Subscribe screen). Weekly and unlimited plans are left out
+         *     for app versions that don't send `unlimited_plans` in `X-App-Features`: they would show them wrongly.
          */
         get: operations["plans_v1_app_plans_get"];
         put?: never;
@@ -1816,6 +1817,7 @@ export interface components {
             sign_in: components["schemas"]["SignInMethods"];
             /** Require Login */
             require_login: boolean;
+            subscribe_prompt: components["schemas"]["SubscribePromptOut"];
             payments: components["schemas"]["PaymentConfig"];
         };
         /** AppCreate */
@@ -1884,6 +1886,21 @@ export interface components {
              * @default false
              */
             require_login: boolean;
+            /**
+             * Subscribe After Login
+             * @default false
+             */
+            subscribe_after_login: boolean;
+            /**
+             * Subscribe On Open
+             * @default false
+             */
+            subscribe_on_open: boolean;
+            /**
+             * Subscribe Reopen Minutes
+             * @default 0
+             */
+            subscribe_reopen_minutes: number;
             /**
              * Payment Provider
              * @default none
@@ -1987,6 +2004,24 @@ export interface components {
             signup_credits: number;
             /** Require Login */
             require_login: boolean;
+            /**
+             * Subscribe After Login
+             * @description the app opens its Subscribe screen right after sign-in, to people without a plan
+             * @default false
+             */
+            subscribe_after_login: boolean;
+            /**
+             * Subscribe On Open
+             * @description and each time the app is opened or returned to
+             * @default false
+             */
+            subscribe_on_open: boolean;
+            /**
+             * Subscribe Reopen Minutes
+             * @description with subscribe_on_open: only when the app was away at least this long
+             * @default 0
+             */
+            subscribe_reopen_minutes: number;
             /**
              * Payment Provider
              * @enum {string}
@@ -2150,6 +2185,21 @@ export interface components {
              * @default false
              */
             require_login: boolean;
+            /**
+             * Subscribe After Login
+             * @default false
+             */
+            subscribe_after_login: boolean;
+            /**
+             * Subscribe On Open
+             * @default false
+             */
+            subscribe_on_open: boolean;
+            /**
+             * Subscribe Reopen Minutes
+             * @default 0
+             */
+            subscribe_reopen_minutes: number;
             /**
              * Payment Provider
              * @default none
@@ -2315,6 +2365,24 @@ export interface components {
             /** Require Login */
             require_login: boolean;
             /**
+             * Subscribe After Login
+             * @description the app opens its Subscribe screen right after sign-in, to people without a plan
+             * @default false
+             */
+            subscribe_after_login: boolean;
+            /**
+             * Subscribe On Open
+             * @description and each time the app is opened or returned to
+             * @default false
+             */
+            subscribe_on_open: boolean;
+            /**
+             * Subscribe Reopen Minutes
+             * @description with subscribe_on_open: only when the app was away at least this long
+             * @default 0
+             */
+            subscribe_reopen_minutes: number;
+            /**
              * Payment Provider
              * @enum {string}
              */
@@ -2473,6 +2541,21 @@ export interface components {
              * @default false
              */
             require_login: boolean;
+            /**
+             * Subscribe After Login
+             * @default false
+             */
+            subscribe_after_login: boolean;
+            /**
+             * Subscribe On Open
+             * @default false
+             */
+            subscribe_on_open: boolean;
+            /**
+             * Subscribe Reopen Minutes
+             * @default 0
+             */
+            subscribe_reopen_minutes: number;
             /**
              * Payment Provider
              * @default none
@@ -2673,6 +2756,8 @@ export interface components {
             /** Credits */
             credits: number;
             subscription?: components["schemas"]["SubscriptionOut"] | null;
+            /** @description set while the user's plan is unlimited (not in its trial); app calls only */
+            unlimited?: components["schemas"]["UnlimitedOut"] | null;
             /**
              * Trial Used
              * @description the user has had their one trial in this app: a checkout is at the full price
@@ -2720,6 +2805,8 @@ export interface components {
             /** Credits */
             credits: number;
             subscription?: components["schemas"]["SubscriptionOut"] | null;
+            /** @description set while the user's plan is unlimited (not in its trial); app calls only */
+            unlimited?: components["schemas"]["UnlimitedOut"] | null;
             /**
              * Trial Used
              * @description the user has had their one trial in this app: a checkout is at the full price
@@ -2771,6 +2858,8 @@ export interface components {
             /** Credits */
             credits: number;
             subscription?: components["schemas"]["SubscriptionOut"] | null;
+            /** @description set while the user's plan is unlimited (not in its trial); app calls only */
+            unlimited?: components["schemas"]["UnlimitedOut"] | null;
             /**
              * Trial Used
              * @description the user has had their one trial in this app: a checkout is at the full price
@@ -2924,6 +3013,12 @@ export interface components {
              * @default false
              */
             skip_trial: boolean;
+            /**
+             * Replace Plan
+             * @description the user is on a paid plan and moves up to this unlimited one: the old plan ends, and its autopay is revoked, once this is paid
+             * @default false
+             */
+            replace_plan: boolean;
         };
         /** ContentReportAdminOut */
         ContentReportAdminOut: {
@@ -3452,6 +3547,24 @@ export interface components {
             /** Require Login */
             require_login: boolean;
             /**
+             * Subscribe After Login
+             * @description the app opens its Subscribe screen right after sign-in, to people without a plan
+             * @default false
+             */
+            subscribe_after_login: boolean;
+            /**
+             * Subscribe On Open
+             * @description and each time the app is opened or returned to
+             * @default false
+             */
+            subscribe_on_open: boolean;
+            /**
+             * Subscribe Reopen Minutes
+             * @description with subscribe_on_open: only when the app was away at least this long
+             * @default 0
+             */
+            subscribe_reopen_minutes: number;
+            /**
              * Payment Provider
              * @enum {string}
              */
@@ -3690,9 +3803,39 @@ export interface components {
              * Billing Period
              * @enum {string}
              */
-            billing_period: "month" | "year";
-            /** Credits Per Month */
+            billing_period: "week" | "month" | "year";
+            /**
+             * Credits Per Month
+             * @description granted each week on a weekly plan, else each month
+             */
             credits_per_month: number;
+            /**
+             * Unlimited
+             * @description runs cost no credits, within the limits below
+             * @default false
+             */
+            unlimited: boolean;
+            /**
+             * Unlimited Videos
+             * @description videos are covered too; otherwise they cost credits
+             * @default false
+             */
+            unlimited_videos: boolean;
+            /**
+             * Window Hours
+             * @description with window_limit: the rolling limit's length
+             */
+            window_hours?: number | null;
+            /**
+             * Window Limit
+             * @description most runs in any window_hours hours; null = no limit
+             */
+            window_limit?: number | null;
+            /**
+             * Daily Limit
+             * @description most runs a day (India time); null = no limit
+             */
+            daily_limit?: number | null;
             /** Badge */
             badge: string | null;
             /**
@@ -3765,8 +3908,35 @@ export interface components {
              * @default month
              */
             billing_period: string;
-            /** Credits Per Month */
+            /**
+             * Credits Per Month
+             * @description granted each week on a weekly plan
+             */
             credits_per_month: number;
+            /**
+             * Unlimited
+             * @description runs cost no credits, within the limits below
+             * @default false
+             */
+            unlimited: boolean;
+            /**
+             * Unlimited Videos
+             * @description videos are covered too; otherwise they cost credits
+             * @default false
+             */
+            unlimited_videos: boolean;
+            /** Window Hours */
+            window_hours?: number | null;
+            /**
+             * Window Limit
+             * @description most runs in any window_hours hours
+             */
+            window_limit?: number | null;
+            /**
+             * Daily Limit
+             * @description most runs a day (India time)
+             */
+            daily_limit?: number | null;
             /** Badge */
             badge?: string | null;
             /**
@@ -3826,8 +3996,35 @@ export interface components {
              * @default month
              */
             billing_period: string;
-            /** Credits Per Month */
+            /**
+             * Credits Per Month
+             * @description granted each week on a weekly plan
+             */
             credits_per_month: number;
+            /**
+             * Unlimited
+             * @description runs cost no credits, within the limits below
+             * @default false
+             */
+            unlimited: boolean;
+            /**
+             * Unlimited Videos
+             * @description videos are covered too; otherwise they cost credits
+             * @default false
+             */
+            unlimited_videos: boolean;
+            /** Window Hours */
+            window_hours?: number | null;
+            /**
+             * Window Limit
+             * @description most runs in any window_hours hours
+             */
+            window_limit?: number | null;
+            /**
+             * Daily Limit
+             * @description most runs a day (India time)
+             */
+            daily_limit?: number | null;
             /** Badge */
             badge?: string | null;
             /**
@@ -3890,9 +4087,39 @@ export interface components {
              * Billing Period
              * @enum {string}
              */
-            billing_period: "month" | "year";
-            /** Credits Per Month */
+            billing_period: "week" | "month" | "year";
+            /**
+             * Credits Per Month
+             * @description granted each week on a weekly plan, else each month
+             */
             credits_per_month: number;
+            /**
+             * Unlimited
+             * @description runs cost no credits, within the limits below
+             * @default false
+             */
+            unlimited: boolean;
+            /**
+             * Unlimited Videos
+             * @description videos are covered too; otherwise they cost credits
+             * @default false
+             */
+            unlimited_videos: boolean;
+            /**
+             * Window Hours
+             * @description with window_limit: the rolling limit's length
+             */
+            window_hours?: number | null;
+            /**
+             * Window Limit
+             * @description most runs in any window_hours hours; null = no limit
+             */
+            window_limit?: number | null;
+            /**
+             * Daily Limit
+             * @description most runs a day (India time); null = no limit
+             */
+            daily_limit?: number | null;
             /** Badge */
             badge: string | null;
             /**
@@ -4141,6 +4368,27 @@ export interface components {
             /** Is New */
             is_new: boolean;
             user: components["schemas"]["AppUserOut"];
+        };
+        /**
+         * SubscribePromptOut
+         * @description When the app opens its Subscribe screen by itself, to signed-in people without a plan.
+         */
+        SubscribePromptOut: {
+            /**
+             * After Login
+             * @description right after sign-in
+             */
+            after_login: boolean;
+            /**
+             * On Open
+             * @description each time the app is opened, or returned to
+             */
+            on_open: boolean;
+            /**
+             * Reopen Minutes
+             * @description on_open: a return counts after this many minutes away; 0 = always
+             */
+            reopen_minutes: number;
         };
         /**
          * SubscriptionAdminOut
@@ -4765,6 +5013,33 @@ export interface components {
              * @description a plan with `trial_enabled`, e.g. the monthly or yearly one
              */
             plan_id: string;
+        };
+        /**
+         * UnlimitedOut
+         * @description The user's unlimited plan, and what its limits still allow.
+         */
+        UnlimitedOut: {
+            /**
+             * Videos
+             * @description videos are covered too; otherwise they cost credits
+             */
+            videos: boolean;
+            /** Window Hours */
+            window_hours: number | null;
+            /** Window Limit */
+            window_limit: number | null;
+            /** Daily Limit */
+            daily_limit: number | null;
+            /**
+             * Left
+             * @description runs left right now; null = the plan has no limit
+             */
+            left: number | null;
+            /**
+             * Resets At
+             * @description when `left` is 0: when the next run is possible
+             */
+            resets_at: string | null;
         };
         /** UploadOut */
         UploadOut: {

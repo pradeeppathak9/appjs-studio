@@ -484,7 +484,8 @@ class GooglePlayBilling:
                         user = await s.get(AppUser, sub.app_user_id)
                         await convert_trial(s, sub, plan, user)
                     elif sub.next_credit_grant_at is None:
-                        sub.next_credit_grant_at = next_grant_after_extension(sub, now)
+                        plan = await s.get(Plan, sub.plan_id)
+                        sub.next_credit_grant_at = await next_grant_after_extension(s, sub, plan, now)
                 sub.cancel_at_period_end = state not in RENEWING_STATES or not auto_renewing(purchase)
                 outcome = "renewing" if not sub.cancel_at_period_end else "ends at period end"
             elif state in PAUSED_STATES:

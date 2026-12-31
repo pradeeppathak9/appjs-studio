@@ -80,6 +80,10 @@ class AppFields(BaseModel):
     openrouter_api_key: str | None = Field(None, max_length=500)
     signup_credits: int = Field(0, ge=0, le=100_000)
     require_login: bool = False
+    # the app opens its Subscribe screen by itself, to signed-in people without a plan
+    subscribe_after_login: bool = False
+    subscribe_on_open: bool = False
+    subscribe_reopen_minutes: int = Field(0, ge=0, le=10_080)
     # payments: the gateway, and the autorev app it bills through (gateway keys and test/live mode are
     # set in autorev). The API key and webhook secret are write-only like msg91_auth_key.
     payment_provider: str = Field("none", pattern="^(none|razorpay|phonepe|cashfree)$")

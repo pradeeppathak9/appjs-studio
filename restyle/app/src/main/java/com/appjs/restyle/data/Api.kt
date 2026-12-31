@@ -84,6 +84,13 @@ class ApiClient(
                     min = t.optInt("min", step).coerceAtLeast(step),
                 ).takeIf { it.step > 0 && it.max >= it.step && it.creditPriceMinor > 0 }
             },
+            subscribePrompt = o.optJSONObject("subscribe_prompt")?.let {
+                SubscribePrompt(
+                    afterLogin = it.optBoolean("after_login"),
+                    onOpen = it.optBoolean("on_open"),
+                    reopenMinutes = it.optInt("reopen_minutes"),
+                )
+            } ?: SubscribePrompt(),
         )
     }
 
@@ -115,18 +122,21 @@ class ApiClient(
 
     // ---- buying a plan (APPS_API.md, "Buying a plan") ----------------------------------------------
 
-    /** Start a checkout for [planId]. Send [phone] only when the account lacks one. */
+    /** Start a checkout for [planId]. Send [phone] only when the account lacks one. [replacePlan]: it takes the
+     *  place of the paid plan the user is on (APPS_API.md, "Moving up"). */
     suspend fun checkout(
         planId: String,
         method: String,
         phone: String?,
         playExternalTransactionToken: String? = null,
         skipTrial: Boolean = false,
+        replacePlan: Boolean = false,
     ): PaymentOrder {
         val body = JSONObject().put("plan_id", planId).put("method", method)
         phone?.let { body.put("phone", it) }
         playExternalTransactionToken?.let { body.put("play_external_transaction_token", it) }
         if (skipTrial) body.put("skip_trial", true)
+        if (replacePlan) body.put("replace_plan", true)
         return PaymentOrder.fromApi(JSONObject(postJson("/v1/app/subscriptions", body)))
     }
 
@@ -339,13 +349,14 @@ class ApiClient(
             trialUsed = u.optBoolean("trial_used"),
             provider = sub?.str("provider"),
             cancelAtPeriodEnd = sub?.optBoolean("cancel_at_period_end") ?: false,
+            unlimited = u.optJSONObject("unlimited")?.let(Unlimited::fromApi),
         )
     }
 
     companion object {
         /** What this version can do beyond one photo in and an image out: a picker for each of a style's
-         *  photos, and playing a video. The server hides styles that need anything else (docs/APPS_API.md, "Kinds of template"). */
-        private const val FEATURES = "inputs,video_output"
+         *  photos, playing a video, and selling weekly and unlimited plans. The server hides styles that need anything else (docs/APPS_API.md, "Kinds of template"). */
+        private const val FEATURES = "inputs,video_output,unlimited_plans"
         private val JSON = "application/json".toMediaType()
     }
 }
@@ -365,6 +376,7 @@ data class AppConfig(
     val googlePlay: Boolean = false,
     /** One-time coin top-ups for people on a plan; null when none are on sale. */
     val topUp: TopUpOffer? = null,
+    val subscribePrompt: SubscribePrompt = SubscribePrompt(),
 )
 
 /** The signed-in user as the server knows them: profile, balance and current plan. */
@@ -380,6 +392,8 @@ data class Account(
     val provider: String? = null,
     /** A paid plan that was cancelled: it ends at [periodEnd] and isn't charged again. */
     val cancelAtPeriodEnd: Boolean = false,
+    /** Set while the user is on an unlimited plan (not during its trial). */
+    val unlimited: Unlimited? = null,
 )
 
 /** What Razorpay Checkout needs to open (public values only; autorev holds the secrets). */

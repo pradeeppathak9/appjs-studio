@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from studio.config import Settings
 from studio.db.tables import AppUser, Job, JobInput, Template, TemplateEvent, TemplateVersion, Upload, User
+from studio.endusers.unlimited import allowance
 from studio.errors import (
     ConflictError,
     ForbiddenError,
@@ -601,6 +602,13 @@ class TemplateService:
         if actor is None and app_user is None and t.credit_cost > 0:
             raise SignInRequired(f"sign in to use this template (it costs {t.credit_cost} credits)")
         cost = t.credit_cost if app_user else 0
+        unlimited = False
+        if cost:
+            async with self.db() as s:
+                plan = await allowance(s, app_user.id)
+            if plan is not None and plan.covers(v.media_type):
+                plan.check()  # and again, with the user locked, when the job is added
+                unlimited, cost = True, 0
         if cost and app_user.credits < cost:
             raise InsufficientCredits(
                 f"this needs {cost} credits and the account has {app_user.credits}",
@@ -722,6 +730,7 @@ class TemplateService:
                 device_id=device_id,
                 app_user_id=app_user.id if app_user else None,
                 credits_charged=cost,
+                unlimited=unlimited,
             )
             for i, item in enumerate(inputs):
                 item.position = i

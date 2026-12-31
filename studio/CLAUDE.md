@@ -52,6 +52,8 @@ cd web && npm run typecheck && npm run lint && npm test && npm run build
     `email`, and canonical E.164 `phone` so account deletion + re-signup cannot claim a second trial).
   - Tests mock autorev with `respx` (`tests/test_payments.py`); never call a running autorev or a gateway
     from tests. Locally, the order-status poll activates a checkout when autorev's webhooks can't reach you.
+  - `studio/endusers/unlimited.py` runs an unlimited plan's limits (rolling hours and a day in India time, per plan,
+    set in the console). Runs it covers cost 0 credits and are marked `jobs.unlimited`; failed ones don't count.
   - Android can also sell plans through Google Play Billing (`studio/endusers/google_play.py`, `payments.play`,
     section 9 of PAYMENTS_PLAN): purchase tokens are always re-read from the Play Developer API, never trusted,
     and Razorpay payments made through Play's choice screen are reported to Google (`play_external_transactions`).

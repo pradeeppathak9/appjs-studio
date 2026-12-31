@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from studio.db.engine import NOTIFY_CHANNEL
 from studio.db.tables import Asset, Job, JobInput, Worker
 from studio.endusers.credits import apply_entry, lock_balance, refund_failed
+from studio.endusers.unlimited import claim_run
 from studio.jobs.repository import JobFilter, Lease
 
 CLAIM_SQL = text(
@@ -54,11 +55,14 @@ class PgJobRepository:
 
     async def create(self, job: Job, inputs: list[JobInput]) -> None:
         """Insert a queued job. A job with `credits_charged` debits its app user in the same
-        transaction (InsufficientCredits, and no job, when they can't pay)."""
+        transaction (InsufficientCredits, and no job, when they can't pay). One covered by an unlimited
+        plan is checked against the plan's limits the same way (PlanLimitReached)."""
         charge = job.credits_charged if job.app_user_id else 0
         async with self.sessions.begin() as s:
             if charge:
                 await lock_balance(s, job.app_user_id, charge)
+            elif job.unlimited and job.app_user_id:
+                await claim_run(s, job.app_user_id, job.media_type)
             s.add(job)
             await s.flush()
             s.add_all(inputs)

@@ -33,6 +33,10 @@ export type AppFormValues = {
   topup_max: number | string;
   /** rupees per coin, as typed */
   topup_price: number | string;
+  // when the app opens its Subscribe screen by itself
+  subscribe_after_login: boolean;
+  subscribe_on_open: boolean;
+  subscribe_reopen_minutes: number | string;
   // Google Play Billing (Android)
   google_play_enabled: boolean;
   google_play_package: string;
@@ -69,6 +73,9 @@ export const EMPTY_APP: AppFormValues = {
   topup_step: 0,
   topup_max: 0,
   topup_price: 1,
+  subscribe_after_login: false,
+  subscribe_on_open: false,
+  subscribe_reopen_minutes: 0,
   google_play_enabled: false,
   google_play_package: "",
   google_play_service_account: "",
@@ -101,6 +108,9 @@ export function appValues(a: AppOut): AppFormValues {
     topup_step: a.topup_step ?? 0,
     topup_max: a.topup_max ?? 0,
     topup_price: (a.topup_credit_price_minor ?? 100) / 100,
+    subscribe_after_login: a.subscribe_after_login ?? false,
+    subscribe_on_open: a.subscribe_on_open ?? false,
+    subscribe_reopen_minutes: a.subscribe_reopen_minutes ?? 0,
     google_play_enabled: a.google_play_enabled ?? false,
     google_play_package: a.google_play_package ?? "",
     google_play_service_account: "",
@@ -120,6 +130,7 @@ export function appBody(v: AppFormValues) {
     device_hourly_limit: limit(v.device_hourly_limit),
     ...signInBody(v),
     ...paymentBody(v),
+    ...subscribePromptBody(v),
     ...googlePlayBody(v),
   };
 }
@@ -169,6 +180,14 @@ export function paymentBody(v: AppFormValues) {
     topup_step: Number(v.topup_step) || 0,
     topup_max: Number(v.topup_max) || 0,
     topup_credit_price_minor: Math.round(Number(v.topup_price) * 100) || 100,
+  };
+}
+
+export function subscribePromptBody(v: AppFormValues) {
+  return {
+    subscribe_after_login: v.subscribe_after_login,
+    subscribe_on_open: v.subscribe_on_open,
+    subscribe_reopen_minutes: Number(v.subscribe_reopen_minutes) || 0,
   };
 }
 

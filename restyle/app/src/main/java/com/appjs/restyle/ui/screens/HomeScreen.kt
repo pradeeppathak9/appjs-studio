@@ -55,6 +55,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -79,6 +80,7 @@ import com.appjs.restyle.AppViewModel
 import com.appjs.restyle.data.Creation
 import com.appjs.restyle.data.StyleTemplate
 import com.appjs.restyle.data.Templates
+import com.appjs.restyle.data.Unlimited
 import com.appjs.restyle.data.creditsLabel
 import com.appjs.restyle.ui.components.CreditsChip
 import com.appjs.restyle.ui.components.HillsArt
@@ -95,6 +97,9 @@ import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+
+/** Whether the user's unlimited plan covers a style, so its price in coins isn't shown. */
+val LocalCovered = staticCompositionLocalOf<(StyleTemplate) -> Boolean> { { false } }
 
 enum class HomeTab(val label: String) {
     Templates("Styles"),
@@ -251,7 +256,7 @@ private fun TemplatesTab(
                         query = ""
                     },
                 )
-                CreditsChip(vm.credits, onClick = onGetCredits)
+                CreditsChip(vm.credits, vm.unlimited != null, onClick = onGetCredits)
                 ProfileButton(vm, onOpenProfile)
             }
         }
@@ -391,9 +396,11 @@ private fun Modifier.layoutBleed(bleed: androidx.compose.ui.unit.Dp) = layout { 
     layout(constraints.maxWidth, placeable.height) { placeable.place(-extra / 2, 0) }
 }
 
-/** What one image in a style costs, on its picture; the same bolt as the balance. */
+/** What one image in a style costs, on its picture; the same bolt as the balance. Nothing when the plan covers it. */
 @Composable
-private fun CreditCost(credits: Int, modifier: Modifier = Modifier) {
+private fun CreditCost(t: StyleTemplate, modifier: Modifier = Modifier) {
+    if (LocalCovered.current(t)) return
+    val credits = t.credits
     Row(
         modifier
             .height(28.dp)
@@ -456,7 +463,7 @@ private fun TrendingCard(t: StyleTemplate, onClick: () -> Unit) {
         Box {
             if (t.coverUrl == null) HillsArt(Modifier.fillMaxSize(), sunRadiusFraction = 0.075f)
             StyleCover(t, Modifier.fillMaxSize(), moving = true, alignment = BiasAlignment(0f, -0.3f))
-            CreditCost(t.credits, Modifier.align(Alignment.TopEnd).padding(16.dp))
+            CreditCost(t, Modifier.align(Alignment.TopEnd).padding(16.dp))
             Row(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth().background(PhotoShade).padding(start = 18.dp, end = 18.dp, top = 72.dp, bottom = 18.dp),
                 verticalAlignment = Alignment.Bottom,
@@ -491,7 +498,7 @@ private fun TemplateTile(t: StyleTemplate, aspect: Float, onClick: () -> Unit) {
             if (t.isNew) {
                 Pill("New", RColors.Red, RColors.OnBrand, Modifier.align(Alignment.TopStart).padding(12.dp), height = 24.dp)
             }
-            CreditCost(t.credits, Modifier.align(Alignment.TopEnd).padding(12.dp))
+            CreditCost(t, Modifier.align(Alignment.TopEnd).padding(12.dp))
             Text(
                 t.name,
                 fontSize = 15.sp,
@@ -536,7 +543,7 @@ private fun TravelTab(
                         color = RColors.Muted,
                     )
                 }
-                CreditsChip(vm.credits, onClick = onGetCredits)
+                CreditsChip(vm.credits, vm.unlimited != null, onClick = onGetCredits)
                 ProfileButton(vm, onOpenProfile)
             }
         }
@@ -594,7 +601,7 @@ private fun TravelAnywhereCard(t: StyleTemplate, onClick: () -> Unit) {
                 height = 28.dp,
                 modifier = Modifier.align(Alignment.TopStart).padding(16.dp),
             )
-            CreditCost(t.credits, Modifier.align(Alignment.TopEnd).padding(16.dp))
+            CreditCost(t, Modifier.align(Alignment.TopEnd).padding(16.dp))
             Row(
                 Modifier
                     .align(Alignment.BottomStart)
@@ -765,6 +772,7 @@ fun ProfileScreen(
         ProfileRow(RIcons.Image, "My creations", value = "${vm.creations.size}", onClick = onCreations)
         // Top-ups are offered only to active subscribers who have run out of coins
         if (vm.canUpgradeFromTrial) ProfileRow(RIcons.Sparkles, "Start full plan today", onClick = onSubscribe)
+        if (vm.canUpgradeToUnlimited) ProfileRow(RIcons.Sparkles, "Go unlimited", onClick = onSubscribe)
         if (vm.canTopUp) ProfileRow(RIcons.Coin, "Top up coins", onClick = onTopUp)
         if (!vm.hasRenewingPlan) {
             ProfileRow(
@@ -854,7 +862,9 @@ fun ProfileScreen(
 @Composable
 private fun BalanceCard(vm: AppViewModel, modifier: Modifier = Modifier) {
     val cancelledAndEmpty = vm.cancelAtPeriodEnd && vm.credits < vm.minStyleCredits
+    val unlimited = vm.unlimited
     val header = when {
+        unlimited != null -> "${vm.planName} plan"
         vm.planName == null || vm.cancelAtPeriodEnd -> "No active plan"
         vm.onTrial -> "${vm.planName} plan · trial"
         else -> "${vm.planName} plan"
@@ -868,21 +878,21 @@ private fun BalanceCard(vm: AppViewModel, modifier: Modifier = Modifier) {
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
-                if (!vm.onTrial && !vm.cancelAtPeriodEnd) {
+                if (!vm.onTrial && (unlimited != null || !vm.cancelAtPeriodEnd)) {
                     vm.plan?.let { Text("${it.price}/${it.period}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "${vm.credits}",
+                    if (unlimited != null) "Unlimited" else "${vm.credits}",
                     fontFamily = Display,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 68.sp,
-                    lineHeight = 68.sp,
+                    fontSize = if (unlimited != null) 44.sp else 68.sp,
+                    lineHeight = if (unlimited != null) 52.sp else 68.sp,
                     letterSpacing = (-1.5).sp,
                     modifier = Modifier.alignByBaseline(),
                 )
-                Text(
+                if (unlimited == null) Text(
                     if (vm.credits == 1) "coin left" else "coins left",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -890,7 +900,7 @@ private fun BalanceCard(vm: AppViewModel, modifier: Modifier = Modifier) {
                 )
             }
             val total = vm.plan?.let { if (vm.onTrial) it.trialCredits else it.creditsPerMonth } ?: 0
-            if (total > 0 && !cancelledAndEmpty) {
+            if (unlimited == null && total > 0 && !cancelledAndEmpty) {
                 Box(Modifier.fillMaxWidth().height(8.dp).background(RColors.OnBrand.copy(alpha = 0.2f), RoundedCornerShape(50))) {
                     Box(
                         Modifier
@@ -900,8 +910,19 @@ private fun BalanceCard(vm: AppViewModel, modifier: Modifier = Modifier) {
                     )
                 }
             }
-            val footer = if (cancelledAndEmpty) {
-                "Subscribe to get fresh coins every month."
+            val footer = if (unlimited != null) {
+                listOfNotNull(
+                    unlimited.limits?.let { "$it." },
+                    unlimitedLeft(unlimited),
+                    if (vm.credits > 0) "You also have ${creditsLabel(vm.credits)}." else null,
+                    when {
+                        vm.cancelAtPeriodEnd -> "Ends on ${longDate(vm.periodEnd)} and won't renew."
+                        vm.hasRenewingPlan -> "Renews automatically."
+                        else -> null
+                    },
+                ).joinToString(" ").ifEmpty { null }
+            } else if (cancelledAndEmpty) {
+                "Subscribe to get fresh coins."
             } else {
                 val renewal = when {
                     vm.subscriptionProvider != "razorpay" && vm.subscriptionProvider != "google_play" -> null
@@ -950,6 +971,22 @@ private fun ProfileRow(
         if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(RColors.Border))
     }
 }
+
+/** "4 left right now.", or when the next is possible; null when the plan has no limit. */
+internal fun unlimitedLeft(u: Unlimited): String? = when {
+    u.left == null -> null
+    u.left > 0 -> "${u.left} left right now."
+    else -> clockTime(u.resetsAt)?.let { "You've reached the limit, more from $it." }
+}
+
+/** An ISO time still ahead, as "3:40 PM" or, on another day, "2 Jan, 3:40 PM", in the phone's time zone; null once past. */
+internal fun clockTime(iso: String?): String? = runCatching {
+    val at = java.time.OffsetDateTime.parse(iso).atZoneSameInstant(java.time.ZoneId.systemDefault())
+    val now = java.time.ZonedDateTime.now()
+    if (!at.isAfter(now)) return null
+    val pattern = if (at.toLocalDate() == now.toLocalDate()) "h:mm a" else "d MMM, h:mm a"
+    at.format(java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.ENGLISH))
+}.getOrNull()
 
 /** "2026-12-28T…" -> "28 Dec 2026", in India time like the web app. */
 internal fun longDate(iso: String?): String = runCatching {
